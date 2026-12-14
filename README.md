@@ -1,0 +1,364 @@
+# BDS Manager
+
+A Windows tray app for running a Minecraft Bedrock Dedicated Server (BDS): it keeps the server up to date without losing your worlds or settings, and manages worlds, add-ons, backups, players and the firewall.
+
+> **Formerly BDS-Updater.** Version 2.0 renamed the app to BDS Manager. To upgrade, quit BDS-Updater (tray icon → Exit), put `BDS-Manager.exe` in the same folder as `BDS-Updater.exe`, and start it: it uses the same `Data` folder, so your settings, server folder and backups carry on. Your Windows Firewall rules are recognised and replaced the next time they are updated. Delete `BDS-Updater.exe` once BDS Manager is running. BDS Manager won't start while BDS-Updater is still running, so the two never control the same server.
+
+## What it does
+
+- **Keeps its own data next to the exe.** Settings, downloads, install backups and file hashes are kept in a `Data` folder beside `BDS-Manager.exe`, so the app and its data can be moved or copied together. Paths such as `Data\downloads` below are inside that folder.
+  - **Upgrading from BDS-Updater 1.7 or earlier:** the first time it runs, BDS Manager copies its data from `%LOCALAPPDATA%\BDS-Updater` into `Data`. Nothing is overwritten, and the old folder is left as it was, so you can delete it once you no longer need it.
+  - **A folder it can't write to** (such as Program Files): BDS Manager keeps its data in `%LOCALAPPDATA%\BDS Manager` instead, and the activity log says so.
+- **Remembers your server folder.** Choose it once with **Browse…**. **Open Dir** opens it in File Explorer. The line under the folder shows the full path of its `bedrock_server.exe` and whether the server is running, with a coloured dot: green **Online**, amber **Starting…** or **Stopping…**, grey **Offline**, blue **Running outside BDS Manager**, red **Not installed**. While the server is online under BDS Manager, the line also shows **Players: 2/10**: how many are on now (counted live from the console as players join and leave) out of `max-players`. Hover over it to see who is on. It refreshes every few seconds, so a server started or stopped outside BDS Manager shows up too.
+- **Sets up a new server for you.** If the folder you choose has no Bedrock Dedicated Server in it, BDS Manager offers to download and set it up there. The same offer appears at start-up on first launch, and when the server folder was deleted or emptied while BDS Manager was closed (see [Setting up a new server](#setting-up-a-new-server)).
+- **Reads the installed version from `bedrock_server.exe`** in your server folder (its file version), so the Server tab shows the right version whether or not the server is running. If the exe is missing, it says "Not installed".
+- **Shows what the server is doing.** In the Status box on the Server tab, **World** (under **Server:**) is the world the running server loaded (from its "Level Name" line) with its seed from `level.dat`; when the server is stopped it shows the world it loads next. **Players** lists who is on, counted live from the console (for a server BDS Manager runs). **Uptime** is how long the server process has been running, and since when. Players and Uptime sit to the right of the version numbers; **Start Server** and **Stop Server** are underneath World. **Stop Server and Quit**, at the bottom right of the Status box, always asks first. If players are online, the question lists who will be disconnected, and **Cancel** is the default. If you go ahead, it saves the world, stops the server and closes BDS Manager completely, instead of leaving it in the tray. If the server isn't running, it asks before quitting. Anyone who joins while the question is open is asked about separately.
+- **Checks minecraft.net** for the latest Windows server build when you click **Check for Updates** (the big button in the **Update** section of the Server tab, or in the tray menu). If you're already up to date, it says so (including when the server is running) and offers **Reinstall Anyway** to download and install the same version again, for example to repair the server's files.
+- **Checks automatically, if you want it to.** Tick **Check for updates automatically**, under **Check for Updates** in the Update section (on by default), and BDS Manager checks each time it starts and every 24 hours while it's running. Untick it to check only when you click **Check for Updates**. When a newer version is found, it asks whether to update now. **Update Now** downloads it, stops the server safely and installs it, and you still confirm which settings files to keep first. If BDS Manager is in the tray, a notification appears instead; click it to be asked.
+- **Installs updates by itself, if you want it to.** Tick **Install updates automatically once no players have been online for 90 minutes** (under the automatic check option; off by default). An update found by the automatic checks is then installed without any questions once the server has had nobody on it for 90 minutes:
+  - BDS Manager follows players joining and leaving in the server console. The 90 minutes count from when the last player left, or from when BDS Manager started (it can't know who was on before that).
+  - Just before installing, it asks the server with `list` and goes ahead only if the server reports 0 players. If someone is on, the 90 minutes start again.
+  - It downloads the update, stops the server safely, installs it and starts the server again if it was running. No windows open: progress shows under **Check for Updates** and in the log, and a notification says when it's done.
+  - Every settings file is kept (the **Overwrite during update** ticks are not used), and the replaced files are backed up as with any update.
+  - If anything fails, the server folder is put back as it was, the server is started again, and BDS Manager tries again 30 minutes later.
+  - A server started outside BDS Manager is never updated automatically, because BDS Manager can't see who is on it.
+  - **Check for Updates** still asks, as before.
+- **Downloads the latest zip** when you choose **Update Now** (or **Reinstall Anyway**). Downloads are saved in `Data\downloads`, and the last 3 are kept. The progress bar and the status text beside it in the Update section (half the space each) show only update progress; backups, restores, add-ons and world changes report in their own windows and in the activity log.
+- **Asks before installing.** It then stops the server safely by sending the `stop` command, which saves the world, before it replaces any files.
+- **Warns before disconnecting players.** Anything you do that stops the server checks first whether players are on: **Stop Server**, installing an update, restoring a backup, loading or deleting the active world, restarting for new world or port settings, and exiting BDS Manager. If anyone is online, a warning names them and the action, and you choose **Disconnect and Continue** or **Cancel** (the default). Players are counted live from the console, so this works for a server BDS Manager runs; a server started outside BDS Manager gets its usual "stop it?" question instead. Automatic installs never need this, because they only run once nobody has been on for 90 minutes.
+- **Lets you install later.** If you choose not to install straight away, an **Install downloaded &lt;version&gt;** button appears next to the version number, with a matching item in the tray menu. It's still there after a restart, as long as that download is newer than your installed version.
+- **Keeps your configuration:** `server.properties`, `permissions.json`, `allowlist.json`, `packetlimitconfig.json` and `profanity_filter.wlist`. Each has an **Overwrite** checkbox, unticked by default. These choices are not remembered between runs, so nothing is overwritten by accident.
+- **Never touches world folders.** Anything under a `worlds` folder is skipped, and files are never deleted.
+- **Writes only what changed.** Every file in the package is hashed (SHA-256) and compared with the file already in your server folder. Identical files are skipped: they're not rewritten or backed up. The hashes of installed files are kept in `Data\file-hashes`, with each file's size and modified time. While those still match, a file isn't read again, so later updates are quicker. If the stored hashes are missing, files are compared by reading them, which is slower but gives the same result.
+- **Shows its progress.** While installing, a window shows the current step (checking the package, installing changed files, finishing up), a progress bar, how many files are done and the file being handled. The bar on the Server tab follows along.
+- **Backs up before replacing.** Every file it replaces is copied to `Data\backups\<timestamp>` first, and the last 5 backups are kept. If an install fails part-way, the replaced files are restored automatically.
+- **Offers to start the server** when the update is done. The server runs with its console shown in the app, so you can type commands such as `list` or `say`.
+- **Opens every prompt in the middle of BDS Manager,** wherever its window is, including all questions and messages during a download and install. When BDS Manager is hidden in the tray, they open in the middle of the screen.
+
+### Setting up a new server
+
+BDS Manager offers to set up a server in three situations, always asking first:
+- **First launch:** no server folder has been chosen yet. A welcome message offers **Choose Server Folder…**.
+- **Browse… picks a folder without `bedrock_server.exe`:** choose **Download and Set Up**, or **Use Folder Without Installing**.
+- **The server folder is gone at start-up:** it was deleted, or `bedrock_server.exe` was removed, while BDS Manager was closed. Choose **Download and Set Up** to recreate it there, or **Choose Another Folder…**. If the folder is on a drive that isn't connected, BDS Manager says so and doesn't recreate it.
+
+**Download and Set Up** then:
+1. Downloads the latest server from minecraft.net, or reuses a download it already has.
+2. Installs it with the usual progress window. Worlds and settings files already in the folder are kept.
+3. Starts the server once in the background, with no prompts from BDS Manager. As soon as the server reports that it started, BDS Manager stops it. This first run creates the server's own files and the default world. Just before that first run, BDS Manager points the Windows Firewall rules at the new folder's `bedrock_server.exe` (Windows asks for permission), so players can connect and Windows doesn't ask about the firewall itself. The rules follow the server folder: they no longer cover a server folder used before.
+4. Shows that the server is installed and ready, with these buttons:
+   - **Create New World…** opens the usual New World form. Its settings are written to `server.properties`, and the server is again started briefly in the background to create the world. You're then asked whether to start the server.
+   - **Start Server** starts the server.
+   - **Close** closes the message.
+
+The window has seven tabs: **Server** (status, updates, files to keep), **Worlds** (world list, loading, editing and new worlds), **Permissions** (allowlist and operators), **Addons** (resource and behavior packs), **Public Access** (making the server reachable online), **Backups** (backup settings, saved backups, restoring) and **About** (an overview of everything at a glance). The activity log and server console stay underneath. By default the console shows white text on a black background, so it's easier to read. Untick **Dark console** (beside **Send**) for black text on white; the choice is remembered.
+
+### Worlds
+
+The **Worlds** tab lists every world in your `worlds` folder:
+
+| Column | What it shows |
+| --- | --- |
+| World Name | The world's folder name. The active world (`level-name`) is in bold and marked "(active)". |
+| Seed | The world's seed, read from its `level.dat`. A world the server hasn't created yet shows `level-seed` from `server.properties`, or "Random". |
+| Created | When the world's folder was created. |
+| Last played | When the server last saved the world, from `LastPlayed` in its `level.dat`. |
+| Last backup | The newest backup and how many there are, or "No backups". |
+
+**To play a different world**, select it and click **Load World**, or double-click it. For the active world the button reads **Already Active**.
+- If the server is running, BDS Manager asks to stop it first, which saves the current world.
+- It then sets `level-name` and `level-seed` in `server.properties`, taking the seed from the world's own `level.dat`, and offers to start the server with that world.
+
+If `level-name` names a world the server hasn't created yet, it's listed in gray as "Created on next start". **Refresh** (at the top right, beside the active world) re-reads the folder. Pop-up windows and prompts open in the middle of BDS Manager, or in the middle of the screen when it's in the tray.
+
+The buttons under the list are in two rows of equal width:
+
+| | | |
+| --- | --- | --- |
+| **Load World** | **New World…** | **Edit World…** changes the active world's settings (see [Editing the active world](#editing-the-active-world)) |
+| **Back Up World** backs up the selected world | **Open World Folder** opens it in File Explorer | **Delete World…** |
+
+**Back Up World** works like **Back Up Now** on the Backups tab, but for the selected world. For the active world it makes a live backup if the server is running. A world that isn't active isn't in use by the server, so its files are copied directly, even while the server runs. Each world's backups appear in the Backups list under its own name, with the usual full and incremental chain.
+
+**Right-click menus:**
+- Right-click a world to select it and choose **Load World**, **Open World Folder**, **Edit World…**, **Back Up World** or **Delete World…**. **Load World** is greyed out for the world that's already loaded. **Edit World…** is available only for the active world, because it edits `server.properties`.
+- Right-click the empty area of the list for **Refresh** and **New World…**, which opens the New World form.
+- The keyboard's menu key (or Shift+F10) opens the same menus.
+
+**To delete a world**, select it and click **Delete World…** (or press Delete). You're asked twice:
+1. The first prompt shows the world's details and has **Back up this world before deleting it** ticked. If it's the active world, or the server is running it, the prompt says so.
+2. The second prompt asks you to confirm again, so a stray click can't delete a world.
+
+If the server is running that world, it's stopped safely first. The world folder goes to the Recycle Bin, so it can still be recovered from there, and its backups are kept. If you deleted the active world, load or create another one before starting the server.
+
+### Backups
+
+Everything about backups is on the **Backups** tab.
+
+**Back Up Now** saves the active world, together with the server's settings files, as a ZIP file in a `world_backups` folder. That folder is in your server folder by default (versions before 1.3 called it `world backups`; it is renamed automatically, or its backups are moved across); use **Change…** to put it somewhere else, and the app remembers your choice. Inside each ZIP, the world's files sit in a folder named after the world, and copies of `server.properties`, `allowlist.json`, `permissions.json`, `packetlimitconfig.json` and `profanity_filter.wlist` (those that exist) sit in a `server config` folder.
+
+**The whole world folder is backed up:** the world database, `level.dat`, the world's `behavior_packs` and `resource_packs` folders, `world_behavior_packs.json`, `world_resource_packs.json` and every other file in it, whether the server is running or not. A restore brings all of it back.
+
+**Full and incremental backups.** The first backup of a world is always a full backup, `world_backups\<world>\<yyyy-MM-dd_HH-mm-ss>_full.zip`. It is the *locked master*: it's marked read-only, and later incremental backups build on it. Choose the **Backup type** on the Backups tab:
+- **Incremental** (the default): after the master, each backup (`..._incr.zip`) stores only the world files whose contents changed since the previous backup, plus the settings files. Every ZIP holds a `backup-manifest.json` listing every world file with its size, time and SHA-256 hash, and which ZIP in the chain holds it. A file with the same size and time as last time is taken as unchanged without being read. Any other file is hashed, and stored only if its hash differs. Any incremental backup can be restored on its own: the app rebuilds the world from the master and the incrementals it needs.
+- **Full backup every time**: every backup is a new locked master.
+- When you click **Back Up Now** and the world already has a master, you're asked whether this backup should be incremental or a new full backup. Scheduled backups follow the Backup type setting.
+- A new full backup is made automatically if the world has no master yet, if a backup the chain depends on is missing, after Keep − 1 incremental backups (at most 50), or if only 1 backup is kept. The log says why.
+
+**How backups run.**
+- Backups run in a separate process (`BDS-Manager.exe --backup-worker`), so the app stays responsive. A manual backup shows a progress window with the step, the amount done, the current file and a **Cancel** button. Scheduled backups report in the activity log when they finish.
+- **Live, while BDS Manager runs the server:** the backup uses the server's own `save hold` / `save query` / `save resume` commands, so players stay online. Saving is paused only while the files the server writes (the world database and `level.dat`) are copied; the rest of the world folder is read after saving resumes. The ZIP is compressed after the server has resumed, and the log shows how long saving was paused.
+- **While the server is stopped:** the world folder is read directly.
+- **A server started outside BDS Manager** can't be backed up live, because BDS Manager can't read its replies. Start the server from BDS Manager, or stop it first.
+- Each new ZIP is written as a `.partial` file, then read back and checked against its hashes before it gets its real name, so a half-written backup never appears in the list. A cancelled or failed backup leaves nothing behind.
+- **Scheduled:** tick **Back up automatically every N minutes**. Scheduled backups run while BDS Manager is running the server.
+- **Kept:** the newest N backups of each world (24 by default). An older backup is removed only when no kept backup depends on it, and the newest master is always kept.
+
+**Saved backups** lists every backup of every world, newest first, with its date, type and size. The type is Full (locked master), Incremental, or an older format. Use **Show** to filter it to one world. Backups made by earlier versions of BDS Manager are listed too, marked "Full (older format)" or "Folder (older format)", and can be restored the same way.
+
+**To restore**, select a backup and click **Restore World…** (beside **Refresh**, above the list), double-click it, or right-click it and choose **Restore World…**.
+- If the backup includes settings files, you're asked first whether to **keep the settings files that are in the server folder now** (the default) or **replace them with the ones saved in this backup**. Backups made before version 1.5 have no settings files, so this step is skipped.
+- A final confirmation then lists exactly what will happen: for an incremental backup, which master it's rebuilt from; which settings files are used; and whether the restored `server.properties` switches the active world. Nothing changes until you confirm.
+- If a ZIP the backup needs is missing, the app says which one and doesn't restore.
+- If the server is running that world, or settings files are being replaced while it runs, the server has to stop. After the confirmation you're asked separately, **Stop Server and Restore** or **Cancel** (which leaves the server running and changes nothing). It's stopped safely, so the world is saved first.
+- When the restore has finished, the app offers to start the server: again if it stopped it, or now if the restored world (or its restored settings) is the one the server runs. If the restore fails after the server was stopped, the world is left as it was and the app offers to start the server again.
+- Replaced settings files are copied to `Data\backups\<timestamp>-restore-settings` first.
+- The world as it is now is saved first as a full backup marked "Saved automatically before a restore", so a restore can be undone.
+- The backup is unpacked and every file is checked against its saved hash before your world folder is touched. If anything goes wrong, the world is left as it was.
+
+**To delete backups**, select one and click **Delete Backup…** under the list (or press Delete, or right-click it), then confirm. To delete several at once, Ctrl+click or Shift+click them (Ctrl+A selects all); the button then reads **Delete N Backups…**. Deleted backups go to the Recycle Bin. Deleting a full backup (the locked master) also deletes all the incremental backups in its chain, because they can't be restored without it: the confirmation warns you and lists each one first. Incremental backups are deleted before their full backup, so a failure part-way never leaves an incremental backup without its master.
+
+### Public Access
+
+The **Public Access** tab writes your public IP address, the public UDP port range and the local UDP port range into `server-udp-ports`, separated by colons:
+
+```
+# server-public-ip=
+server-udp-ports=203.0.113.10:19135-19155:19135-19155
+```
+
+- **Detect Public IP** looks up your address (via api.ipify.org, with checkip.amazonaws.com and icanhazip.com as fallbacks). You can also type it in.
+- **Keep the public IP up to date automatically** (off by default): when ticked, BDS Manager looks up your public IP each time it starts and every 24 hours while it runs. If the IP has changed, it updates the IP in `server-udp-ports` silently, without asking. When unticked, the public IP is never looked up automatically.
+  - Only the IP is changed. The UDP port ranges are kept exactly as they are written, `server-port` and `server-public-ip` are never touched, and no firewall rules are changed. If `server-udp-ports` has no ports yet, nothing is written; set them once with **Apply**.
+  - Before each change, the previous `server.properties` is copied to `Data\public-ip-backups\<timestamp>`. That folder is separate from the install backups, so these copies never push an install backup out, and they are never deleted or overwritten. World backups are not touched.
+  - If the server is running, it picks up the new address the next time it starts; the log says so.
+- **UDP ports** takes a range such as `19135-19155`, or a single port.
+- **Local ports** is optional. Leave it blank to use the same range, or enter a range of the same size if your router maps to different ports on this PC.
+- **Apply** uncomments the shipped `# server-udp-ports=` line in place and backs up `server.properties` first. `server-public-ip` is never changed. An existing backup copy is never overwritten.
+
+**Server port (TCP)** shows `server-port` (19132 by default). **Apply Port** asks for confirmation, then writes `server-port=` immediately, backing up the file first.
+
+#### Windows Firewall
+
+After every port change (**Apply Port**, or **Apply** for the UDP ports), BDS Manager updates two inbound allow rules. You can also click **Update Firewall Rules** at any time.
+
+| Rule name | Protocol and ports | Taken from |
+| --- | --- | --- |
+| Bedrock Dedicated Server TCP | TCP `server-port` | `server.properties` |
+| Bedrock Dedicated Server UDP | UDP range | the Public Access tab's **Local ports** box, or **UDP ports** if that's blank (never from `server.properties`) |
+
+- **Scope:** both rules apply to all profiles (Domain, Private and Public), and only to the server folder's `bedrock_server.exe`.
+- **Replacing:** existing rules with these names are replaced, so there's never a duplicate.
+- **Notice first:** before changing anything, a notice lists the exact rules.
+- **Permission:** if BDS Manager isn't running as administrator, Windows then shows its permission (UAC) prompt.
+- **Status:** the tab shows the rules last created, and flags them **Out of date** when the ports no longer match.
+- **Checked before every start:** before the server starts, BDS Manager reads the rules from Windows. If they are missing, turned off, made for a different `bedrock_server.exe` (another folder), or don't cover the ports, it asks: **Repair and Start** sets the rules again and turns them on (Windows asks for permission) and then starts the server, **Start Anyway** starts without changing them, and **Cancel** doesn't start. A rule that blocks the server is reported too; remove it or turn it off in Windows Defender Firewall. Restarts after an automatic update don't wait for an answer: the server starts, and a notification offers the repair. If the rules can't be read, the server starts and the activity log says so.
+
+On your router, forward TCP `server-port` and the UDP range to this PC. The **Router configuration requirements** section of the tab lists exactly what to forward, to which local address, and the address and port players connect to.
+
+### Permissions: allowlist and operators
+
+The **Permissions** tab shows a one-line summary of each list: **Allowlist** and **Player Permissions** (the server operators). **Show Allowlist** and **Player Permissions** open each list in its own window; click the button again to close it.
+
+Changes are saved to the file straight away, and the previous file is backed up first. If BDS Manager is running the server, it sends `allowlist reload` or `permission reload` so the change applies at once. A server started outside BDS Manager is sent the same command through its console window, if possible; otherwise the change applies at the next start.
+
+**Allowlist** (`allowlist.json` in the server folder):
+- Lists each player's gamertag, XUID and whether they ignore the player limit.
+- **Add player:** type an Xbox gamertag. BDS fills in the XUID the first time the player joins, or BDS Manager does straight away if it has seen that player join.
+- **Remove Selected** (or the Delete key) asks before removing anyone. **Player Limit On/Off** lets the selected player join even when the server is full.
+- **Allowlist on** turns `allow-list` on or off in `server.properties`. This takes effect when the server restarts.
+
+**Server Operators** (`permissions.json` in the server folder):
+- Lists each player's permission level:
+  - **Operator** can use commands.
+  - **Member** is a normal player.
+  - **Visitor** can only look around.
+  - Players not listed get `default-player-permission-level` from `server.properties`.
+- `permissions.json` only stores XUIDs. BDS Manager shows names for players it knows: those on the allowlist with an XUID, and anyone who joined while BDS Manager ran the server (it reads "Player connected" lines from the console).
+- **To add or change someone**, pick a known player or type an XUID, choose a level and click **Add / Change**. Select a row to change or remove it.
+
+### New worlds
+
+**New World…** opens a form with four sections, each setting explained beside it. The first time, the form is filled in with what's in `server.properties` now. After that, the Server, Gameplay and Network settings start with the values you used for your last new world. The UDP ports always match the Public Access tab.
+
+| Section | Setting | `server.properties` key | Values |
+| --- | --- | --- | --- |
+| World | World name | `level-name` | a folder name not used yet in `worlds` |
+| | Seed | `level-seed` | a number or text; blank means random |
+| Server | Server name | `server-name` | any text without `;` |
+| | Max players | `max-players` | 1 or more (default 10) |
+| | Allow list | `allow-list` | on: only players in `allowlist.json` can join |
+| Gameplay | Game mode | `gamemode` | survival, creative, adventure |
+| | Force game mode | `force-gamemode` | on: always use the game mode above |
+| | Difficulty | `difficulty` | peaceful, easy, normal, hard |
+| | Cheats | `allow-cheats` | on: commands allowed (achievements off) |
+| | View distance | `view-distance` | 5 or more chunks (default 32) |
+| Network | Server port (TCP) | `server-port` | 1–65535 (default 19132) |
+| | UDP ports / Local ports | `server-udp-ports` | the same ranges as the Public Access tab |
+
+After you confirm the changed settings, BDS Manager writes them to `server.properties`, keeping a backup of the file first. The ports stay in step with the Public Access tab: whatever you enter here appears there, and the reverse. If a port changed, the Windows Firewall notice opens so the rules can be updated. Bedrock creates the world the next time the server starts, so the app offers to start or restart the server.
+
+BDS Manager also creates the new world's folder with empty `world_behavior_packs.json` and `world_resource_packs.json` files (`[]`). So if you don't start the world straight away, you can already import and order add-ons for it on the Addons tab. The server then creates the world in that folder and keeps the pack lists, loading the packs from the first start.
+
+Your previous world isn't deleted: set `level-name` back to its name to play it again. Names of worlds that already exist in `worlds` are refused, so an existing world can't be picked up by mistake. A folder that only holds the pack lists of a new world that was never started can be reused.
+
+#### Editing the active world
+
+**Edit World…** (on the Worlds tab, between **Open World Folder** and **Delete World…**) opens the same form for the active world, filled in from `server.properties`. It works whether the server is running or not.
+- The world name can't be changed here; use **New World…** or **Load World** to play a different world.
+- The seed is shown but can't be changed once the server has created the world, because its terrain is already generated. For a new world that hasn't been started yet, the seed can still be changed.
+- The Server, Gameplay and Network settings can all be changed.
+
+When you click **Save Changes**, the changed settings are written to `server.properties` straight away, keeping a backup of the file first. The ports stay in step with the Public Access tab and the firewall, as for a new world. If the server is running, it only reads the settings when it restarts. BDS Manager lists what changed and asks whether to restart the server now for the changes to take effect. For a server started outside BDS Manager, you're told to restart it yourself.
+
+Closing the window keeps BDS Manager running in the notification area. To quit, right-click the tray icon and choose **Exit**.
+
+### Log files and server warnings
+
+Everything shown in the activity and server console is also written to a log file in BDS Manager's data folder: `Data\logs\<date>.log`, for example `Data\logs\2026-12-13.log`. Each day starts a new file, and files older than 30 days are deleted automatically. The first lines of the console say where today's file is.
+
+When the server prints a warning or an error (a `WARN` or `ERROR` line in its console), a **Server warnings and errors** window opens. It lists the time, the level and the message of each one; errors are shown in red, and hovering over a line shows the full console line. More warnings are added to the same window while it's open, so you don't get a window for each one.
+- **Close** hides the window. It opens again, with the full list, if the server reports another warning.
+- **Ignore Until Restart** hides the window and doesn't open it again until the server is next started. The warnings are still shown in the console and written to the log file.
+- **Copy** copies the selected lines (or all of them) to the clipboard, and **Open Log Folder** opens `Data\logs` in File Explorer.
+
+The list starts empty each time the server starts. The warning the server prints on every normal start ("Content logging to console is disabled") isn't shown in the window.
+
+### Servers started outside BDS Manager
+
+If `bedrock_server.exe` is already running from your server folder, BDS Manager offers to type `stop` into that server's console window. If that doesn't work (for example, the server runs as administrator or as a service), it asks before force-closing the server. You can also cancel and stop the server yourself.
+
+### Addons
+
+The **Addons** tab imports resource packs and behavior packs into the active world and sets the order they load in.
+
+**To import**, click **Browse…**, choose one `.mcaddon`, `.mcpack` or `.zip` file, and check what it contains (shown under the file name). Then click **Import** and confirm:
+
+- Every pack in the file is found by its `manifest.json`. A `.mcaddon` usually holds a behavior pack in `data` and a resource pack in `resources`; `.mcpack` files inside a `.mcaddon` are opened too. The manifest's modules say which kind each pack is. If they don't, a pack in a `data` (or behavior) folder is a behavior pack, and anything else is a resource pack.
+- Each pack is extracted to a folder named after the pack itself (its name as shown in the list): behavior packs to `behavior_packs\<pack name>` in the world folder, and resource packs to `resource_packs\<pack name>`. For example, `mobs.mcaddon` → `behavior_packs\Example Mobs 1.0.1 Add-on` and `resource_packs\Example Mobs 1.0.1 Add-on`. Colour codes and characters Windows doesn't allow are left out; a pack with no readable name uses the file name instead. If the name is taken by a different pack, `_2` is added. Packs imported by earlier versions keep their file-named folders until a newer version is imported, which moves them to the new name (the old folders go to the Recycle Bin).
+- Each pack is added to the end of `world_behavior_packs.json` or `world_resource_packs.json` in the world folder, with its `pack_id` (the manifest's UUID) and `version`. Both files are created if they don't exist. Existing entries are kept as they are; a file that isn't valid JSON is never overwritten.
+- If a resource pack has subpacks, you're asked which one to use, and it's written as `subpack`. To change it later, right-click the pack and choose **Change Subpack…** (see below), or import the pack again.
+- The packs are then copied to the same `resource_packs` and `behavior_packs` folders in the server's folder (created if needed). A different pack already there with the same folder name, such as `vanilla`, is never replaced.
+- A pack that's already in the world (same UUID) is handled by its version:
+  - **The same version, or older:** it's skipped, and nothing is copied. If it's a resource pack with more than one subpack, you're asked whether to change its subpack (**Change Subpack** or **Keep Current**). If every pack in the file is skipped, a message says so.
+  - **A newer version:** the world's copy is replaced. It keeps its folder, its place in the load order and its subpack (offered as the starting choice), and the old copy goes to the Recycle Bin. A disabled pack is enabled again.
+  - The confirmation lists what happens to each pack: new, "updates the installed …" or "already installed: skipped".
+- A progress window shows what's being extracted or copied, how much is done, and the current file. Removing packs shows one too.
+- The import window has a **Cancel** button. Each pack is first extracted and copied into hidden `.<pack name>.importing` folders, in the world folder and in the server's own pack folders. Cancelling deletes those folders, and any pack folder the import created, so the world, the server folder and the pack lists are left as they were. If a pack was already installed, the installed version stays. The packs are put in place only once everything has been copied. If you click Cancel just as that last step starts, the import finishes, and the activity log says so.
+
+```json
+[
+	{
+		"pack_id" : "aaaaaaaa-1111-4111-8111-000000000004",
+		"subpack" : "SP1",
+		"version" : [ 1, 1, 69 ]
+	}
+]
+```
+
+**Resource packs** and **Behavior packs** list the world's packs with their name (read from the pack's language file), version, subpack and folder. The top pack loads first. Select one and click **Move Up** or **Move Down** (or press Alt+↑ / Alt+↓) to change the order; the JSON file is rewritten in the new order straight away. **Remove…** (or Delete) takes the pack out of the list and moves its folders to the Recycle Bin, after asking. The server's copy is kept if another world also uses the pack.
+
+Add-ons often come as a behavior pack and a resource pack that need each other, linked by the `dependencies` in their `manifest.json` files. When you remove a pack that is linked to another pack in the world (in either direction), the confirmation lists the linked packs, and **Also remove the linked pack** (ticked by default) removes them in the same step. Untick it to remove only the pack you selected.
+
+**To disable a pack without removing it**, untick it in the list, or select it and click **Disable**. Tick it (or click **Enable**) to turn it back on. A disabled pack shows "(disabled)" in grey and keeps its folders and its place in the load order; its line in the JSON file is commented out with `//`, so the server skips it but nothing is lost:
+
+```json
+[
+	// {
+	// 	"pack_id" : "aaaaaaaa-1111-4111-8111-000000000003",
+	// 	"subpack" : "SP1",
+	// 	"version" : [ 1, 0, 5 ]
+	// }
+	{
+		"pack_id" : "aaaaaaaa-1111-4111-8111-000000000002",
+		"version" : [ 1, 0, 6 ]
+	}
+]
+```
+
+Commas go only between enabled packs, so the file is always valid for the server. Linked packs are switched together: disabling (or enabling) a behavior pack also disables (or enables) the resource pack it's linked to, and the other way round, and a message lists what else changed.
+
+**Right-click a pack** for a menu with the same actions as the buttons: **Move Up**, **Move Down**, **Disable** (or **Enable**) and **Remove…**. A pack that has more than one subpack also gets **Change Subpack…** at the top. Packs without subpacks, such as behavior packs, don't get it.
+- **Change Subpack…** asks which subpack to use, starting from the current one, and writes it as `subpack` in the pack's line. The line keeps its place in the list, and a disabled pack stays disabled.
+- If a linked pack (the other half of the add-on) has subpacks too, you're then asked about it as well. Each one can be changed or kept.
+- The keyboard's menu key (or Shift+F10) opens the same menu.
+
+The server loads packs when it starts. If it's running, changes take effect the next time it starts.
+
+### About
+
+The **About** tab is an overview of the whole setup, refreshed whenever you open the tab (and every few seconds while it's open):
+
+- **BDS Manager:** its version, where it's running from, its `Data` folder, whether update checks are automatic, and whether it's running as administrator.
+- **Bedrock Dedicated Server:** the server folder, the installed server version (and whether an update is available), whether the server is running and for how long, the server name, its ports, and the backups (how many, their total size, the newest, and whether automatic backups are on).
+- **World and game:** the loaded world and its folder size, seed, last played time, game mode, difficulty, cheats, max players, allowlist, operators, default permission and view distance.
+- **Network:** the computer name, its private (local network) IP address, its public IP address, the addresses players connect to, and the Windows Firewall rules for the server. The firewall rules are read from Windows itself (no administrator rights needed): BDS Manager's own rules and any rule Windows has for `bedrock_server.exe`. The tab says whether they allow the server port (TCP) and the UDP port range, or whether a rule blocks the server. If the public IP has changed since it was written to `server.properties`, the tab says so.
+- **This PC:** the Windows version, processor, memory, free disk space on the server's drive, and how long Windows has been running.
+
+Buttons open the server folder, the loaded world's folder, and `server.properties`. `server.properties` opens in the program Windows uses for `.properties` files if you have chosen one, otherwise in your default text editor (the program that opens `.txt` files). Changes take effect the next time the server starts. **Refresh** reads everything again, including the public IP (otherwise looked up again after 10 minutes). **Copy Details** copies the whole overview as text, which is handy when asking for help.
+
+## Where the update information comes from
+
+The download page at https://www.minecraft.net/en-us/download/server/bedrock loads its links from
+`https://net-secondary.web.minecraft-services.net/api/v1.0/download/links`. BDS Manager reads the `serverBedrockWindows` entry from that endpoint. If the endpoint is unavailable, it looks for a direct link in the page itself.
+
+## Building
+
+You need the .NET 10 SDK on Windows.
+
+```powershell
+dotnet build
+dotnet test
+dotnet run --project src/BdsManager
+```
+
+To produce a single self-contained `.exe` that doesn't need .NET installed:
+
+```powershell
+dotnet publish src/BdsManager -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -o publish
+```
+
+Run `BDS-Manager.exe --minimized` to start it in the tray, for example from your Startup folder.
+
+## Project layout
+
+| Path | Purpose |
+| --- | --- |
+| `src/BdsManager/MainForm.cs` | Window, tray icon, and the download → stop → install → start flow |
+| `src/BdsManager/MainForm.Setup.cs` | Setting up a new server: download, install, quiet first run, then New World |
+| `src/BdsManager/MainForm.ServerStatus.cs` | The executable path and status line under the server folder, and the firewall check before each start |
+| `src/BdsManager/UpdateChecker.cs` | Finds the latest Windows build on minecraft.net |
+| `src/BdsManager/Downloader.cs` | Downloads and validates the zip |
+| `src/BdsManager/ServerInstaller.cs` | Installs the update, keeping worlds and protected files and skipping unchanged files, with backup and rollback |
+| `src/BdsManager/FileHashStore.cs` | Remembers the SHA-256, size and time of each installed file |
+| `src/BdsManager/InstallProgressForm.cs` | The progress window shown while installing |
+| `src/BdsManager/ServerController.cs` | Starts and stops `bedrock_server.exe` |
+| `src/BdsManager/ConsoleCommandSender.cs` | Sends `stop` to a server running in its own console window |
+| `src/BdsManager/ActivityLog.cs` | Writes the activity and server console to `Data\logs`, one file per day, kept 30 days |
+| `src/BdsManager/ServerWarningsForm.cs` | Finds WARN and ERROR lines in the server console and lists them in the Server warnings and errors window |
+| `src/BdsManager/ProtectedFiles.cs` | The list of configuration files kept by default |
+| `src/BdsManager/WorldBackup.cs` | Full and incremental ZIP backups of a world and the settings files (live via `save hold`/`save query`/`save resume`), backup chains, pruning, listing and restoring |
+| `src/BdsManager/BackupWorker.cs` | Runs a backup in a separate `--backup-worker` process and reports its progress |
+| `src/BdsManager/BackupProgressForm.cs` | The progress window shown during a manual backup |
+| `src/BdsManager/MainForm.AutoInstall.cs` | Installing updates automatically once no players have been online for 90 minutes |
+| `src/BdsManager/PlayerActivity.cs` | Follows players joining and leaving, and reads the server's `list` reply |
+| `src/BdsManager/MainForm.Addons.cs` | The Addons tab: importing packs, load order and removing packs |
+| `src/BdsManager/AddonPacks.cs` | Reads pack manifests, extracts `.mcaddon` / `.mcpack` files, and reads and writes `world_resource_packs.json` / `world_behavior_packs.json` |
+| `src/BdsManager/MainForm.About.cs` | The About tab: overview of BDS Manager, the server, the world, the network and this PC |
+| `src/BdsManager/AboutInfo.cs` | Opens a file in a text editor, and reads facts about this PC for the About tab |
+| `src/BdsManager/Prompt.cs` | Questions and messages, opened in the middle of the app |
+| `src/BdsManager/RecycleBin.cs` | Sends deleted worlds and backups to the Recycle Bin |
+| `src/BdsManager/LevelDat.cs` | Lists worlds and reads each world's seed and last-played time from `level.dat` |
+| `src/BdsManager/PlayerLists.cs` | Reads and writes `allowlist.json` and `permissions.json` |
+| `src/BdsManager/PlayerWindows.cs` | The Allowlist and Server Operators windows |
+| `tests/BdsManager.Tests` | Tests for the installer's safety rules and the update check |

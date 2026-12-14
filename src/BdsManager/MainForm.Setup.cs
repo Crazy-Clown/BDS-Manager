@@ -1,0 +1,257 @@
+namespace BdsManager;
+
+// Setting up a new server: when the chosen server folder has no Bedrock Dedicated Server in it (first launch, a new
+// folder, or a folder deleted while BDS Manager was closed), download the latest version, install it, run it once
+// quietly so it creates its own files, then offer to create a world.
+public sealed partial class MainForm
+{
+    /// <summary>How long the quiet first run may take to report "Server started" (the first start creates a world).</summary>
+    private static readonly TimeSpan FirstRunTimeout = TimeSpan.FromMinutes(3);
+
+    private enum SetupChoice { Cancel, SetUp, Other }
+
+    /// <summary>True when there is no server folder chosen, or it has no bedrock_server.exe.</summary>
+    private bool ServerNeedsSetup =>
+        ServerDirectory is not { } dir || !File.Exists(Path.Combine(dir, ServerInstaller.ServerExe));
+
+    /// <summary>Asks whether to download and set up the server in <paramref name="folder"/>. Nothing is done here.</summary>
+    private SetupChoice AskToSetUp(string folder, string heading, string intro, string other)
+    {
+        var worlds = Path.Combine(folder, "worlds");
+        var keeps = Directory.Exists(worlds) || ProtectedFiles.All.Any(f => File.Exists(Path.Combine(folder, f)))
+            ? "\n\nWorlds and settings files already in the folder are kept."
+            : "";
+        var setUp = new TaskDialogButton("Download and Set Up");
+        var otherButton = new TaskDialogButton(other);
+        var page = new TaskDialogPage
+        {
+            Heading = heading,
+            Text = intro + "\n\n" +
+                   "Download the latest Bedrock Dedicated Server from minecraft.net and set it up here?\n\n" +
+                   "BDS Manager installs it, then starts it once in the background so it creates its settings and " +
+                   "permission files, and stops it again as soon as it has started. It also sets the Windows Firewall rules for this " +
+                   "folder's bedrock_server.exe (Windows asks for permission), so players can connect." + keeps,
+            Icon = TaskDialogIcon.Information,
+            Buttons = { setUp, otherButton, TaskDialogButton.Cancel },
+            DefaultButton = setUp,
+            AllowCancel = true,
+        };
+        var choice = Prompt.Show(this, page);
+        return choice == setUp ? SetupChoice.SetUp : choice == otherButton ? SetupChoice.Other : SetupChoice.Cancel;
+    }
+
+    /// <summary>At start-up with no usable server: welcome a new user, or explain that the server folder has gone.</summary>
+    private async Task OfferSetupAtStartupAsync()
+    {
+        ShowMainWindow();
+        if (ServerDirectory is not { } dir)
+        {
+            var choose = new TaskDialogButton("Choose Server Folder…");
+            var page = new TaskDialogPage
+            {
+                Heading = "Welcome to BDS Manager",
+                Text = "Choose the folder for your Bedrock Dedicated Server. If it doesn't have the server in it yet, " +
+                       "BDS Manager can download and set it up for you.",
+                Icon = TaskDialogIcon.Information,
+                Buttons = { choose, new TaskDialogButton("Later") },
+                DefaultButton = choose,
+                AllowCancel = true,
+            };
+            if (Prompt.Show(this, page) == choose) await BrowseForFolderAsync();
+            return;
+        }
+
+        // A folder on a drive that isn't there (an unplugged USB drive, say) must not be recreated somewhere else.
+        var root = Path.GetPathRoot(dir);
+        if (string.IsNullOrEmpty(root) || !Directory.Exists(root))
+        {
+            Log($"The server folder {dir} is on a drive that isn't available.");
+            Info($"The server folder is on a drive that isn't available right now:\n{dir}\n\n" +
+                 "Connect the drive and restart BDS Manager, or click Browse… to choose another folder.");
+            return;
+        }
+
+        var gone = !Directory.Exists(dir);
+        Log(gone ? $"The server folder {dir} no longer exists." : $"There is no {ServerInstaller.ServerExe} in {dir}.");
+        switch (AskToSetUp(dir,
+                    heading: gone ? "The server folder no longer exists" : "Bedrock Dedicated Server isn't installed",
+                    intro: gone
+                        ? $"This server folder was deleted or moved while BDS Manager was closed:\n{dir}"
+                        : $"There is no {ServerInstaller.ServerExe} in the server folder:\n{dir}",
+                    other: "Choose Another Folder…"))
+        {
+            case SetupChoice.SetUp:
+                await SetUpServerAsync();
+                break;
+            case SetupChoice.Other:
+                await BrowseForFolderAsync();
+                break;
+        }
+    }
+
+    /// <summary>
+    /// Downloads and installs the latest server into the server folder, runs it once quietly so it creates its files,
+    /// then tells the user it's ready, with a button to create a new world.
+    /// </summary>
+    private async Task SetUpServerAsync()
+    {
+        ServerRelease? installed = null;
+        var started = false;
+        await RunUpdateOperationAsync(async () =>
+        {
+            var dir = ServerDirectory!;
+            Directory.CreateDirectory(dir);
+            Log($"Setting up Bedrock Dedicated Server in {dir}…");
+
+            SetStatus("Checking minecraft.net for the latest version…", marquee: true);
+            var release = await UpdateChecker.GetLatestAsync(Http);
+            _latest = release;
+            RefreshVersions();
+
+            var zipPath = await DownloadReleaseAsync(release);
+            // Nothing is overwritten: settings files already in the folder are kept, missing ones come from the package.
+            await InstallPackageAsync(release, zipPath, dir, new HashSet<string>(StringComparer.OrdinalIgnoreCase));
+            installed = release;
+            RefreshAll();
+
+            // The firewall rules follow the new bedrock_server.exe. Set before its first run, so Windows doesn't ask about it.
+            await SetFirewallForNewServerAsync();
+
+            started = await RunServerOnceAsync("Creating the server's files");
+        });
+        if (installed == null) return;
+
+        RefreshAll();
+        SetStatus($"Bedrock Dedicated Server {installed.VersionText} is set up.", percent: 100);
+        await ShowSetupCompleteAsync(installed, started);
+    }
+
+    /// <summary>The "installed and ready" message, with buttons to create a new world or start the server.</summary>
+    private async Task ShowSetupCompleteAsync(ServerRelease release, bool started)
+    {
+        var dir = ServerDirectory!;
+        string? level = null;
+        if (PropertiesPath is { } path && File.Exists(path))
+        {
+            try { ServerProperties.Read(path).TryGetValue(ServerProperties.LevelName, out level); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
+
+        var createWorld = new TaskDialogButton("Create New World…");
+        var start = new TaskDialogButton("Start Server");
+        var page = new TaskDialogPage
+        {
+            Heading = $"Bedrock Dedicated Server {release.VersionText} is installed and ready",
+            Text = $"The server is set up in:\n{dir}\n\n" +
+                   (started
+                       ? "It was started once in the background to create its settings and permission files, then stopped." +
+                         (string.IsNullOrEmpty(level) ? "" : $" It also created the default world \"{level}\".")
+                       : "It couldn't be started in the background, so it will create its remaining files the first time it starts. " +
+                         "The activity log below has the details.") +
+                   "\n\nCreate a new world with your own settings now? You can also do this later with New World… on the Worlds tab.",
+            Icon = TaskDialogIcon.ShieldSuccessGreenBar,
+            Buttons = { createWorld, start, TaskDialogButton.Close },
+            DefaultButton = createWorld,
+            AllowCancel = true,
+        };
+        var choice = Prompt.Show(this, page);
+        if (choice == createWorld)
+        {
+            if (_worldsTab != null) _tabs.SelectedTab = _worldsTab;
+            await CreateNewWorldAsync(afterSetUp: true);
+        }
+        else if (choice == start)
+        {
+            StartServer();
+        }
+    }
+
+    /// <summary>
+    /// After a new world is set in server.properties from the set-up message: starts the server quietly once so it
+    /// creates the world, then asks whether to start the server.
+    /// </summary>
+    private async Task CreateWorldQuietlyAsync(string name)
+    {
+        SetBusy(true);
+        bool started;
+        try
+        {
+            started = await RunServerOnceAsync($"Creating the world \"{name}\"");
+        }
+        finally
+        {
+            SetBusy(false);
+        }
+        RefreshAll();
+
+        var created = ServerDirectory is { } dir && Directory.Exists(Path.Combine(dir, "worlds", name));
+        if (Ask((created
+                    ? $"The world \"{name}\" has been created with your settings."
+                    : $"\"{name}\" is set in {ServerProperties.FileName}; the server creates the world the first time it starts.") +
+                "\n\nStart the server now?") == DialogResult.Yes)
+            StartServer();
+        else if (!started)
+            Log($"The server could not be started in the background; \"{name}\" will be created when you start it.");
+    }
+
+    /// <summary>
+    /// Starts the server without any prompts, waits until it reports "Server started", then stops it straight away.
+    /// Used to let a new server, or a new world, create its files. True if it started successfully.
+    /// </summary>
+    private async Task<bool> RunServerOnceAsync(string purpose)
+    {
+        if (ServerDirectory is not { } dir || !File.Exists(Path.Combine(dir, ServerInstaller.ServerExe))) return false;
+        if (_server.IsRunning || HasExternalServer())
+        {
+            Log($"{purpose}: skipped, because the server is already running.");
+            return false;
+        }
+
+        var startedSignal = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        void OnLine(string line)
+        {
+            if (line.Contains("Server started", StringComparison.OrdinalIgnoreCase)) startedSignal.TrySetResult(true);
+        }
+        void OnExit(int code) => startedSignal.TrySetResult(false);
+
+        _server.OutputReceived += OnLine;
+        _server.Exited += OnExit;
+        try
+        {
+            SetStatus($"{purpose}: starting the server in the background…", marquee: true);
+            try
+            {
+                ResetServerProblems();
+                _server.Start(dir);
+            }
+            catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
+            {
+                Log($"{purpose}: the server could not be started: {ex.Message}");
+                return false;
+            }
+            Log($"{purpose}: server started in the background (process {_server.ProcessId}); it will be stopped once it is up.");
+            RefreshServerState();
+
+            var finished = await Task.WhenAny(startedSignal.Task, Task.Delay(FirstRunTimeout));
+            var ok = finished == startedSignal.Task && startedSignal.Task.Result;
+            Log(ok
+                ? $"{purpose}: the server started successfully. Stopping it…"
+                : $"{purpose}: the server did not report a successful start within {FirstRunTimeout.TotalMinutes:N0} minutes.");
+
+            SetStatus($"{purpose}: stopping the server…", marquee: true);
+            if (_server.IsRunning && !await _server.StopAsync(StopTimeout))
+            {
+                _server.Kill();
+                Log($"{purpose}: the server did not stop in time and was closed.");
+            }
+            if (ok) Log($"{purpose}: done.");
+            return ok;
+        }
+        finally
+        {
+            _server.OutputReceived -= OnLine;
+            _server.Exited -= OnExit;
+            RefreshServerState();
+        }
+    }
+}

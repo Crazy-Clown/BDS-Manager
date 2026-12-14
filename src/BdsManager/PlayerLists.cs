@@ -1,0 +1,137 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+
+namespace BdsManager;
+
+/// <summary>A player on the allowlist. BDS fills in the XUID the first time the player joins.</summary>
+public sealed record AllowlistEntry(string Name, string? Xuid, bool IgnoresPlayerLimit);
+
+/// <summary>A permission level from permissions.json. Players are identified by XUID only.</summary>
+public sealed record PermissionEntry(string Xuid, string Permission);
+
+/// <summary>Reads and writes allowlist.json and permissions.json in the server folder.</summary>
+public static partial class PlayerLists
+{
+    public const string AllowlistFile = "allowlist.json";
+    public const string PermissionsFile = "permissions.json";
+
+    public const string Visitor = "visitor";
+    public const string Member = "member";
+    public const string Operator = "operator";
+    public static readonly IReadOnlyList<string> PermissionLevels = [Visitor, Member, Operator];
+
+    private static readonly JsonSerializerOptions Indented = new() { WriteIndented = true };
+
+    // ───────────────────────────── allowlist.json ─────────────────────────────
+
+    /// <summary>Reads allowlist.json. A missing or empty file is an empty list; a damaged one throws InvalidDataException.</summary>
+    public static List<AllowlistEntry> ReadAllowlist(string path)
+    {
+        var list = new List<AllowlistEntry>();
+        foreach (var item in ReadArray(path))
+        {
+            if (item is not JsonObject obj) continue;
+            var name = Text(obj, "name");
+            if (string.IsNullOrWhiteSpace(name)) continue;
+            var xuid = Text(obj, "xuid");
+            var ignores = obj["ignoresPlayerLimit"] is JsonValue v && v.TryGetValue<bool>(out var b) && b;
+            list.Add(new AllowlistEntry(name, string.IsNullOrWhiteSpace(xuid) ? null : xuid, ignores));
+        }
+        return list;
+    }
+
+    /// <summary>Writes allowlist.json in the layout BDS uses, keeping a copy of the previous file in <paramref name="backupDir"/>.</summary>
+    public static void WriteAllowlist(string path, IEnumerable<AllowlistEntry> entries, string? backupDir)
+    {
+        var array = new JsonArray();
+        foreach (var e in entries)
+        {
+            var obj = new JsonObject { ["ignoresPlayerLimit"] = e.IgnoresPlayerLimit, ["name"] = e.Name };
+            if (!string.IsNullOrWhiteSpace(e.Xuid)) obj["xuid"] = e.Xuid;
+            array.Add(obj);
+        }
+        WriteArray(path, array, backupDir);
+    }
+
+    /// <summary>Checks a gamertag typed by the user. Returns a problem to show, or null if it's fine.</summary>
+    public static string? ValidateGamertag(string name, IEnumerable<AllowlistEntry> existing)
+    {
+        if (name.Length == 0) return "Type the player's Xbox gamertag.";
+        if (name.Length > 32) return "That's too long for a gamertag.";
+        if (name.Any(c => char.IsControl(c) || c is '"' or '\\' or ',')) return "A gamertag can't contain quotes, commas or backslashes.";
+        if (existing.Any(e => e.Name.Equals(name, StringComparison.OrdinalIgnoreCase))) return $"{name} is already on the allowlist.";
+        return null;
+    }
+
+    // ───────────────────────────── permissions.json ─────────────────────────────
+
+    public static List<PermissionEntry> ReadPermissions(string path)
+    {
+        var list = new List<PermissionEntry>();
+        foreach (var item in ReadArray(path))
+        {
+            if (item is not JsonObject obj) continue;
+            var xuid = Text(obj, "xuid");
+            var permission = Text(obj, "permission")?.ToLowerInvariant();
+            if (string.IsNullOrWhiteSpace(xuid) || permission is null) continue;
+            list.Add(new PermissionEntry(xuid, permission));
+        }
+        return list;
+    }
+
+    public static void WritePermissions(string path, IEnumerable<PermissionEntry> entries, string? backupDir)
+    {
+        var array = new JsonArray();
+        foreach (var e in entries) array.Add(new JsonObject { ["permission"] = e.Permission, ["xuid"] = e.Xuid });
+        WriteArray(path, array, backupDir);
+    }
+
+    /// <summary>An XUID is the player's Xbox user ID: digits only.</summary>
+    public static bool IsXuid(string text) => text.Length is >= 5 and <= 20 && text.All(char.IsAsciiDigit);
+
+    // ───────────────────────────── Players seen by the server ─────────────────────────────
+
+    [GeneratedRegex(@"Player (?:connected|disconnected|Spawned):\s*(?<name>.+?),?\s+xuid:\s*(?<xuid>\d+)", RegexOptions.IgnoreCase)]
+    private static partial Regex PlayerLine();
+
+    /// <summary>Reads "Player connected: Steve, xuid: 2535…" (and similar) from the server's console output.</summary>
+    public static (string Name, string Xuid)? ParsePlayerLine(string line)
+    {
+        var m = PlayerLine().Match(line);
+        return m.Success ? (m.Groups["name"].Value.Trim(), m.Groups["xuid"].Value) : null;
+    }
+
+    // ───────────────────────────── Helpers ─────────────────────────────
+
+    private static JsonArray ReadArray(string path)
+    {
+        if (!File.Exists(path)) return [];
+        var text = File.ReadAllText(path);
+        if (string.IsNullOrWhiteSpace(text)) return [];
+        try
+        {
+            return JsonNode.Parse(text, documentOptions: new JsonDocumentOptions { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip }) as JsonArray
+                   ?? throw new InvalidDataException($"{Path.GetFileName(path)} should contain a list ([ … ]).");
+        }
+        catch (JsonException ex)
+        {
+            throw new InvalidDataException($"{Path.GetFileName(path)} isn't valid JSON: {ex.Message}", ex);
+        }
+    }
+
+    private static void WriteArray(string path, JsonArray array, string? backupDir)
+    {
+        if (backupDir != null && File.Exists(path))
+        {
+            Directory.CreateDirectory(backupDir);
+            File.Copy(path, Path.Combine(backupDir, Path.GetFileName(path)), overwrite: true);
+        }
+        var temp = path + ".tmp";
+        File.WriteAllText(temp, array.ToJsonString(Indented) + Environment.NewLine);
+        File.Move(temp, path, overwrite: true);
+    }
+
+    private static string? Text(JsonObject obj, string key) =>
+        obj[key] is JsonValue v ? (v.TryGetValue<string>(out var s) ? s : v.ToJsonString().Trim('"')) : null;
+}

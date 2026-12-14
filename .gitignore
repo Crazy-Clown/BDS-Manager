@@ -1,0 +1,30 @@
+# OS / editor
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
+
+# Logs and temp
+*.log
+*.tmp
+
+# Environment / secrets
+.env
+.env.*
+
+# .NET build output
+bin/
+obj/
+*.user
+.vs/
+TestResults/
+publish/
+
+# BDS Manager's own data folder, created next to the exe
+Data/
+
+# Add-on files used for testing (Marketplace content: never commit)
+*.mcaddon
+*.mcpack

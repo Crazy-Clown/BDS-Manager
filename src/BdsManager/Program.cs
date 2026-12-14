@@ -1,0 +1,41 @@
+using System.Text;
+
+namespace BdsManager;
+
+internal static class Program
+{
+    [STAThread]
+    private static void Main(string[] args)
+    {
+        // A backup process started by BDS Manager: no window, no single-instance check.
+        if (args.Length > 0 && args[0] == BackupWorker.Argument)
+        {
+            using var input = new StreamReader(Console.OpenStandardInput(), new UTF8Encoding(false));
+            using var output = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)) { AutoFlush = true };
+            Environment.ExitCode = BackupWorker.Run(input, output);
+            return;
+        }
+
+        using var singleInstance = new Mutex(initiallyOwned: true, @"Local\BDS-Manager-SingleInstance", out var isFirst);
+        if (!isFirst)
+        {
+            MessageBox.Show("BDS Manager is already running. Look for its icon in the notification area of the taskbar.",
+                "BDS Manager", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
+        // BDS-Updater, this app's name before 2.0, uses its own lock: both must never run the same server at once.
+        if (Mutex.TryOpenExisting(@"Local\BDS-Updater-SingleInstance", out var previousVersion))
+        {
+            previousVersion.Dispose();
+            MessageBox.Show("BDS-Updater, the previous version of BDS Manager, is still running.\n\n" +
+                            "Quit it first (right-click its icon in the notification area and choose Exit), then start BDS Manager again. " +
+                            "BDS Manager carries on with the same settings when it's in the same folder.",
+                "BDS Manager", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
+
+        ApplicationConfiguration.Initialize();
+        var startMinimized = args.Any(a => a.Equals("--minimized", StringComparison.OrdinalIgnoreCase));
+        Application.Run(new MainForm(startMinimized));
+    }
+}

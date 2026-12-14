@@ -1,0 +1,209 @@
+using System.Text.Json;
+
+namespace BdsManager;
+
+/// <summary>Settings remembered between runs, stored in settings.json in the Data folder next to BDS-Manager.exe.</summary>
+public sealed class AppSettings
+{
+    public string? ServerDirectory { get; set; }
+
+    /// <summary>Version last installed into <see cref="ServerDirectory"/> by this utility (or detected).</summary>
+    public string? InstalledVersion { get; set; }
+
+    /// <summary>
+    /// "Check for updates automatically" on the Server tab: when on, minecraft.net is checked each time BDS Manager
+    /// starts and every 24 hours while it runs. (The name is kept from earlier versions so the choice carries over.)
+    /// </summary>
+    public bool CheckForUpdatesOnStartup { get; set; } = true;
+
+    /// <summary>
+    /// Install an update found by the automatic checks without asking, once no players have been online for 90 minutes.
+    /// Off by default.
+    /// </summary>
+    public bool AutoInstallUpdates { get; set; }
+
+    /// <summary>When minecraft.net was last checked successfully (automatically or by Check for Updates).</summary>
+    public DateTime? LastUpdateCheck { get; set; }
+
+    /// <summary>Folder chosen for backups; a "world_backups" folder is created inside it. Null means the server folder.</summary>
+    public string? BackupLocation { get; set; }
+
+    public bool AutoBackupEnabled { get; set; }
+
+    public int AutoBackupMinutes { get; set; } = 60;
+
+    public int BackupsToKeep { get; set; } = 24;
+
+    /// <summary>
+    /// Backup type on the Backups tab: true for incremental (one full backup, the locked master, then only the files
+    /// that changed), false for a full backup every time. Used by scheduled backups and as the choice offered first by
+    /// Back Up Now.
+    /// </summary>
+    public bool IncrementalBackups { get; set; } = true;
+
+    /// <summary>
+    /// The activity and server console colours: true (the default) for white text on black, false for the usual
+    /// black text on white. Set with the Dark console box under the console.
+    /// </summary>
+    public bool DarkConsole { get; set; } = true;
+
+    public DateTime? LastBackup { get; set; }
+
+    /// <summary>Public UDP port range last applied to server.properties, e.g. "19135-19155".</summary>
+    public string? UdpPorts { get; set; }
+
+    /// <summary>Local UDP port range, if different from <see cref="UdpPorts"/>; null means the same.</summary>
+    public string? LocalUdpPorts { get; set; }
+
+    /// <summary>
+    /// "Keep the public IP up to date automatically" on the Public Access tab: when on, the public IP is looked up each
+    /// time BDS Manager starts and every 24 hours, and the IP in server-udp-ports is updated silently if it changed.
+    /// Off by default; when off, the public IP is never looked up automatically.
+    /// </summary>
+    public bool AutoUpdatePublicIp { get; set; }
+
+    /// <summary>When the public IP was last looked up automatically.</summary>
+    public DateTime? LastPublicIpCheck { get; set; }
+
+    /// <summary>Ports in the firewall rules BDS Manager last created, and when.</summary>
+    public int? FirewallTcpPort { get; set; }
+
+    public string? FirewallUdpPorts { get; set; }
+
+    public string? FirewallProgram { get; set; }
+
+    public DateTime? FirewallUpdated { get; set; }
+
+    /// <summary>
+    /// Players seen joining the server while BDS Manager ran it (or found in allowlist.json), XUID → gamertag.
+    /// permissions.json only stores XUIDs, so this is how operators are shown by name.
+    /// </summary>
+    public Dictionary<string, string> KnownPlayers { get; set; } = [];
+
+    /// <summary>
+    /// The server, gameplay and network settings last used in the New World form (server.properties key → value),
+    /// so the form starts with them next time. Null until a world has been created with the form.
+    /// </summary>
+    public Dictionary<string, string>? NewWorldSettings { get; set; }
+
+    /// <summary>
+    /// Where BDS-Updater (this app's name before 2.0) kept its data before version 1.8, and when it couldn't write next
+    /// to its exe: %LOCALAPPDATA%\BDS-Updater. Read only, to bring that data across.
+    /// </summary>
+    public static string LegacyDataDirectory { get; } = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "BDS-Updater");
+
+    /// <summary>Where BDS Manager keeps its data when the exe's folder can't be written to: %LOCALAPPDATA%\BDS Manager.</summary>
+    public static string FallbackDataDirectory { get; } = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "BDS Manager");
+
+    /// <summary>What happened when the data folder was chosen at start-up, for the activity log; null if nothing to report.</summary>
+    public static string? DataFolderNote { get; private set; }
+
+    /// <summary>
+    /// Everything BDS Manager keeps (settings, downloads, install backups, file hashes) lives in a "Data" folder next to
+    /// BDS-Manager.exe. If the exe's folder can't be written to (Program Files, say), %LOCALAPPDATA%\BDS Manager is used.
+    /// The first time, data from %LOCALAPPDATA%\BDS-Updater (the old name) is copied across, so nothing is lost; the old
+    /// folder is left as it was. A BDS-Updater "Data" folder next to the exe needs nothing: it's the same folder.
+    /// </summary>
+    public static string AppDataDirectory { get; } = ChooseDataDirectory();
+
+    private static string ChooseDataDirectory()
+    {
+        var portable = Path.Combine(AppContext.BaseDirectory, "Data");
+        var chosen = portable;
+        if (!CanWriteTo(portable))
+        {
+            DataFolderNote = $"The folder BDS-Manager.exe runs from can't be written to, so its data is kept in {FallbackDataDirectory} instead.";
+            chosen = FallbackDataDirectory;
+        }
+        if (!File.Exists(Path.Combine(chosen, "settings.json")) && File.Exists(Path.Combine(LegacyDataDirectory, "settings.json")))
+        {
+            try
+            {
+                var copied = DataMigration.CopyMissing(LegacyDataDirectory, chosen);
+                DataFolderNote = (DataFolderNote == null ? "" : DataFolderNote + " ") +
+                                 $"Copied {copied} file(s) of BDS-Updater data from {LegacyDataDirectory} to {chosen}. " +
+                                 "The old folder was left as it was; delete it once you no longer need it.";
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                DataFolderNote = $"Some BDS-Updater data could not be copied from {LegacyDataDirectory}: {ex.Message}";
+            }
+        }
+        return chosen;
+    }
+
+    private static bool CanWriteTo(string directory)
+    {
+        try
+        {
+            Directory.CreateDirectory(directory);
+            var probe = Path.Combine(directory, $".write-test-{Environment.ProcessId}");
+            File.WriteAllText(probe, "");
+            File.Delete(probe);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    public static string DownloadsDirectory => Path.Combine(AppDataDirectory, "downloads");
+
+    /// <summary>
+    /// Copies of server.properties saved before an automatic public IP update. Kept apart from the "backups" folder,
+    /// whose oldest folders are removed after each install, so these never push out an install backup. Never pruned.
+    /// </summary>
+    public static string PublicIpBackupsDirectory => Path.Combine(AppDataDirectory, "public-ip-backups");
+
+    private static string FilePath => Path.Combine(AppDataDirectory, "settings.json");
+
+    public static AppSettings Load()
+    {
+        try
+        {
+            if (File.Exists(FilePath))
+                return JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(FilePath)) ?? new AppSettings();
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
+        {
+            // Corrupt or unreadable settings: start with defaults rather than refusing to run.
+        }
+        return new AppSettings();
+    }
+
+    public void Save()
+    {
+        Directory.CreateDirectory(AppDataDirectory);
+        var tmp = FilePath + ".tmp";
+        File.WriteAllText(tmp, JsonSerializer.Serialize(this, new JsonSerializerOptions { WriteIndented = true }));
+        File.Move(tmp, FilePath, overwrite: true);
+    }
+}
+
+public static class DataMigration
+{
+    /// <summary>
+    /// Copies every file under <paramref name="source"/> into the same place under <paramref name="destination"/>,
+    /// skipping files that already exist there (nothing is overwritten) and leaving the source untouched.
+    /// Returns the number of files copied.
+    /// </summary>
+    public static int CopyMissing(string source, string destination)
+    {
+        if (!Directory.Exists(source) ||
+            string.Equals(Path.GetFullPath(source).TrimEnd('\\'), Path.GetFullPath(destination).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))
+            return 0;
+        var copied = 0;
+        foreach (var file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
+        {
+            var target = Path.Combine(destination, Path.GetRelativePath(source, file));
+            if (File.Exists(target) || file.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase)) continue;
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            File.Copy(file, target, overwrite: false);
+            copied++;
+        }
+        return copied;
+    }
+}

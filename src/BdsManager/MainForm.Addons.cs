@@ -1,0 +1,811 @@
+using System.Globalization;
+
+namespace BdsManager;
+
+// Addons tab: importing resource and behavior packs (.mcaddon, .mcpack or .zip) into the active world, and setting the
+// order they load in.
+public sealed partial class MainForm
+{
+    private readonly TextBox _addonFileBox = new() { ReadOnly = true, Dock = DockStyle.Fill, TabStop = false };
+    private readonly Button _addonBrowseButton = new() { Text = "Browse…", AutoSize = true };
+    private readonly Button _addonImportButton = new() { Text = "Import", AutoSize = true, Enabled = false };
+    private readonly Label _addonPreview = new() { AutoSize = true, Anchor = AnchorStyles.Left | AnchorStyles.Right, Margin = new Padding(3, 6, 3, 3) };
+    private readonly Label _addonWorldLabel = new() { AutoSize = true, Anchor = AnchorStyles.Left | AnchorStyles.Right, Margin = new Padding(3, 3, 3, 3) };
+    private readonly PackListUi _resourcePackUi = new(PackKind.Resource);
+    private readonly PackListUi _behaviorPackUi = new(PackKind.Behavior);
+    private List<ArchivePack>? _addonPacks; // what the chosen file holds
+
+    /// <summary>A world's resource or behavior packs: the list (top loads first, ticked = enabled) and its buttons.</summary>
+    private sealed class PackListUi
+    {
+        public PackKind Kind { get; }
+        public ListView List { get; } = new()
+        {
+            View = View.Details,
+            FullRowSelect = true,
+            MultiSelect = false,
+            HideSelection = false,
+            CheckBoxes = true, // ticked: enabled
+            Dock = DockStyle.Fill,
+            MinimumSize = new Size(0, 70),
+        };
+        public Button Up { get; } = new() { Text = "Move Up", AutoSize = true, Dock = DockStyle.Fill };
+        public Button Down { get; } = new() { Text = "Move Down", AutoSize = true, Dock = DockStyle.Fill };
+        public Button Toggle { get; } = new() { Text = "Disable", AutoSize = true, Dock = DockStyle.Fill };
+        public Button Remove { get; } = new() { Text = "Remove…", AutoSize = true, Dock = DockStyle.Fill };
+        public TableLayoutPanel Buttons { get; }
+        public GroupBox Group { get; }
+
+        /// <summary>True while the list is being filled, when ticking items isn't the user switching packs.</summary>
+        public bool Filling { get; set; }
+
+        public PackListUi(PackKind kind)
+        {
+            Kind = kind;
+            List.Columns.Add("#", 30);
+            List.Columns.Add("Name", 220);
+            List.Columns.Add("Version", 70);
+            if (kind == PackKind.Resource) List.Columns.Add("Subpack", 100);
+            List.Columns.Add("Folder", 120);
+
+            // Two by two, so the four buttons take no more height than the list needs.
+            Buttons = new TableLayoutPanel
+            {
+                ColumnCount = 2,
+                RowCount = 2,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                Margin = new Padding(6, 0, 0, 0),
+            };
+            Buttons.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            Buttons.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            Buttons.Controls.Add(Up, 0, 0);
+            Buttons.Controls.Add(Toggle, 1, 0);
+            Buttons.Controls.Add(Down, 0, 1);
+            Buttons.Controls.Add(Remove, 1, 1);
+
+            var grid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1 };
+            grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            grid.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            grid.Controls.Add(List, 0, 0);
+            grid.Controls.Add(Buttons, 1, 0);
+            Group = new GroupBox
+            {
+                Text = (kind == PackKind.Resource ? "Resource packs" : "Behavior packs") + " (the top one loads first)",
+                Dock = DockStyle.Fill,
+                Padding = new Padding(8),
+                Margin = new Padding(3, 3, 3, 6),
+            };
+            Group.Controls.Add(grid);
+        }
+
+        public WorldPack? Selected => List.SelectedItems.Count > 0 ? List.SelectedItems[0].Tag as WorldPack : null;
+        public int SelectedIndex => List.SelectedIndices.Count > 0 ? List.SelectedIndices[0] : -1;
+    }
+
+    // ───────────────────────────── Layout ─────────────────────────────
+
+    /// <summary>The Addons tab: import at the top, then the resource packs and behavior packs of the active world.</summary>
+    private TabPage BuildAddonsTab()
+    {
+        var page = new TabPage("Addons") { Padding = new Padding(6), UseVisualStyleBackColor = true, AutoScroll = true };
+        var stack = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3 };
+        stack.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        stack.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        stack.RowStyles.Add(new RowStyle(SizeType.Percent, 50));
+        stack.RowStyles.Add(new RowStyle(SizeType.Percent, 50));
+        var import = BuildAddonImportGroup();
+        stack.Controls.Add(import, 0, 0);
+        stack.Controls.Add(_resourcePackUi.Group, 0, 1);
+        stack.Controls.Add(_behaviorPackUi.Group, 0, 2);
+        page.Controls.Add(stack);
+
+        // In a short window the tab scrolls rather than squeezing the lists below their minimum height (as on Backups).
+        void KeepRoomForLists()
+        {
+            var wanted = page.Padding.Vertical + import.Height + import.Margin.Vertical + page.LogicalToDeviceUnits(4);
+            foreach (var ui in new[] { _resourcePackUi, _behaviorPackUi })
+            {
+                var caption = ui.Group.Height - ui.Group.DisplayRectangle.Height;
+                wanted += ui.Group.Margin.Vertical + caption + Math.Max(ui.List.MinimumSize.Height, ui.Buttons.Height) + page.LogicalToDeviceUnits(6);
+            }
+            if (page.AutoScrollMinSize.Height != wanted) page.AutoScrollMinSize = new Size(0, wanted);
+        }
+        import.SizeChanged += (_, _) => KeepRoomForLists();
+        page.HandleCreated += (_, _) => KeepRoomForLists();
+        page.DpiChangedAfterParent += (_, _) => KeepRoomForLists();
+
+        foreach (var ui in new[] { _resourcePackUi, _behaviorPackUi })
+        {
+            var list = ui;
+            list.List.SelectedIndexChanged += (_, _) => UpdatePackButtons(list);
+            list.Up.Click += (_, _) => MovePack(list, -1);
+            list.Down.Click += (_, _) => MovePack(list, +1);
+            list.Remove.Click += async (_, _) => await RemovePackAsync(list);
+            list.Toggle.Click += (_, _) => { if (list.Selected is { } p) SetPackEnabled(list, p, !p.Enabled); };
+            // Ticking or unticking a pack enables or disables it. The tick itself follows from the file once it's
+            // written (the list is filled again), so it is never left showing a state that wasn't saved.
+            list.List.ItemCheck += (_, e) =>
+            {
+                if (list.Filling) return;
+                var pack = list.List.Items[e.Index].Tag as WorldPack;
+                e.NewValue = e.CurrentValue;
+                if (pack != null && (e.CurrentValue == CheckState.Checked) == pack.Enabled)
+                    BeginInvoke(() => SetPackEnabled(list, pack, !pack.Enabled));
+            };
+            list.List.KeyDown += async (_, e) =>
+            {
+                if (e.KeyCode == Keys.Delete) await RemovePackAsync(list);
+                else if (e.Alt && e.KeyCode == Keys.Up) { e.Handled = true; MovePack(list, -1); }
+                else if (e.Alt && e.KeyCode == Keys.Down) { e.Handled = true; MovePack(list, +1); }
+                else if ((e.KeyCode == Keys.Apps || (e.Shift && e.KeyCode == Keys.F10)) && list.List.SelectedItems.Count > 0)
+                {
+                    e.Handled = e.SuppressKeyPress = true;
+                    ShowPackMenu(list, list.List.SelectedItems[0].Bounds.Location + new Size(30, 10));
+                }
+            };
+            list.List.MouseUp += (_, e) =>
+            {
+                // Right-clicking a pack selects it and opens its menu (but doesn't tick or untick it).
+                if (e.Button != MouseButtons.Right || list.List.HitTest(e.Location).Item is not { } item) return;
+                item.Selected = true;
+                ShowPackMenu(list, e.Location);
+            };
+        }
+        return page;
+    }
+
+    private GroupBox BuildAddonImportGroup()
+    {
+        var grid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 4, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink };
+        grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+
+        var fileLabel = NameLabel("Add-on file:");
+        fileLabel.Anchor = AnchorStyles.Left;
+        grid.Controls.Add(fileLabel, 0, 0);
+        _addonFileBox.Anchor = AnchorStyles.Left | AnchorStyles.Right;
+        _addonFileBox.Dock = DockStyle.None;
+        grid.Controls.Add(_addonFileBox, 1, 0);
+        grid.Controls.Add(_addonBrowseButton, 2, 0);
+        grid.Controls.Add(_addonImportButton, 3, 0);
+        grid.Controls.Add(_addonPreview, 0, 1);
+        grid.SetColumnSpan(_addonPreview, 4);
+        _addonWorldLabel.ForeColor = SystemColors.GrayText;
+        grid.Controls.Add(_addonWorldLabel, 0, 2);
+        grid.SetColumnSpan(_addonWorldLabel, 4);
+
+        _addonPreview.Text = "Choose a .mcaddon, .mcpack or .zip file, then click Import.";
+        // Long lines wrap at the group's width instead of being cut off.
+        void FitLabels()
+        {
+            var width = Math.Max(100, grid.ClientSize.Width - grid.Padding.Horizontal - _addonPreview.Margin.Horizontal);
+            foreach (var label in new[] { _addonPreview, _addonWorldLabel })
+                if (label.MaximumSize.Width != width) label.MaximumSize = new Size(width, 0);
+        }
+        grid.SizeChanged += (_, _) => FitLabels();
+        grid.HandleCreated += (_, _) => FitLabels();
+        _addonBrowseButton.Click += (_, _) => BrowseForAddon();
+        _addonImportButton.Click += async (_, _) => await ImportAddonAsync();
+        return Group("Import a resource or behavior pack into the active world", grid);
+    }
+
+    // ───────────────────────────── State ─────────────────────────────
+
+    /// <summary>The active world's folder, if the world exists yet.</summary>
+    private string? ActiveWorldFolder() =>
+        WorldsDirectory is { } worlds && ActiveWorldName() is { } name && Directory.Exists(Path.Combine(worlds, name))
+            ? Path.Combine(worlds, name)
+            : null;
+
+    private void RefreshAddons()
+    {
+        var world = ActiveWorldFolder();
+        var name = ActiveWorldName();
+        _addonWorldLabel.Text =
+            ServerDirectory == null ? "Choose the server folder first (Browse… at the top)." :
+            name == null ? $"There is no active world: set one on the Worlds tab." :
+            world == null ? $"The active world \"{name}\" doesn't exist yet. Start the server once to create it, then import add-ons." :
+            !LevelDat.IsCreated(world) ? $"Packs go into the new world \"{name}\" and the server's pack folders. The server creates the world with them when it next starts." :
+            $"Packs go into the active world \"{name}\" and the server's pack folders, and load when the server next starts.";
+
+        foreach (var ui in new[] { _resourcePackUi, _behaviorPackUi }) FillPackList(ui, world);
+        _addonImportButton.Enabled = !_busy && world != null && _addonPacks is { Count: > 0 };
+        _addonBrowseButton.Enabled = !_busy;
+    }
+
+    private void FillPackList(PackListUi ui, string? world, int? select = null)
+    {
+        var keep = select ?? ui.SelectedIndex;
+        ui.Filling = true;
+        ui.List.BeginUpdate();
+        ui.List.Items.Clear();
+        string? problem = null;
+        if (world != null && ServerDirectory is { } dir)
+        {
+            try
+            {
+                var n = 0;
+                foreach (var pack in AddonPacks.ListPacks(world, dir, ui.Kind))
+                {
+                    var cells = new List<string>
+                    {
+                        (++n).ToString(CultureInfo.CurrentCulture),
+                        pack.Enabled ? pack.DisplayName : $"{pack.DisplayName}  (disabled)",
+                        pack.VersionText,
+                    };
+                    if (ui.Kind == PackKind.Resource) cells.Add(SubpackText(pack));
+                    cells.Add(pack.Folder is { } folder ? Path.GetFileName(folder) : "(not found)");
+                    var item = new ListViewItem(cells.ToArray()) { Tag = pack, Checked = pack.Enabled };
+                    if (pack.Manifest == null || !pack.Enabled) item.ForeColor = SystemColors.GrayText;
+                    ui.List.Items.Add(item);
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+            {
+                problem = ex.Message;
+            }
+        }
+        if (ui.List.Items.Count > 0)
+        {
+            var index = Math.Clamp(keep, 0, ui.List.Items.Count - 1);
+            if (keep >= 0) ui.List.Items[index].Selected = true;
+        }
+        FitColumns(ui.List);
+        ui.List.EndUpdate();
+        ui.Filling = false;
+        var title = (ui.Kind == PackKind.Resource ? "Resource packs" : "Behavior packs") + " (the top one loads first)";
+        ui.Group.Text = problem != null ? $"{title}: {problem}" : ui.List.Items.Count == 0 ? $"{title}: none" : title;
+        UpdatePackButtons(ui);
+    }
+
+    private static string SubpackText(WorldPack pack)
+    {
+        if (pack.Subpack is not { } folder) return pack.Manifest?.Subpacks.Count > 0 ? "(none)" : "";
+        var name = pack.Manifest?.Subpacks.FirstOrDefault(s => s.Folder.Equals(folder, StringComparison.OrdinalIgnoreCase))?.Name;
+        return name == null || name == folder ? folder : $"{name} ({folder})";
+    }
+
+    private void UpdatePackButtons(PackListUi ui)
+    {
+        var index = ui.SelectedIndex;
+        ui.Up.Enabled = !_busy && index > 0;
+        ui.Down.Enabled = !_busy && index >= 0 && index < ui.List.Items.Count - 1;
+        ui.Remove.Enabled = !_busy && index >= 0;
+        ui.Toggle.Enabled = !_busy && index >= 0;
+        ui.Toggle.Text = ui.Selected is { Enabled: false } ? "Enable" : "Disable";
+    }
+
+    /// <summary>
+    /// Enables or disables a pack, and the packs linked to it (an add-on's behavior and resource packs go together).
+    /// A disabled pack stays in its list, commented out, and keeps its folders.
+    /// </summary>
+    private void SetPackEnabled(PackListUi ui, WorldPack pack, bool enabled)
+    {
+        if (_busy || ActiveWorldFolder() is not { } world || ActiveWorldName() is not { } worldName || ServerDirectory is not { } dir) return;
+        var index = ui.SelectedIndex;
+        try
+        {
+            var changed = AddonPacks.SetEnabled(world, dir, ui.Kind, pack.PackId, enabled);
+            var verb = enabled ? "Enabled" : "Disabled";
+            foreach (var c in changed)
+                Log($"{verb} {KindName(c.Kind).ToLowerInvariant()} \"{c.Pack.DisplayName}\" {c.Pack.VersionText} in \"{worldName}\" " +
+                    $"({AddonPacks.ListFileName(c.Kind)}){(c.Pack.PackId.Equals(pack.PackId, StringComparison.OrdinalIgnoreCase) && c.Kind == ui.Kind ? "" : ", because it's linked to it")}.{RestartNote}");
+            RefreshAddons();
+            if (index >= 0 && index < ui.List.Items.Count)
+            {
+                ui.List.Items[index].Selected = true;
+                ui.List.Focus();
+            }
+            var others = changed.Where(c => !(c.Kind == ui.Kind && c.Pack.PackId.Equals(pack.PackId, StringComparison.OrdinalIgnoreCase))).ToList();
+            if (others.Count > 0)
+                Info($"{verb} \"{pack.DisplayName}\" and the pack{(others.Count == 1 ? "" : "s")} linked to it:\n" +
+                     string.Join("\n", others.Select(c => $"• {KindName(c.Kind)}: \"{c.Pack.DisplayName}\" {c.Pack.VersionText}")) +
+                     "\n\nAn add-on's packs need each other, so they are " + (enabled ? "enabled" : "disabled") + " together." +
+                     (enabled ? "" : " Disabled packs stay in the list, commented out, and keep their folders.") +
+                     (ServerIsRunning ? "\n\nThe server is running: the change takes effect the next time it starts." : ""));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            Error($"\"{pack.DisplayName}\" could not be {(enabled ? "enabled" : "disabled")}.\n\n{ex.Message}");
+            RefreshAddons();
+        }
+    }
+
+    private bool ServerIsRunning => _server.IsRunning || HasExternalServer();
+
+    private string RestartNote => ServerIsRunning ? " The server is running: the change takes effect the next time it starts." : "";
+
+    // ───────────────────────────── Import ─────────────────────────────
+
+    private void BrowseForAddon()
+    {
+        using var dialog = new OpenFileDialog
+        {
+            Title = "Choose a resource or behavior pack",
+            Filter = "Minecraft add-ons (*.mcaddon;*.mcpack;*.zip)|*.mcaddon;*.mcpack;*.zip|All files (*.*)|*.*",
+            Multiselect = false,
+            CheckFileExists = true,
+        };
+        if (_addonFileBox.Text is { Length: > 0 } current && File.Exists(current))
+            dialog.InitialDirectory = Path.GetDirectoryName(current);
+        if (dialog.ShowDialog(this) != DialogResult.OK) return;
+        ChooseAddonFile(dialog.FileName);
+    }
+
+    /// <summary>Reads what the file holds and shows it, so it can be checked before importing.</summary>
+    private void ChooseAddonFile(string path)
+    {
+        _addonFileBox.Text = path;
+        _addonPacks = null;
+        try
+        {
+            _addonPacks = AddonPacks.Inspect(path);
+            _addonPreview.ForeColor = SystemColors.ControlText;
+            _addonPreview.Text = "Contains: " + string.Join("; ", _addonPacks.Select(p =>
+                $"{p.Manifest.KindText.ToLowerInvariant()} \"{p.Manifest.Name}\" {p.Manifest.VersionText}" +
+                (p.Manifest.Subpacks.Count > 0 ? $" ({p.Manifest.Subpacks.Count} subpacks)" : "")));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            _addonPreview.ForeColor = Color.DarkRed;
+            _addonPreview.Text = $"This file can't be imported: {ex.Message}";
+        }
+        RefreshAddons();
+    }
+
+    private async Task ImportAddonAsync()
+    {
+        if (_busy || _addonPacks is not { Count: > 0 } packs || ServerDirectory is not { } dir) return;
+        var file = _addonFileBox.Text;
+        if (!File.Exists(file))
+        {
+            Info("The add-on file is no longer there. Choose it again with Browse….");
+            return;
+        }
+        if (ActiveWorldFolder() is not { } world || ActiveWorldName() is not { } worldName)
+        {
+            Info("The active world doesn't exist yet. Start the server once to create it, then import the add-on.");
+            return;
+        }
+
+        // What each pack needs: a pack the world already has at this version (or newer) is skipped.
+        var plans = new Dictionary<ArchivePack, ImportPlan>();
+        try
+        {
+            foreach (var pack in packs) plans[pack] = AddonPacks.PlanImport(world, pack.Manifest);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            Error($"The world's pack lists could not be read.\n\n{ex.Message}");
+            return;
+        }
+        var toImport = packs.Where(p => plans[p].Action != ImportAction.Skip).ToList();
+        var skipped = packs.Where(p => plans[p].Action == ImportAction.Skip).ToList();
+
+        // Confirm what will happen.
+        var lines = new List<string>();
+        foreach (var pack in packs)
+        {
+            var m = pack.Manifest;
+            var plan = plans[pack];
+            var installedText = plan.InstalledVersion is { } iv ? string.Join('.', iv) : "";
+            var line = $"• {m.KindText}: \"{m.Name}\" {m.VersionText}" + plan.Action switch
+            {
+                ImportAction.Update => $"  (updates the installed {installedText})",
+                ImportAction.Skip when AddonPacks.CompareVersions(m.Version, plan.InstalledVersion!) == 0 => "  (already installed: skipped)",
+                ImportAction.Skip => $"  (skipped: the world has the newer {installedText})",
+                _ => plan.InstalledVersion != null ? $"  (replaces the copy of {installedText} that isn't in the load list)" : "",
+            };
+            if (plan.Action != ImportAction.Skip && m.MinEngineVersion is { } engine && Version.TryParse(engine, out var needs) &&
+                Version.TryParse(_settings.InstalledVersion, out var have) && have < needs)
+                line += $"\n   Needs Minecraft {engine} or newer; this server is {_settings.InstalledVersion}.";
+            lines.Add(line);
+        }
+        if (toImport.Count > 0)
+        {
+            var import = new TaskDialogButton("Import");
+            var confirm = new TaskDialogPage
+            {
+                Heading = $"Import into \"{worldName}\"?",
+                Text = string.Join("\n", lines) + "\n\n" +
+                       "Each new pack is extracted into the world's resource_packs or behavior_packs folder, added to the end of its " +
+                       "load list (world_resource_packs.json or world_behavior_packs.json), and copied to the same folder in the server's folder. " +
+                       "An updated pack keeps its place in the list." +
+                       (ServerIsRunning ? "\n\nThe server is running: the packs load the next time it starts." : ""),
+                Icon = TaskDialogIcon.Information,
+                Buttons = { import, TaskDialogButton.Cancel },
+                DefaultButton = import,
+                AllowCancel = true,
+            };
+            if (Prompt.Show(this, confirm) != import) return;
+        }
+        else if (!skipped.Any(p => p.Manifest.Subpacks.Count > 1))
+        {
+            Info($"Everything in {Path.GetFileName(file)} is already in \"{worldName}\", so nothing was imported.\n\n" + string.Join("\n", lines));
+            Log($"{Path.GetFileName(file)}: already in \"{worldName}\"; nothing imported.");
+            return;
+        }
+
+        // Subpacks: ask which one to load for packs being imported, and offer to change it for packs already there.
+        var picks = new List<PackImport>();
+        foreach (var pack in toImport)
+        {
+            string? subpack = null;
+            if (pack.Manifest.Subpacks.Count > 0)
+            {
+                var (ok, chosen) = AskSubpack(pack.Manifest, plans[pack].CurrentSubpack, changing: false);
+                if (!ok) return; // cancelled
+                subpack = chosen;
+            }
+            picks.Add(new PackImport(pack, subpack));
+        }
+        var subpackChanges = new List<(PackManifest Manifest, string? Old, string New)>();
+        foreach (var pack in skipped.Where(p => p.Manifest.Subpacks.Count > 1))
+        {
+            var current = plans[pack].CurrentSubpack;
+            var (ok, chosen) = AskSubpack(pack.Manifest, current, changing: true);
+            if (ok && chosen != null && !string.Equals(chosen, current, StringComparison.OrdinalIgnoreCase))
+                subpackChanges.Add((pack.Manifest, current, chosen));
+        }
+        if (subpackChanges.Count > 0 && !ApplySubpackChanges(world, worldName, subpackChanges)) return;
+
+        if (picks.Count == 0)
+        {
+            RefreshAddons();
+            Info($"Everything in {Path.GetFileName(file)} is already in \"{worldName}\", so nothing was imported." +
+                 (subpackChanges.Count > 0
+                     ? "\n\nSubpack changed:\n" + string.Join("\n", subpackChanges.Select(c => $"• \"{c.Manifest.Name}\": {SubpackName(c.Manifest, c.New)}")) +
+                       (ServerIsRunning ? "\n\nThe server is running: restart it to use the new subpack." : "")
+                     : ""));
+            return;
+        }
+
+        SetBusy(true);
+        Log($"Importing {Path.GetFileName(file)}…");
+        List<ImportedPack>? imported = null;
+        Exception? failure = null;
+        var cancelled = false;
+        using var cancel = new CancellationTokenSource();
+        var window = ShowAddonProgress($"Importing {Path.GetFileName(file)}", "Reading the add-on…",
+            $"Into the world \"{worldName}\" and the server's pack folders. This can take a minute for a large add-on. " +
+            "Cancel stops it and removes what was copied so far.",
+            cancel.Cancel);
+        try
+        {
+            imported = await Task.Run(() => AddonPacks.Import(file, picks, world, dir, DiscardFolder, window, cancel.Token));
+        }
+        catch (OperationCanceledException)
+        {
+            cancelled = true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            failure = ex;
+        }
+        finally
+        {
+            window.Finish();
+            window.Dispose();
+            SetBusy(false);
+        }
+        if (cancelled)
+        {
+            Log($"Importing {Path.GetFileName(file)} cancelled. The partly copied files were removed from \"{worldName}\" and the server's pack folders; nothing was changed.");
+            RefreshAddons();
+            Info($"The import of {Path.GetFileName(file)} was cancelled.\n\n" +
+                 "The files copied so far were removed from the world folder and the server's folder, so nothing has changed." +
+                 (subpackChanges.Count > 0 ? " The subpack you changed for a pack that was already in the world is kept." : ""));
+            return;
+        }
+        if (failure == null && cancel.IsCancellationRequested)
+            Log("Cancel was clicked as the import was finishing, so it was completed.");
+        if (failure != null || imported == null)
+        {
+            Log($"Importing {Path.GetFileName(file)} failed: {failure?.Message}");
+            Error($"{Path.GetFileName(file)} could not be imported.\n\n{failure?.Message}");
+            return;
+        }
+
+        foreach (var p in imported)
+        {
+            var kindFolder = AddonPacks.FolderName(p.Manifest.Kind);
+            Log($"Imported {p.Manifest.KindText.ToLowerInvariant()} \"{p.Manifest.Name}\" {p.Manifest.VersionText}" +
+                (p.Subpack != null ? $" (subpack {p.Subpack})" : "") +
+                (p.Replaced ? $", replacing {(p.OldVersion is { } v ? string.Join('.', v) : "the old copy")}" : "") +
+                $" into \"{worldName}\": {Path.Combine(world, kindFolder, p.FolderName)}, listed in {AddonPacks.ListFileName(p.Manifest.Kind)}, " +
+                $"copied to {Path.Combine(dir, kindFolder)}.");
+        }
+        _addonPacks = null;
+        _addonFileBox.Text = "";
+        _addonPreview.ForeColor = SystemColors.ControlText;
+        _addonPreview.Text = "Choose a .mcaddon, .mcpack or .zip file, then click Import.";
+        RefreshAddons();
+        Info($"Imported into \"{worldName}\":\n" +
+             string.Join("\n", imported.Select(p => $"• {p.Manifest.KindText}: \"{p.Manifest.Name}\" {p.Manifest.VersionText}" +
+                                                    (p.Replaced ? " (updated)" : ""))) +
+             (skipped.Count > 0
+                 ? "\n\nAlready in the world, so skipped:\n" + string.Join("\n", skipped.Select(p => $"• {p.Manifest.KindText}: \"{p.Manifest.Name}\"" +
+                       (subpackChanges.FirstOrDefault(c => c.Manifest.Uuid == p.Manifest.Uuid) is { New: { } sp } ? $" (subpack changed to {SubpackName(p.Manifest, sp)})" : "")))
+                 : "") +
+             "\n\nNew packs are added at the bottom of their list. Use Move Up and Move Down to change the load order." +
+             (ServerIsRunning ? "\n\nThe server is running: restart it to load the packs." : ""));
+    }
+
+    /// <summary>
+    /// Asks which subpack of a resource pack to load. When importing, the current one (or the last) is chosen to start
+    /// with and Cancel stops the import. When <paramref name="changing"/> a pack that's already in the world, the
+    /// choice is between changing it and keeping the current one. Ok is false if the dialog was cancelled or kept.
+    /// </summary>
+    private (bool Ok, string? Folder) AskSubpack(PackManifest manifest, string? current, bool changing)
+    {
+        var choices = manifest.Subpacks.Select(s => new TaskDialogRadioButton(s.Name == s.Folder ? s.Name : $"{s.Name}  ({s.Folder})") { Tag = s }).ToList();
+        var start = choices.FindIndex(c => ((Subpack)c.Tag!).Folder.Equals(current ?? "", StringComparison.OrdinalIgnoreCase));
+        choices[start >= 0 ? start : choices.Count - 1].Checked = true;
+        var ok = new TaskDialogButton(changing ? "Change Subpack" : "Use This Subpack");
+        var keep = changing ? new TaskDialogButton("Keep Current") : TaskDialogButton.Cancel;
+        var page = new TaskDialogPage
+        {
+            Heading = changing ? $"Change the subpack of \"{manifest.Name}\"?" : $"Which subpack of \"{manifest.Name}\"?",
+            Text = changing
+                ? $"This resource pack is already in the world, using {(current != null ? SubpackName(manifest, current) : "no subpack")}. " +
+                  "Choose another subpack for the server to send to players, or keep the current one."
+                : "This resource pack comes in several versions (subpacks). Choose the one the server sends to players. " +
+                  "To change it later, right-click the pack on the Addons tab and choose Change Subpack.",
+            Icon = TaskDialogIcon.Information,
+            Buttons = { ok, keep },
+            DefaultButton = ok,
+            AllowCancel = true,
+        };
+        foreach (var c in choices) page.RadioButtons.Add(c);
+        if (Prompt.Show(this, page) != ok) return (false, null);
+        return (true, (choices.FirstOrDefault(c => c.Checked)?.Tag as Subpack)?.Folder);
+    }
+
+    /// <summary>A subpack's name from the manifest, with its folder if they differ.</summary>
+    private static string SubpackName(PackManifest manifest, string folder) =>
+        manifest.Subpacks.FirstOrDefault(s => s.Folder.Equals(folder, StringComparison.OrdinalIgnoreCase)) is { } s && s.Name != s.Folder
+            ? $"\"{s.Name}\" ({s.Folder})"
+            : $"\"{folder}\"";
+
+    /// <summary>Writes subpack changes to the world's pack lists and logs them. False (after an error) if one failed.</summary>
+    private bool ApplySubpackChanges(string world, string worldName, IEnumerable<(PackManifest Manifest, string? Old, string New)> changes)
+    {
+        foreach (var (manifest, old, chosen) in changes)
+        {
+            try
+            {
+                AddonPacks.SetSubpack(world, manifest.Kind, manifest.Uuid, chosen);
+                Log($"Subpack of \"{manifest.Name}\" in \"{worldName}\" changed from {(old != null ? SubpackName(manifest, old) : "none")} " +
+                    $"to {SubpackName(manifest, chosen)} ({AddonPacks.ListFileName(manifest.Kind)}).{RestartNote}");
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+            {
+                Error($"The subpack of \"{manifest.Name}\" could not be changed.\n\n{ex.Message}");
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /// <summary>
+    /// Change Subpack… on a pack's right-click menu: asks for the pack's subpack, then offers the same for any linked
+    /// pack (the other half of the add-on) that has subpacks too.
+    /// </summary>
+    private void ChangeSubpack(PackListUi ui)
+    {
+        if (_busy || ui.Selected is not { Manifest: { } manifest } pack || manifest.Subpacks.Count < 2 ||
+            ActiveWorldFolder() is not { } world || ActiveWorldName() is not { } worldName) return;
+
+        var changes = new List<(PackManifest Manifest, string? Old, string New)>();
+        var (ok, chosen) = AskSubpack(manifest, pack.Subpack, changing: true);
+        if (ok && chosen != null && !string.Equals(chosen, pack.Subpack, StringComparison.OrdinalIgnoreCase))
+            changes.Add((manifest, pack.Subpack, chosen));
+
+        // Linked packs with their own subpacks: offer to change them as well.
+        List<AddonPacks.LinkedPack> linked;
+        try { linked = AddonPacks.FindLinkedPacks(world, ServerDirectory, ui.Kind, pack.PackId); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException) { linked = []; }
+        foreach (var link in linked.Where(l => l.Pack.Manifest is { Subpacks.Count: > 1 }))
+        {
+            var (linkOk, linkChosen) = AskSubpack(link.Pack.Manifest!, link.Pack.Subpack, changing: true);
+            if (linkOk && linkChosen != null && !string.Equals(linkChosen, link.Pack.Subpack, StringComparison.OrdinalIgnoreCase))
+                changes.Add((link.Pack.Manifest!, link.Pack.Subpack, linkChosen));
+        }
+
+        if (changes.Count == 0) return;
+        var index = ui.SelectedIndex;
+        ApplySubpackChanges(world, worldName, changes);
+        RefreshAddons();
+        if (index >= 0 && index < ui.List.Items.Count) ui.List.Items[index].Selected = true;
+        if (ServerIsRunning) Info("The subpack is changed. The server is running: restart it to use the new subpack.");
+    }
+
+    /// <summary>The right-click menu of a pack list: Change Subpack… (for packs that have subpacks), then the buttons' actions.</summary>
+    private void ShowPackMenu(PackListUi ui, Point at)
+    {
+        var pack = ui.Selected;
+        var menu = new ContextMenuStrip();
+        if (pack?.Manifest is { Subpacks.Count: > 1 })
+        {
+            menu.Items.Add(new ToolStripMenuItem("Change Subpack…", null, (_, _) => ChangeSubpack(ui)) { Enabled = !_busy });
+            menu.Items.Add(new ToolStripSeparator());
+        }
+        menu.Items.Add(new ToolStripMenuItem("Move Up", null, (_, _) => ui.Up.PerformClick()) { Enabled = ui.Up.Enabled });
+        menu.Items.Add(new ToolStripMenuItem("Move Down", null, (_, _) => ui.Down.PerformClick()) { Enabled = ui.Down.Enabled });
+        menu.Items.Add(new ToolStripMenuItem(ui.Toggle.Text, null, (_, _) => ui.Toggle.PerformClick()) { Enabled = ui.Toggle.Enabled });
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add(new ToolStripMenuItem("Remove…", null, (_, _) => ui.Remove.PerformClick()) { Enabled = ui.Remove.Enabled });
+        menu.Closed += (_, _) => BeginInvoke(menu.Dispose);
+        menu.Show(ui.List, at);
+    }
+
+    /// <summary>Old copies of packs go to the Recycle Bin.</summary>
+    private static void DiscardFolder(string path) => RecycleBin.Delete(path, isFolder: true);
+
+    // ───────────────────────────── Order and removal ─────────────────────────────
+
+    private void MovePack(PackListUi ui, int delta)
+    {
+        if (_busy || ActiveWorldFolder() is not { } world || ui.SelectedIndex is var index && index < 0) return;
+        try
+        {
+            var to = AddonPacks.Move(world, ui.Kind, index, delta);
+            if (to == index) return;
+            var pack = ui.Selected;
+            Log($"Moved \"{pack?.DisplayName}\" {(delta < 0 ? "up" : "down")} to number {to + 1} in {AddonPacks.ListFileName(ui.Kind)}.{RestartNote}");
+            FillPackList(ui, world, select: to);
+            ui.List.Focus();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            Error($"The load order could not be changed.\n\n{ex.Message}");
+            FillPackList(ui, world);
+        }
+    }
+
+    private async Task RemovePackAsync(PackListUi ui)
+    {
+        if (_busy || ActiveWorldFolder() is not { } world || ActiveWorldName() is not { } worldName || ServerDirectory is not { } dir ||
+            ui.Selected is not { } pack)
+            return;
+        AddonPacks.RemovalPlan plan;
+        List<(AddonPacks.LinkedPack Linked, AddonPacks.RemovalPlan Plan)> linked;
+        try
+        {
+            plan = AddonPacks.PlanRemoval(world, dir, ui.Kind, pack.PackId);
+            linked = AddonPacks.FindLinkedPacks(world, dir, ui.Kind, pack.PackId)
+                .Select(l => (l, AddonPacks.PlanRemoval(world, dir, l.Kind, l.Pack.PackId)))
+                .ToList();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            Error($"\"{pack.DisplayName}\" could not be checked.\n\n{ex.Message}");
+            return;
+        }
+
+        var text = $"{KindName(ui.Kind)} \"{pack.DisplayName}\" {pack.VersionText} is taken out of {AddonPacks.ListFileName(ui.Kind)}";
+        // Short paths: the dialog cuts long ones off in the middle.
+        var shown = new List<string>();
+        if (plan.WorldCopy != null) shown.Add($"• In the world: {Path.GetRelativePath(world, plan.WorldCopy)}");
+        if (plan.ServerCopy != null) shown.Add($"• In the server folder: {Path.GetRelativePath(dir, plan.ServerCopy)}");
+        text += shown.Count == 0 ? "." : ", and its folders are moved to the Recycle Bin:\n" + string.Join("\n", shown);
+
+        TaskDialogVerificationCheckBox? alsoLinked = null;
+        if (linked.Count > 0)
+        {
+            var one = linked.Count == 1;
+            text += $"\n\n{(one ? "This pack is" : "These packs are")} linked to it in the add-on's manifests " +
+                    "(one needs the other), and won't work properly without it:\n" +
+                    string.Join("\n", linked.Select(l => $"• {KindName(l.Linked.Kind)}: \"{l.Linked.Pack.DisplayName}\" {l.Linked.Pack.VersionText}")) +
+                    $"\n\nWith the box below ticked, {(one ? "it is" : "they are")} removed too, and {(one ? "its" : "their")} folders " +
+                    "are moved to the Recycle Bin as well.";
+            alsoLinked = new TaskDialogVerificationCheckBox(one ? "Also remove the linked pack" : $"Also remove the {linked.Count} linked packs")
+            {
+                Checked = true,
+            };
+        }
+
+        var kept = new[] { (Name: "this pack", Plan: plan) }
+            .Concat(linked.Select(l => (Name: $"\"{l.Linked.Pack.DisplayName}\"", l.Plan)))
+            .Where(p => p.Plan.OtherWorldsUsingIt.Count > 0)
+            .Select(p => $"The server's copy of {p.Name} is kept, because " +
+                         $"{string.Join(", ", p.Plan.OtherWorldsUsingIt.Select(w => $"\"{w}\""))} also " +
+                         $"use{(p.Plan.OtherWorldsUsingIt.Count == 1 ? "s" : "")} it.")
+            .ToList();
+        if (kept.Count > 0) text += "\n\n" + string.Join("\n", kept);
+        if (ServerIsRunning) text += "\n\nThe server is running: the change takes effect the next time it starts.";
+
+        var remove = new TaskDialogButton("Remove");
+        var page = new TaskDialogPage
+        {
+            Heading = $"Remove \"{pack.DisplayName}\" from \"{worldName}\"?",
+            Text = text,
+            Icon = TaskDialogIcon.Warning,
+            Verification = alsoLinked,
+            Buttons = { remove, TaskDialogButton.Cancel },
+            DefaultButton = TaskDialogButton.Cancel,
+            AllowCancel = true,
+        };
+        if (Prompt.Show(this, page) != remove) return;
+
+        var removals = new List<(PackKind Kind, WorldPack Pack, AddonPacks.RemovalPlan Plan)> { (ui.Kind, pack, plan) };
+        if (alsoLinked?.Checked == true) removals.AddRange(linked.Select(l => (l.Linked.Kind, l.Linked.Pack, l.Plan)));
+
+        SetBusy(true);
+        Log(removals.Count == 1 ? $"Removing \"{pack.DisplayName}\"…" : $"Removing {removals.Count} packs…");
+        var window = ShowAddonProgress(removals.Count == 1 ? $"Removing \"{pack.DisplayName}\"" : $"Removing {removals.Count} packs",
+            "Getting ready…", "The pack folders are moved to the Recycle Bin.");
+        var done = 0;
+        Exception? failure = null;
+        try
+        {
+            await Task.Run(() =>
+            {
+                // Progress in bytes of the folders being moved to the Recycle Bin.
+                var folders = removals.SelectMany(r => new[] { r.Plan.WorldCopy, r.Plan.ServerCopy }).OfType<string>().ToList();
+                var total = Math.Max(1, folders.Sum(FolderSize));
+                long moved = 0;
+                foreach (var (kind, p, removal) in removals)
+                {
+                    var step = $"Removing {KindName(kind).ToLowerInvariant()} \"{p.DisplayName}\"";
+                    window.Report(new BackupProgress(step, moved, total, null));
+                    AddonPacks.Remove(world, kind, removal, folder =>
+                    {
+                        var size = FolderSize(folder);
+                        window.Report(new BackupProgress(step, moved, total, Path.GetRelativePath(dir, folder)));
+                        DiscardFolder(folder);
+                        moved += size;
+                        window.Report(new BackupProgress(step, moved, total, Path.GetRelativePath(dir, folder)));
+                    });
+                    done++;
+                    var removed = new[] { removal.WorldCopy, removal.ServerCopy }.OfType<string>().ToList();
+                    Log($"Removed {KindName(kind).ToLowerInvariant()} \"{p.DisplayName}\" {p.VersionText} from \"{worldName}\"" +
+                        (removed.Count > 0 ? $" (moved to the Recycle Bin: {string.Join(", ", removed)})" : "") + $".{RestartNote}");
+                }
+            });
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or OperationCanceledException)
+        {
+            failure = ex;
+        }
+        finally
+        {
+            window.Finish();
+            window.Dispose();
+            SetBusy(false);
+        }
+        if (failure != null)
+        {
+            var failed = removals[Math.Min(done, removals.Count - 1)].Pack.DisplayName;
+            Log($"Removing \"{failed}\" failed: {failure.Message}");
+            Error((done > 0 ? $"{done} of {removals.Count} packs were removed, then " : "") + $"\"{failed}\" could not be removed.\n\n{failure.Message}");
+        }
+    }
+
+    /// <summary>The progress window for importing or removing packs, mirrored in the status bar. Close it with Finish.</summary>
+    /// <param name="cancel">Called by the window's Cancel button; without it the window has no Cancel button.</param>
+    private BackupProgressForm ShowAddonProgress(string title, string firstStep, string note, Action? cancel = null)
+    {
+        var window = new BackupProgressForm(title, firstStep, note, _appIcon, cancel, mirror: null);
+        window.Show(this);
+        return window;
+    }
+
+    private static long FolderSize(string folder)
+    {
+        try
+        {
+            return Directory.Exists(folder) ? new DirectoryInfo(folder).EnumerateFiles("*", SearchOption.AllDirectories).Sum(f => f.Length) : 0;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return 0;
+        }
+    }
+
+    private static string KindName(PackKind kind) => kind == PackKind.Resource ? "Resource pack" : "Behavior pack";
+}

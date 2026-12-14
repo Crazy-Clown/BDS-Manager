@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/BdsManager/BdsManager.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/BdsManager.Tests/BdsManager.Tests.csproj" />
+  </Folder>
+</Solution>
