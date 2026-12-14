@@ -108,4 +108,14 @@ public sealed class PlayerListsTests : IDisposable
     [InlineData("12ab", false)]
     [InlineData("Steve", false)]
     public void Recognises_xuids(string text, bool expected) => Assert.Equal(expected, PlayerLists.IsXuid(text));
+
+    [Theory]
+    [InlineData("Steve", "Breaking server rules", "kick \"Steve\" Breaking server rules")]
+    [InlineData("Player Name", "Breaking server rules", "kick \"Player Name\" Breaking server rules")]
+    [InlineData("Steve", "", "kick \"Steve\"")]
+    [InlineData("Steve", "   ", "kick \"Steve\"")]
+    [InlineData("Steve", "  Griefing\r\nlist  spam ", "kick \"Steve\" Griefing list spam")]
+    [InlineData("Ste\"ve", "x", "kick \"Steve\" x")]
+    public void Builds_kick_commands(string player, string reason, string expected) =>
+        Assert.Equal(expected, PlayerLists.KickCommand(player, reason));
 }

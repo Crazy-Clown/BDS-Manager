@@ -19,6 +19,9 @@ public sealed partial class PlayerActivity
     /// <summary>The names of the players online now, in alphabetical order.</summary>
     public IReadOnlyList<string> OnlineNames => _online.Values.Order(StringComparer.OrdinalIgnoreCase).ToList();
 
+    /// <summary>The players online now, XUID → name (a copy).</summary>
+    public IReadOnlyDictionary<string, string> OnlinePlayers => new Dictionary<string, string>(_online, StringComparer.Ordinal);
+
     /// <summary>Since when nobody has been online; null while someone is.</summary>
     public DateTime? NoPlayersSince { get; private set; }
 

@@ -1,6 +1,6 @@
 namespace BdsManager;
 
-/// <summary>What the allowlist and operators windows need from the main window.</summary>
+/// <summary>What the allowlist window and the players list need from the main window.</summary>
 public interface IPlayerListHost
 {
     string? ServerDirectory { get; }
@@ -23,9 +23,18 @@ public interface IPlayerListHost
     void PlayerListsChanged();
 
     string BackupDirectory(string reason);
+
+    /// <summary>Players online now on the server BDS Manager runs, XUID → gamertag.</summary>
+    IReadOnlyDictionary<string, string> OnlinePlayers();
+
+    /// <summary>True while BDS Manager runs the server, so a kick command can be sent to it.</summary>
+    bool CanKick { get; }
+
+    /// <summary>Kicks a player with a reason they see (may be empty). Returns null when sent, or what went wrong.</summary>
+    string? Kick(string player, string reason);
 }
 
-/// <summary>Shared look for the two player windows.</summary>
+/// <summary>Shared look for the player windows (and helpers the players list uses).</summary>
 public abstract class PlayerListWindow : Form
 {
     protected readonly IPlayerListHost Host;
@@ -63,7 +72,7 @@ public abstract class PlayerListWindow : Form
         Margin = new Padding(3, 0, 3, 8),
     };
 
-    protected static FlowLayoutPanel Line(params Control[] controls)
+    internal static FlowLayoutPanel Line(params Control[] controls)
     {
         var row = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0, 2, 0, 2) };
         foreach (var c in controls)
@@ -74,7 +83,7 @@ public abstract class PlayerListWindow : Form
         return row;
     }
 
-    protected static ListView NewList(params (string Title, int Width)[] columns)
+    internal static ListView NewList(params (string Title, int Width)[] columns)
     {
         var list = new ListView
         {
@@ -89,7 +98,7 @@ public abstract class PlayerListWindow : Form
     }
 
     /// <summary>Sizes columns to fit their header and contents (column widths don't follow the display scaling).</summary>
-    protected static void FitColumns(ListView list)
+    internal static void FitColumns(ListView list)
     {
         var padding = list.LogicalToDeviceUnits(16);
         foreach (ColumnHeader column in list.Columns)
@@ -302,181 +311,5 @@ public sealed class AllowlistWindow : PlayerListWindow
             ? "Allowlist turned on. Restart the server for it to take effect."
             : "Allowlist turned off: anyone can join after the server restarts.");
         Host.PlayerListsChanged();
-    }
-}
-
-/// <summary>Sets players' permission levels (visitor, member, operator) in permissions.json.</summary>
-public sealed class OperatorsWindow : PlayerListWindow
-{
-    private readonly ListView _list = NewList(("Player", 180), ("XUID", 160), ("Permission", 110));
-    private readonly ComboBox _player = new() { DropDownStyle = ComboBoxStyle.DropDown, Width = 250 };
-    private readonly ComboBox _level = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 110 };
-    private readonly Button _set = new() { Text = "Add / Change", AutoSize = true };
-    private readonly Button _remove = new() { Text = "Remove Selected", AutoSize = true };
-
-    public OperatorsWindow(IPlayerListHost host, Icon icon) : base(host, "Server Operators", icon)
-    {
-        var grid = NewLayout(rows: 6, fillRow: 2);
-        grid.Controls.Add(Note(
-            "Sets what each player may do, saved in permissions.json. Players are identified by their XUID (Xbox user ID); " +
-            "names are shown for players BDS Manager knows: those on the allowlist with an XUID, and anyone who has joined " +
-            "while BDS Manager ran the server."));
-        grid.Controls.Add(Note(
-            "Operator: can use commands such as /gamemode, /give and /kick.   Member: a normal player who can build and " +
-            "play.   Visitor: can look around but can't build or interact.   Players not listed get default-player-permission-level " +
-            "from server.properties."));
-        grid.Controls.Add(_list);
-
-        foreach (var level in PlayerLists.PermissionLevels) _level.Items.Add(Capitalize(level));
-        _level.SelectedItem = Capitalize(PlayerLists.Operator);
-        var playerLabel = new Label { Text = "Player:", AutoSize = true, Margin = new Padding(3, 7, 6, 3) };
-        var levelLabel = new Label { Text = "Permission:", AutoSize = true, Margin = new Padding(12, 7, 6, 3) };
-        _player.Margin = _level.Margin = new Padding(3, 4, 3, 3);
-        grid.Controls.Add(Line(playerLabel, _player, levelLabel, _level, _set));
-        grid.Controls.Add(Line(_remove, Note("Pick a known player, or type an XUID.")));
-        grid.Controls.Add(Status);
-        Controls.Add(grid);
-        AcceptButton = _set;
-        ClientSize = new Size(680, 560);
-
-        _set.Click += (_, _) => SetPermission();
-        _remove.Click += (_, _) => RemoveSelected();
-        _list.SelectedIndexChanged += (_, _) => FillFromSelection();
-        _list.KeyDown += (_, e) => { if (e.KeyCode == Keys.Delete) RemoveSelected(); };
-        _player.TextChanged += (_, _) => UpdateButtons();
-        ResumeLayout(performLayout: true);
-    }
-
-    private static string Capitalize(string level) => char.ToUpperInvariant(level[0]) + level[1..];
-
-    private sealed record KnownPlayer(string Xuid, string Name)
-    {
-        public override string ToString() => $"{Name}  ({Xuid})";
-    }
-
-    public override void Reload()
-    {
-        var known = Host.KnownPlayers();
-        var typed = _player.Text;
-        _player.BeginUpdate();
-        _player.Items.Clear();
-        foreach (var (xuid, name) in known.OrderBy(p => p.Value, StringComparer.CurrentCultureIgnoreCase))
-            _player.Items.Add(new KnownPlayer(xuid, name));
-        _player.EndUpdate();
-        _player.Text = typed;
-
-        try
-        {
-            var keep = SelectedXuid;
-            _list.BeginUpdate();
-            _list.Items.Clear();
-            if (FilePath(PlayerLists.PermissionsFile) is { } path)
-            {
-                var entries = PlayerLists.ReadPermissions(path)
-                    .OrderBy(e => Array.IndexOf(["operator", "member", "visitor"], e.Permission))
-                    .ThenBy(e => known.GetValueOrDefault(e.Xuid) ?? "￿", StringComparer.CurrentCultureIgnoreCase);
-                foreach (var e in entries)
-                {
-                    var item = new ListViewItem([known.GetValueOrDefault(e.Xuid) ?? "(unknown player)", e.Xuid, Capitalize(e.Permission)]) { Tag = e };
-                    _list.Items.Add(item);
-                    if (e.Xuid == keep) item.Selected = true;
-                }
-            }
-            FitColumns(_list);
-            _list.EndUpdate();
-            var operators = _list.Items.Cast<ListViewItem>().Count(i => ((PermissionEntry)i.Tag!).Permission == PlayerLists.Operator);
-            ShowStatus(_list.Items.Count == 0 ? "No players have a permission level set yet." : $"{operators} operator(s), {_list.Items.Count} player(s) listed.");
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
-        {
-            _list.EndUpdate();
-            ShowStatus($"Couldn't read {PlayerLists.PermissionsFile}: {ex.Message}", error: true);
-        }
-        UpdateButtons();
-    }
-
-    private string? SelectedXuid => _list.SelectedItems.Count > 0 ? (_list.SelectedItems[0].Tag as PermissionEntry)?.Xuid : null;
-
-    private void UpdateButtons()
-    {
-        var ready = Host.ServerDirectory != null;
-        _set.Enabled = ready && _player.Text.Trim().Length > 0;
-        _remove.Enabled = ready && SelectedXuid != null;
-    }
-
-    private void FillFromSelection()
-    {
-        if (_list.SelectedItems.Count > 0 && _list.SelectedItems[0].Tag is PermissionEntry e)
-        {
-            var known = _player.Items.Cast<KnownPlayer>().FirstOrDefault(p => p.Xuid == e.Xuid);
-            if (known != null) _player.SelectedItem = known;
-            else _player.Text = e.Xuid;
-            _level.SelectedItem = Capitalize(e.Permission);
-        }
-        UpdateButtons();
-    }
-
-    /// <summary>Works out the XUID from the player box: a known player, a typed XUID, or a known gamertag.</summary>
-    private (string Xuid, string Label)? ResolvePlayer()
-    {
-        if (_player.SelectedItem is KnownPlayer chosen && _player.Text == chosen.ToString()) return (chosen.Xuid, chosen.Name);
-        var text = _player.Text.Trim();
-        if (PlayerLists.IsXuid(text))
-            return (text, Host.KnownPlayers().GetValueOrDefault(text) ?? $"XUID {text}");
-        var byName = Host.KnownPlayers().FirstOrDefault(p => p.Value.Equals(text, StringComparison.OrdinalIgnoreCase));
-        if (byName.Key != null) return (byName.Key, byName.Value);
-        ShowStatus($"BDS Manager doesn't know {text}'s XUID yet. Ask them to join once while BDS Manager runs the server " +
-                   "(or add them to the allowlist and let them join), or type their XUID.", error: true);
-        return null;
-    }
-
-    private void Change(Func<List<PermissionEntry>, string?> change)
-    {
-        if (FilePath(PlayerLists.PermissionsFile) is not { } path) return;
-        try
-        {
-            var entries = PlayerLists.ReadPermissions(path);
-            if (change(entries) is not { } done) return;
-            PlayerLists.WritePermissions(path, entries, Host.BackupDirectory("permissions"));
-            var reload = Host.ReloadServerList("permission reload");
-            Host.Log($"{done} {reload}");
-            Reload();
-            ShowStatus($"{done} {reload}");
-            Host.PlayerListsChanged();
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
-        {
-            ShowStatus($"Couldn't update {PlayerLists.PermissionsFile}: {ex.Message}", error: true);
-        }
-    }
-
-    private void SetPermission()
-    {
-        if (ResolvePlayer() is not { } player) return;
-        var level = ((string)_level.SelectedItem!).ToLowerInvariant();
-        Change(entries =>
-        {
-            var i = entries.FindIndex(e => e.Xuid == player.Xuid);
-            if (i >= 0 && entries[i].Permission == level)
-            {
-                ShowStatus($"{player.Label} is already {Article(level)} {level}.");
-                return null;
-            }
-            if (i >= 0) entries[i] = entries[i] with { Permission = level };
-            else entries.Add(new PermissionEntry(player.Xuid, level));
-            return $"{player.Label} is now {Article(level)} {level}.";
-        });
-    }
-
-    private static string Article(string level) => level == PlayerLists.Operator ? "an" : "a";
-
-    private void RemoveSelected()
-    {
-        if (_list.SelectedItems.Count == 0 || _list.SelectedItems[0].Tag is not PermissionEntry entry) return;
-        var label = _list.SelectedItems[0].Text is "(unknown player)" ? $"XUID {entry.Xuid}" : _list.SelectedItems[0].Text;
-        if (!Prompt.YesNo(this, $"Remove {label} from permissions.json?\n\nThey'll get the default permission level from server.properties.",
-                caption: "Server Operators", yesIsDefault: false))
-            return;
-        Change(entries => entries.RemoveAll(e => e.Xuid == entry.Xuid) > 0 ? $"Removed {label} from permissions.json." : null);
     }
 }

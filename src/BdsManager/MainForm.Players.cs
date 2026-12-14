@@ -1,16 +1,14 @@
 namespace BdsManager;
 
-// Permissions tab: the allowlist and server operators, each in its own pop-up window.
+// Permissions tab: the allowlist (in its own pop-up window) and the players list with their permissions.
 public sealed partial class MainForm : IPlayerListHost
 {
     private readonly Label _allowlistSummary = ValueLabel();
-    private readonly Label _operatorsSummary = ValueLabel();
     private readonly Button _allowlistButton = new() { Text = "Show Allowlist", AutoSize = true, MinimumSize = new Size(140, 0) };
-    private readonly Button _operatorsButton = new() { Text = "Player Permissions", AutoSize = true, MinimumSize = new Size(140, 0) };
     private AllowlistWindow? _allowlistWindow;
-    private OperatorsWindow? _operatorsWindow;
+    private PlayersPanel? _playersPanel;
 
-    private GroupBox BuildPlayersGroup()
+    private Control[] BuildPermissionsGroups()
     {
         var grid = Grid(3);
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -24,23 +22,15 @@ public sealed partial class MainForm : IPlayerListHost
         grid.Controls.Add(_allowlistSummary, 1, 0);
         grid.Controls.Add(_allowlistButton, 2, 0);
 
-        var opsLabel = NameLabel("Player Permissions:");
-        opsLabel.Anchor = AnchorStyles.Left;
-        _operatorsSummary.Anchor = AnchorStyles.Left;
-        grid.Controls.Add(opsLabel, 0, 1);
-        grid.Controls.Add(_operatorsSummary, 1, 1);
-        grid.Controls.Add(_operatorsButton, 2, 1);
-
-        var note = PlainLabel("Who may join (allowlist.json) and who may use commands (permissions.json). " +
-                              "Changes are saved straight away, and a server run by BDS Manager reloads them.");
+        var note = PlainLabel("Who may join (allowlist.json). Changes are saved straight away, and a server run by BDS Manager reloads them.");
         note.ForeColor = SystemColors.GrayText;
         note.MaximumSize = new Size(680, 0);
-        grid.Controls.Add(note, 0, 2);
+        grid.Controls.Add(note, 0, 1);
         grid.SetColumnSpan(note, 3);
 
         _allowlistButton.Click += (_, _) => ToggleAllowlistWindow();
-        _operatorsButton.Click += (_, _) => ToggleOperatorsWindow();
-        return Group("Players", grid);
+        _playersPanel = new PlayersPanel(this);
+        return [Group("Allowlist", grid), Group("Players", _playersPanel)];
     }
 
     private void ToggleAllowlistWindow()
@@ -56,27 +46,15 @@ public sealed partial class MainForm : IPlayerListHost
         RefreshPlayers();
     }
 
-    private void ToggleOperatorsWindow()
-    {
-        if (_operatorsWindow is { IsDisposed: false, Visible: true })
-        {
-            _operatorsWindow.Close();
-            return;
-        }
-        _operatorsWindow = new OperatorsWindow(this, _appIcon);
-        _operatorsWindow.FormClosed += (_, _) => { _operatorsWindow = null; RefreshPlayers(); };
-        _operatorsWindow.Show(this);
-        RefreshPlayers();
-    }
-
     private void RefreshPlayers()
     {
         _allowlistButton.Text = _allowlistWindow != null ? "Hide Allowlist" : "Show Allowlist";
-        _allowlistButton.Enabled = _operatorsButton.Enabled = ServerDirectory != null;
+        _allowlistButton.Enabled = ServerDirectory != null;
+        _playersPanel?.Reload();
 
         if (ServerDirectory is not { } dir)
         {
-            _allowlistSummary.Text = _operatorsSummary.Text = "—";
+            _allowlistSummary.Text = "—";
             return;
         }
 
@@ -91,21 +69,6 @@ public sealed partial class MainForm : IPlayerListHost
         {
             _allowlistSummary.Text = $"Couldn't read {PlayerLists.AllowlistFile}";
         }
-
-        try
-        {
-            var permissions = PlayerLists.ReadPermissions(Path.Combine(dir, PlayerLists.PermissionsFile));
-            var ops = permissions.Count(p => p.Permission == PlayerLists.Operator);
-            var known = ((IPlayerListHost)this).KnownPlayers();
-            var names = permissions.Where(p => p.Permission == PlayerLists.Operator)
-                .Select(p => known.GetValueOrDefault(p.Xuid)).OfType<string>().Take(3).ToList();
-            _operatorsSummary.Text = ops == 0 ? "No operators" :
-                $"{ops} operator(s)" + (names.Count > 0 ? ": " + string.Join(", ", names) + (ops > names.Count ? ", …" : "") : "");
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
-        {
-            _operatorsSummary.Text = $"Couldn't read {PlayerLists.PermissionsFile}";
-        }
     }
 
     /// <summary>Remembers players from "Player connected: Name, xuid: 123" lines, so operators can be shown by name.</summary>
@@ -115,7 +78,6 @@ public sealed partial class MainForm : IPlayerListHost
         if (_settings.KnownPlayers.TryGetValue(player.Xuid, out var name) && name == player.Name) return;
         _settings.KnownPlayers[player.Xuid] = player.Name;
         SaveSettings();
-        _operatorsWindow?.Reload();
         RefreshPlayers();
     }
 
@@ -126,6 +88,20 @@ public sealed partial class MainForm : IPlayerListHost
     void IPlayerListHost.Log(string message) => Log(message);
 
     string IPlayerListHost.BackupDirectory(string reason) => PropertiesBackupDirectory(reason);
+
+    IReadOnlyDictionary<string, string> IPlayerListHost.OnlinePlayers() =>
+        _server.IsRunning ? _players.OnlinePlayers : new Dictionary<string, string>();
+
+    bool IPlayerListHost.CanKick => _server.IsRunning;
+
+    string? IPlayerListHost.Kick(string player, string reason)
+    {
+        var command = PlayerLists.KickCommand(player, reason);
+        reason = PlayerLists.KickReason(reason);
+        if (!_server.IsRunning || !_server.SendCommand(command)) return $"Couldn't kick {player}: the server isn't running.";
+        Log($"Kicked {player}" + (reason.Length > 0 ? $": {reason}" : ".") + $" (sent: {command})");
+        return null;
+    }
 
     void IPlayerListHost.PlayerListsChanged()
     {

@@ -260,7 +260,7 @@ public sealed partial class MainForm : Form
         var tabs = _tabs;
         tabs.TabPages.Add(TabWith("Server", statusGroup, updateGroup, overwriteGroup));
         tabs.TabPages.Add(_worldsTab = BuildWorldsTab());
-        tabs.TabPages.Add(TabWith("Permissions", BuildPlayersGroup()));
+        tabs.TabPages.Add(TabWith("Permissions", BuildPermissionsGroups()));
         tabs.TabPages.Add(BuildAddonsTab());
         tabs.TabPages.Add(TabWith("Public Access", BuildInternetGroup(), BuildRouterGroup()));
         tabs.TabPages.Add(BuildBackupsTab());
@@ -355,6 +355,7 @@ public sealed partial class MainForm : Form
         {
             Log($"Server stopped (exit code {code}).");
             _players.ServerStopped(DateTime.Now);
+            _playersPanel?.Reload();
             _loadedWorld = null;
             RefreshServerState();
             RefreshWorld();
@@ -1227,7 +1228,11 @@ public sealed partial class MainForm : Form
         if (ServerProblems.Parse(line, DateTime.Now) is { } problem) ReportServerProblem(problem);
         RememberPlayer(line);
         // Who is on: for automatic installs (how long nobody has been on) and the players count under the server folder.
-        if (_players.OnLine(line, DateTime.Now)) RefreshExeStatus();
+        if (_players.OnLine(line, DateTime.Now))
+        {
+            RefreshExeStatus();
+            _playersPanel?.Reload();
+        }
         if (LoadedWorldLine().Match(line) is { Success: true } level) _loadedWorld = level.Groups["name"].Value.Trim(); // "Level Name: Bedrock level"
         if (line.Contains("Server started", StringComparison.OrdinalIgnoreCase))
         {

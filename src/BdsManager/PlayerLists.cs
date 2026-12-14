@@ -90,6 +90,20 @@ public static partial class PlayerLists
     /// <summary>An XUID is the player's Xbox user ID: digits only.</summary>
     public static bool IsXuid(string text) => text.Length is >= 5 and <= 20 && text.All(char.IsAsciiDigit);
 
+    /// <summary>
+    /// The reason as it is sent: on one line (it goes to the console as typed, so a line break would start another
+    /// command), with runs of spaces collapsed.
+    /// </summary>
+    public static string KickReason(string reason) =>
+        string.Join(' ', reason.Split([' ', '\r', '\n', '\t'], StringSplitOptions.RemoveEmptyEntries));
+
+    /// <summary>The console command that kicks a player: kick "Player Name" reason (no reason: kick "Player Name").</summary>
+    public static string KickCommand(string player, string reason)
+    {
+        var why = KickReason(reason);
+        return $"kick \"{player.Replace("\"", "")}\"" + (why.Length > 0 ? " " + why : "");
+    }
+
     // ───────────────────────────── Players seen by the server ─────────────────────────────
 
     [GeneratedRegex(@"Player (?:connected|disconnected|Spawned):\s*(?<name>.+?),?\s+xuid:\s*(?<xuid>\d+)", RegexOptions.IgnoreCase)]
