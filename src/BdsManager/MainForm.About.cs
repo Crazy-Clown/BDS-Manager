@@ -15,7 +15,8 @@ public sealed partial class MainForm
     private readonly Button _aboutOpenServerButton = new() { Text = "Open Server Folder", AutoSize = true };
     private readonly Button _aboutOpenWorldButton = new() { Text = "Open World Folder", AutoSize = true };
     private readonly Button _aboutEditPropertiesButton = new() { Text = "Open server.properties", AutoSize = true };
-    private readonly Button _aboutRefreshButton = new() { Text = "Refresh", AutoSize = true, Margin = new Padding(12, 3, 3, 3) };
+    private readonly Button _aboutRefreshButton = new() { Text = "Refresh", AutoSize = true };
+    private readonly Button _aboutOpenLogsButton = new() { Text = "Open Logs", AutoSize = true };
     private readonly Button _aboutCopyButton = new() { Text = "Copy Details", AutoSize = true };
 
     // Slower facts, filled in the background: public IP (kept for a while), firewall rules, folder sizes, backups.
@@ -26,18 +27,32 @@ public sealed partial class MainForm
 
     private TabPage BuildAboutTab()
     {
-        // Two fixed rows: a wrapping row would be clipped, because its group sizes itself for one line.
-        _aboutRefreshButton.Margin = new Padding(3);
-        var buttonsGrid = Grid(1);
-        buttonsGrid.Controls.Add(Row(_aboutOpenServerButton, _aboutOpenWorldButton, _aboutEditPropertiesButton), 0, 0);
-        buttonsGrid.Controls.Add(Row(_aboutRefreshButton, _aboutCopyButton), 0, 1);
-        buttonsGrid.Controls.Add(new Label
+        // Two rows of equal-width buttons (as on the Worlds tab): folders on top, files and this page underneath.
+        var buttons = new TableLayoutPanel
         {
+            Dock = DockStyle.Top,
+            ColumnCount = 3,
+            RowCount = 2,
             AutoSize = true,
-            ForeColor = SystemColors.GrayText,
-            Text = "server.properties opens in your default text editor.\nChanges to it take effect the next time the server starts.",
-            Margin = new Padding(3, 4, 3, 2),
-        }, 0, 2);
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            Margin = new Padding(0),
+        };
+        for (var c = 0; c < 3; c++) buttons.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f / 3));
+        for (var r = 0; r < 2; r++) buttons.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        Button[] buttonOrder =
+        [
+            _aboutOpenServerButton, _aboutOpenWorldButton, _aboutOpenLogsButton,
+            _aboutEditPropertiesButton, _aboutCopyButton, _aboutRefreshButton,
+        ];
+        for (var i = 0; i < buttonOrder.Length; i++)
+        {
+            buttonOrder[i].Anchor = AnchorStyles.Left | AnchorStyles.Right; // full column width, natural height
+            buttonOrder[i].Margin = new Padding(3);
+            buttons.Controls.Add(buttonOrder[i], i % 3, i / 3);
+        }
+        var buttonsGrid = Grid(1);
+        buttonsGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); // the buttons share the full width
+        buttonsGrid.Controls.Add(buttons, 0, 0);
 
         var page = TabWith("About",
             Group("Quick links", buttonsGrid),
@@ -57,6 +72,7 @@ public sealed partial class MainForm
             await RefreshAboutSlowAsync(forcePublicIp: true);
         };
         _aboutCopyButton.Click += (_, _) => CopyAboutDetails();
+        _aboutOpenLogsButton.Click += (_, _) => OpenLogsFolder();
         _tabs.SelectedIndexChanged += async (_, _) =>
         {
             var shown = _tabs.SelectedTab == _aboutTab;
