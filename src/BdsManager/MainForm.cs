@@ -31,6 +31,7 @@ public sealed partial class MainForm : Form
     private bool _exiting;
     private bool _allowShow;
     private readonly TabControl _tabs = new() { Dock = DockStyle.Fill, Margin = new Padding(3, 3, 3, 8) };
+    private TabPage? _consoleTab;
     private TabPage? _worldsTab;
     private bool _trayHintShown;
 
@@ -69,6 +70,7 @@ public sealed partial class MainForm : Form
     private readonly TextBox _commandBox = new() { Dock = DockStyle.Fill, PlaceholderText = "Server command, e.g. list or say Hello" };
     private readonly Button _sendButton = new() { Text = "Send", AutoSize = true };
     private readonly CheckBox _darkConsoleBox = new() { Text = "Dark console", AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(8, 5, 3, 3) };
+    private readonly Button _openLogsButton = new() { Text = "Open Logs", AutoSize = true, Margin = new Padding(8, 3, 3, 3) };
 
     // Tray menu items whose state changes
     private readonly ToolStripMenuItem _trayUpdate = new("Check for Updates");
@@ -143,8 +145,7 @@ public sealed partial class MainForm : Form
         var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, Padding = new Padding(10) };
         root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); // groups take the window's width, never more
         root.RowStyles.Add(new RowStyle(SizeType.AutoSize));     // server folder
-        root.RowStyles.Add(new RowStyle(SizeType.Percent, 72));  // tabs
-        root.RowStyles.Add(new RowStyle(SizeType.Percent, 28));  // activity log and console
+        root.RowStyles.Add(new RowStyle(SizeType.Percent, 100)); // tabs (the activity log and console is a tab of its own)
         Controls.Add(root);
 
         // Server folder
@@ -259,6 +260,7 @@ public sealed partial class MainForm : Form
 
         var tabs = _tabs;
         tabs.TabPages.Add(TabWith("Server", statusGroup, updateGroup, overwriteGroup));
+        tabs.TabPages.Add(_consoleTab = new TabPage("Console") { Padding = new Padding(6), UseVisualStyleBackColor = true });
         tabs.TabPages.Add(_worldsTab = BuildWorldsTab());
         tabs.TabPages.Add(TabWith("Permissions", BuildPermissionsGroups()));
         tabs.TabPages.Add(BuildAddonsTab());
@@ -268,18 +270,21 @@ public sealed partial class MainForm : Form
         root.Controls.Add(tabs);
 
         // Log and console
-        var logGrid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 2 };
+        var logGrid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 4, RowCount = 2 };
         logGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        logGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         logGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         logGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         logGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         logGrid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         logGrid.Controls.Add(_logBox, 0, 0);
-        logGrid.SetColumnSpan(_logBox, 3);
+        logGrid.SetColumnSpan(_logBox, 4);
         _commandBox.Margin = new Padding(3, 5, 3, 3);
         logGrid.Controls.Add(_commandBox, 0, 1);
         logGrid.Controls.Add(_sendButton, 1, 1);
         logGrid.Controls.Add(_darkConsoleBox, 2, 1);
+        logGrid.Controls.Add(_openLogsButton, 3, 1);
+        _openLogsButton.Click += (_, _) => OpenLogsFolder();
         _darkConsoleBox.Checked = _settings.DarkConsole;
         ApplyConsoleColours();
         _darkConsoleBox.CheckedChanged += (_, _) =>
@@ -290,7 +295,15 @@ public sealed partial class MainForm : Form
         };
         var logGroup = new GroupBox { Text = "Activity and server console", Dock = DockStyle.Fill, Padding = new Padding(8) };
         logGroup.Controls.Add(logGrid);
-        root.Controls.Add(logGroup);
+        _consoleTab.Controls.Add(logGroup);
+        tabs.SelectedIndexChanged += (_, _) =>
+        {
+            if (tabs.SelectedTab != _consoleTab) return;
+            // Lines added while the tab was hidden don't scroll it, so show the newest ones on arrival.
+            _logBox.SelectionStart = _logBox.TextLength;
+            _logBox.ScrollToCaret();
+            if (_commandBox.Enabled) _commandBox.Focus();
+        };
 
         _folderBox.TabStop = false;
         ActiveControl = _updateButton;
@@ -1326,6 +1339,13 @@ public sealed partial class MainForm : Form
     }
 
     private void Log(string message) => RunOnUi(() => AppendLog($"[{DateTime.Now:HH:mm:ss}] {message}"));
+
+    /// <summary>Opens Data\logs (one log file per day) in File Explorer.</summary>
+    private void OpenLogsFolder()
+    {
+        Directory.CreateDirectory(_activityLog.Directory);
+        Process.Start(new ProcessStartInfo("explorer.exe", $"\"{_activityLog.Directory}\"") { UseShellExecute = true });
+    }
 
     private void AppendLog(string line)
     {
