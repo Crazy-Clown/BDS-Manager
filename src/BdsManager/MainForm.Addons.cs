@@ -411,10 +411,7 @@ public sealed partial class MainForm
             var confirm = new TaskDialogPage
             {
                 Heading = $"Import into \"{worldName}\"?",
-                Text = string.Join("\n", lines) + "\n\n" +
-                       "Each new pack is extracted into the world's resource_packs or behavior_packs folder, added to the end of its " +
-                       "load list (world_resource_packs.json or world_behavior_packs.json), and copied to the same folder in the server's folder. " +
-                       "An updated pack keeps its place in the list." +
+                Text = string.Join("\n", lines) +
                        (ServerIsRunning ? "\n\nThe server is running: the packs load the next time it starts." : ""),
                 Icon = TaskDialogIcon.Information,
                 Buttons = { import, TaskDialogButton.Cancel },
