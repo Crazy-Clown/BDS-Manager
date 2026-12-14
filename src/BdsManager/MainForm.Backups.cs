@@ -206,13 +206,15 @@ public sealed partial class MainForm
 
     // ───────────────────────────── Settings ─────────────────────────────
 
-    /// <summary>"&lt;chosen folder or server folder&gt;\world_backups".</summary>
-    private string? BackupRoot =>
-        (_settings.BackupLocation ?? ServerDirectory) is { } location ? Path.Combine(location, WorldBackup.FolderName) : null;
+    /// <summary>The folder that holds "world_backups": the chosen folder, or BDS Manager's Data folder by default.</summary>
+    private string BackupLocation => _settings.BackupLocation ?? AppSettings.AppDataDirectory;
+
+    /// <summary>"&lt;chosen folder or Data folder&gt;\world_backups".</summary>
+    private string? BackupRoot => Path.Combine(BackupLocation, WorldBackup.FolderName);
 
     private void RefreshBackupUi()
     {
-        _backupFolderBox.Text = BackupRoot ?? "(choose a server folder first)";
+        _backupFolderBox.Text = BackupRoot;
         _lastBackupLabel.Text = _settings.LastBackup is { } last ? $"Last backup: {last:g}" : "No backups yet";
         _backupNowButton.Enabled = _changeBackupFolderButton.Enabled = !_busy && ServerDirectory != null;
         _openBackupFolderButton.Enabled = BackupRoot != null;
@@ -227,7 +229,7 @@ public sealed partial class MainForm
             Description = $"Choose where to keep backups. A \"{WorldBackup.FolderName}\" folder is created inside it.",
             UseDescriptionForTitle = true,
             ShowNewFolderButton = true,
-            SelectedPath = _settings.BackupLocation ?? ServerDirectory ?? "",
+            SelectedPath = BackupLocation,
         };
         if (dialog.ShowDialog(this) != DialogResult.OK) return;
 
@@ -246,10 +248,15 @@ public sealed partial class MainForm
         RefreshBackupList();
     }
 
-    /// <summary>Moves backups from the old "world backups" folder name to "world_backups".</summary>
+    /// <summary>
+    /// Keeps backups where they already are (before 2.1 the default was the server folder), then moves backups
+    /// from the old "world backups" folder name to "world_backups".
+    /// </summary>
     private void MigrateBackupFolder()
     {
-        if ((_settings.BackupLocation ?? ServerDirectory) is not { } location || !Directory.Exists(location)) return;
+        KeepExistingServerFolderBackups();
+        var location = BackupLocation;
+        if (!Directory.Exists(location)) return;
         try
         {
             if (WorldBackup.MigrateLegacyFolder(location) is { } message) Log(message);
@@ -258,6 +265,27 @@ public sealed partial class MainForm
         {
             Log($"Couldn't rename \"{WorldBackup.LegacyFolderName}\" to \"{WorldBackup.FolderName}\" in {location}: {ex.Message} " +
                 "(close any window showing that folder, then restart BDS Manager).");
+        }
+    }
+
+    /// <summary>
+    /// If no backup folder was ever chosen and the server folder already holds backups (the default before 2.1),
+    /// remembers the server folder as the chosen one so those backups stay listed and new ones join them.
+    /// </summary>
+    private void KeepExistingServerFolderBackups()
+    {
+        if (_settings.BackupLocation != null || ServerDirectory is not { } dir) return;
+        if (!HasFiles(Path.Combine(dir, WorldBackup.FolderName)) && !HasFiles(Path.Combine(dir, WorldBackup.LegacyFolderName))) return;
+
+        _settings.BackupLocation = dir;
+        SaveSettings();
+        Log($"Found existing backups in the server folder, so backups stay in {Path.Combine(dir, WorldBackup.FolderName)}. " +
+            "Use Change… on the Backups tab to keep them somewhere else.");
+
+        static bool HasFiles(string folder)
+        {
+            try { return Directory.Exists(folder) && Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories).Any(); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return true; }
         }
     }
 

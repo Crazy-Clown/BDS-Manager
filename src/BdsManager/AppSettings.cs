@@ -25,7 +25,7 @@ public sealed class AppSettings
     /// <summary>When minecraft.net was last checked successfully (automatically or by Check for Updates).</summary>
     public DateTime? LastUpdateCheck { get; set; }
 
-    /// <summary>Folder chosen for backups; a "world_backups" folder is created inside it. Null means the server folder.</summary>
+    /// <summary>Folder chosen for backups; a "world_backups" folder is created inside it. Null means BDS Manager's Data folder (before 2.1 it meant the server folder; existing backups there are kept by setting this to the server folder).</summary>
     public string? BackupLocation { get; set; }
 
     public bool AutoBackupEnabled { get; set; }
