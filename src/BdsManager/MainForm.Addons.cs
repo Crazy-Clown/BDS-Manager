@@ -304,8 +304,6 @@ public sealed partial class MainForm
             if (others.Count > 0)
                 Info($"{verb} \"{pack.DisplayName}\" and the pack{(others.Count == 1 ? "" : "s")} linked to it:\n" +
                      string.Join("\n", others.Select(c => $"• {KindName(c.Kind)}: \"{c.Pack.DisplayName}\" {c.Pack.VersionText}")) +
-                     "\n\nAn add-on's packs need each other, so they are " + (enabled ? "enabled" : "disabled") + " together." +
-                     (enabled ? "" : " Disabled packs stay in the list, commented out, and keep their folders.") +
                      (ServerIsRunning ? "\n\nThe server is running: the change takes effect the next time it starts." : ""));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
