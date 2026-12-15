@@ -4,6 +4,15 @@ A Windows tray app for running a Minecraft Bedrock Dedicated Server (BDS): it ke
 
 > **Formerly BDS-Updater.** Version 2.0 renamed the app to BDS Manager. To upgrade, quit BDS-Updater (tray icon → Exit), put `BDS-Manager.exe` in the same folder as `BDS-Updater.exe`, and start it: it uses the same `Data` folder, so your settings, server folder and backups carry on. Your Windows Firewall rules are recognised and replaced the next time they are updated. Delete `BDS-Updater.exe` once BDS Manager is running. BDS Manager won't start while BDS-Updater is still running, so the two never control the same server.
 
+## Installing
+
+You need 64-bit Windows and the **.NET 10 Desktop Runtime**, which is free from Microsoft.
+
+1. Download `BDS-Manager.exe` from the [latest release](https://github.com/Crazy-Clown/BDS-Manager/releases/latest) and put it in a folder of its own. It keeps its settings in a `Data` folder beside it.
+2. Start it. If the runtime is missing, Windows says so: click **Download it now**, run the installer from Microsoft, and start BDS Manager again. You can also install it beforehand with [this direct link to Microsoft's installer](https://aka.ms/dotnet/10.0/windowsdesktop-runtime-win-x64.exe).
+
+BDS Manager 3.1 and earlier had .NET inside the `.exe`, which made it about 117 MB; it is now under 2 MB.
+
 ## Screenshots
 
 Shown with a made-up server, players and addresses. The look is inspired by Ore UI, the style of Minecraft's own menus; everything in it is drawn by BDS Manager itself, and no Minecraft artwork is included.
@@ -417,11 +426,13 @@ dotnet test
 dotnet run --project src/BdsManager
 ```
 
-To produce a single self-contained `.exe` that doesn't need .NET installed:
+To produce the single small `.exe` that is released (it needs the .NET 10 Desktop Runtime on the PC it runs on):
 
 ```powershell
-dotnet publish src/BdsManager -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -o publish
+dotnet publish src/BdsManager -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o publish
 ```
+
+With `--self-contained` instead of `--self-contained false`, .NET is put inside the `.exe`: it then runs without the runtime, but is about 117 MB instead of under 2 MB.
 
 Run `BDS-Manager.exe --minimized` to start it in the tray, for example from your Startup folder.
 
