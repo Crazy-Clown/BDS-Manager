@@ -29,7 +29,21 @@ public sealed partial class MainForm
         // Refreshed every few seconds while the window is shown, so a server started or stopped outside BDS Manager shows up.
         _exeStatusTimer.Tick += (_, _) => { if (Visible && WindowState != FormWindowState.Minimized) RefreshExeStatus(); };
         _exeStatusTimer.Start();
-        return line;
+
+        // The path gives way to the notice about a new BDS Manager, so the notice is always in full view.
+        var withNotice = new TableLayoutPanel
+        {
+            ColumnCount = 2,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            Dock = DockStyle.Fill,
+            Margin = Padding.Empty,
+        };
+        withNotice.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        withNotice.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        withNotice.Controls.Add(line, 0, 0);
+        withNotice.Controls.Add(_appUpdateNotice, 1, 0);
+        return withNotice;
     }
 
     private void RefreshExeStatus()

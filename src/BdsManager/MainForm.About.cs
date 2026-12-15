@@ -59,7 +59,7 @@ public sealed partial class MainForm
 
         var page = TabWith("About",
             Group("Quick links", buttonsGrid),
-            AboutGroup("BDS Manager", "Version", "Program", "Data folder", "Update checks", "Administrator"),
+            AboutGroup("BDS Manager", "Version", "Software updates", "Program", "Data folder", "Server update checks", "Administrator"),
             AboutGroup("Bedrock Dedicated Server", "Server folder", "Server version", "Status", "Server name", "Ports", "Backups"),
             AboutGroup("World and game", "Loaded world", "World folder", "Seed", "Last played", "Game mode", "Difficulty",
                 "Cheats", "Max players", "Allowlist", "Operators", "Default permission", "View distance"),
@@ -97,13 +97,14 @@ public sealed partial class MainForm
         var grid = Grid(2);
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        for (var i = 0; i < names.Length; i++)
+        for (int i = 0, row = 0; i < names.Length; i++, row++)
         {
             var value = ValueLabel();
             value.Text = "—";
             value.UseMnemonic = false; // show "&" in names and paths as typed
-            grid.Controls.Add(NameLabel(names[i] + ":"), 0, i);
-            grid.Controls.Add(value, 1, i);
+            grid.Controls.Add(NameLabel(names[i] + ":"), 0, row);
+            grid.Controls.Add(value, 1, row);
+            if (names[i] == "Software updates") grid.Controls.Add(BuildAppUpdateControls(), 1, ++row);
             _aboutRows.Add((title, names[i], value));
             _aboutValues[names[i]] = value;
         }
@@ -163,7 +164,8 @@ public sealed partial class MainForm
         SetAbout("Version", Application.ProductVersion.Split('+')[0]);
         SetAbout("Program", Environment.ProcessPath ?? Application.ExecutablePath);
         SetAbout("Data folder", AppSettings.AppDataDirectory);
-        SetAbout("Update checks", (_settings.CheckForUpdatesOnStartup ? $"Automatic (at start-up and every {_settings.UpdateCheckInterval})" : "Manual only") +
+        RefreshAppUpdate();
+        SetAbout("Server update checks", (_settings.CheckForUpdatesOnStartup ? $"Automatic (at start-up and every {_settings.UpdateCheckInterval})" : "Manual only") +
             (AutoInstallOn ? $", installed automatically after {_settings.AutoInstallQuietTime} with no players" : "") +
             (_settings.LastUpdateCheck is { } checkedAt ? $", last checked {checkedAt:g}" : ""));
         SetAbout("Administrator", FirewallRules.IsAdministrator()

@@ -2,7 +2,7 @@ namespace BdsManager;
 
 /// <summary>
 /// Automatic installs: an update found by the automatic checks is installed without any questions once no players
-/// have been online for the time chosen in the Update section (90 minutes unless changed). The server
+/// have been online for the time chosen in the Bedrock Server Updater section (90 minutes unless changed). The server
 /// is stopped safely, updated (keeping every settings file) and started again if it was running.
 /// </summary>
 public sealed partial class MainForm
@@ -53,7 +53,7 @@ public sealed partial class MainForm
         _autoInstallTimer.Start();
     }
 
-    // ───────────────────────────── The durations chosen in the Update section ─────────────────────────────
+    // ───────────────────────────── The durations chosen in the Bedrock Server Updater section ─────────────────────────────
 
     // Clicking the arrows changes the number many times: the log gets one line, once it has settled.
     private readonly System.Windows.Forms.Timer _durationLogTimer = new() { Interval = 1500 };

@@ -2,7 +2,7 @@ using System.Text.Json.Serialization;
 
 namespace BdsManager;
 
-/// <summary>The units offered in the Update section's drop-downs. Saved as numbers: don't reorder.</summary>
+/// <summary>The units offered in the Bedrock Server Updater section's drop-downs. Saved as numbers: don't reorder.</summary>
 public enum DurationUnit
 {
     Minutes,

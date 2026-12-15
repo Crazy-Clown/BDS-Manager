@@ -50,6 +50,12 @@ public sealed class AppSettings
     /// <summary>When minecraft.net was last checked successfully (automatically or by Check for Updates).</summary>
     public DateTime? LastUpdateCheck { get; set; }
 
+    /// <summary>"Automatic updates" on the About tab: look for a new BDS Manager on GitHub at start-up and every 24 hours. On by default.</summary>
+    public bool CheckForAppUpdates { get; set; } = true;
+
+    /// <summary>When GitHub was last checked successfully for a new BDS Manager.</summary>
+    public DateTime? LastAppUpdateCheck { get; set; }
+
     /// <summary>Folder chosen for backups; a "world_backups" folder is created inside it. Null means BDS Manager's Data folder (before 2.1 it meant the server folder; existing backups there are kept by setting this to the server folder).</summary>
     public string? BackupLocation { get; set; }
 

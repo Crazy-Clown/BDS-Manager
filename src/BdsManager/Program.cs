@@ -16,6 +16,14 @@ internal static class Program
             return;
         }
 
+        // A new version that was just downloaded: it replaces the old exe once that has closed, then starts it.
+        if (args.Length > 0 && args[0] == AppUpdate.FinishArgument)
+        {
+            ApplicationConfiguration.Initialize();
+            AppUpdate.Finish(args);
+            return;
+        }
+
         using var singleInstance = new Mutex(initiallyOwned: true, @"Local\BDS-Manager-SingleInstance", out var isFirst);
         if (!isFirst)
         {
@@ -37,6 +45,8 @@ internal static class Program
         ApplicationConfiguration.Initialize();
         Theme.SetMode(AppSettings.Load().DarkMode); // before any window is created
         var startMinimized = args.Any(a => a.Equals("--minimized", StringComparison.OrdinalIgnoreCase));
-        Application.Run(new MainForm(startMinimized));
+        if (Environment.ProcessPath is { } exe) _ = Task.Run(() => AppUpdate.CleanUpAsync(exe));
+        Application.Run(new MainForm(startMinimized, updated: args.Contains(AppUpdate.UpdatedArgument),
+            startServer: args.Contains(AppUpdate.StartServerArgument)));
     }
 }

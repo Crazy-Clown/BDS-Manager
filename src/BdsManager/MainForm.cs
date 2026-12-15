@@ -84,7 +84,9 @@ public sealed partial class MainForm : Form
     private readonly ToolStripMenuItem _trayStart = new("Start Server");
     private readonly ToolStripMenuItem _trayStop = new("Stop Server");
 
-    public MainForm(bool startMinimized)
+    /// <param name="updated">True the first time a new version of BDS Manager starts.</param>
+    /// <param name="startServer">Start the server straight away: it was stopped to update BDS Manager.</param>
+    public MainForm(bool startMinimized, bool updated = false, bool startServer = false)
     {
         // Start in the tray only when there is a server to look after; otherwise show the window so it can be set up.
         _allowShow = !startMinimized || ServerNeedsSetup;
@@ -113,6 +115,7 @@ public sealed partial class MainForm : Form
         RefreshAll();
         ApplyBackupSchedule();
         Log($"BDS Manager {Application.ProductVersion.Split('+')[0]} started.");
+        if (updated) Log("BDS Manager was updated.");
         if (_pending != null)
             Log($"Version {_pending.Release.VersionText} is downloaded but not installed. Use \"Install downloaded {_pending.Release.VersionText}\" when ready.");
         if (AppSettings.DataFolderNote is { } dataNote) Log(dataNote);
@@ -125,6 +128,8 @@ public sealed partial class MainForm : Form
         {
             startupCheck.Stop();
             startupCheck.Dispose();
+            _ = AutoCheckAppUpdateAsync(); // in the background: it never opens a window
+            if (startServer) StartServer(interactive: false);
             // No server yet (first launch, or the folder was deleted while BDS Manager was closed): offer to set one up.
             if (ServerNeedsSetup)
             {
@@ -140,6 +145,7 @@ public sealed partial class MainForm : Form
         _checkTimer.Interval = (int)AutoCheckTimerTick.TotalMilliseconds;
         _checkTimer.Tick += async (_, _) =>
         {
+            _ = AutoCheckAppUpdateAsync();
             if (DateTime.Now >= _nextPublicIpTick)
             {
                 _nextPublicIpTick = DateTime.Now.AddHours(1); // hourly, so a failed lookup isn't repeated every minute
@@ -250,7 +256,7 @@ public sealed partial class MainForm : Form
         var installRow = Row(_autoInstallBox, _quietTimeValue, _quietTimeUnit);
         updateGrid.Controls.Add(installRow, 0, 2);
         updateGrid.SetColumnSpan(installRow, 3);
-        var updateGroup = Group("Update", updateGrid);
+        var updateGroup = Group("Bedrock Server Updater", updateGrid);
 
         // Files to overwrite
         var filesGrid = Grid(1);
@@ -762,7 +768,7 @@ public sealed partial class MainForm : Form
         };
         if (Prompt.Show(this, page) != update)
         {
-            Log($"Update to {latest.VersionText} postponed. Click Check for Updates on the Server tab when you're ready.");
+            Log($"Update to {latest.VersionText} postponed. Click Update Available on the Server tab when you're ready.");
             return;
         }
 
@@ -820,7 +826,7 @@ public sealed partial class MainForm : Form
             _pending = null;
             RefreshVersions();
             Info($"The downloaded file for version {pending.Release.VersionText} is missing or damaged. " +
-                 "Click Check for Updates to download it again.");
+                 $"Click {_updateButton.Text} on the Server tab to download it again.");
             return;
         }
         await OfferInstallAsync(pending.Release, pending.ZipPath, "is ready to install");
@@ -1353,6 +1359,7 @@ public sealed partial class MainForm : Form
             _latest.VersionText + (!IsUpdateAvailable() ? "" :
                 _autoInstallTarget != null && AutoInstallOn ? $"   ← update available; installs automatically when no players have been on for {_settings.AutoInstallQuietTime}" :
                 "   ← update available");
+        _updateButton.Text = IsUpdateAvailable() ? "Update Available" : "Check for Updates"; // either way it checks, then offers the update
         _latestValue.ForeColor = IsUpdateAvailable() ? Theme.Green : SystemColors.ControlText;
         _tray.Text = IsUpdateAvailable() ? $"BDS Manager: update {_latest!.VersionText} available" : "BDS Manager";
 
