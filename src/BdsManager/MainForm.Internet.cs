@@ -319,7 +319,7 @@ public sealed partial class MainForm
     private async Task AutoUpdatePublicIpAsync(bool force)
     {
         if (!_settings.AutoUpdatePublicIp || _publicIpCheckRunning) return;
-        if (!force && _settings.LastPublicIpCheck is { } last && DateTime.Now - last < AutoCheckInterval) return;
+        if (!force && _settings.LastPublicIpCheck is { } last && DateTime.Now - last < PublicIpCheckInterval) return;
         if (_busy) return; // installing, restoring or backing up: the hourly timer tries again
         if (PropertiesPath is not { } path || !File.Exists(path)) return;
 

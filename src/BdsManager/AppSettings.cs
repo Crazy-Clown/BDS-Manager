@@ -12,15 +12,40 @@ public sealed class AppSettings
 
     /// <summary>
     /// "Check for updates automatically" on the Server tab: when on, minecraft.net is checked each time BDS Manager
-    /// starts and every 24 hours while it runs. (The name is kept from earlier versions so the choice carries over.)
+    /// starts and every <see cref="UpdateCheckInterval"/> while it runs. (The name is kept from earlier versions so the choice carries over.)
     /// </summary>
     public bool CheckForUpdatesOnStartup { get; set; } = true;
 
     /// <summary>
-    /// Install an update found by the automatic checks without asking, once no players have been online for 90 minutes.
-    /// Off by default.
+    /// Install an update found by the automatic checks without asking, once no players have been online for
+    /// <see cref="AutoInstallQuietTime"/>. Off by default.
     /// </summary>
     public bool AutoInstallUpdates { get; set; }
+
+    public static readonly DurationSetting DefaultUpdateCheckInterval = new(24, DurationUnit.Hours);
+    public static readonly DurationSetting DefaultAutoInstallQuietTime = new(90, DurationUnit.Minutes);
+
+    /// <summary>Automatic checks are never closer together than this, to go easy on minecraft.net.</summary>
+    public const int MinUpdateCheckMinutes = 5;
+
+    public const int MinQuietMinutes = 1;
+
+    private DurationSetting _updateCheckInterval = DefaultUpdateCheckInterval;
+    private DurationSetting _autoInstallQuietTime = DefaultAutoInstallQuietTime;
+
+    /// <summary>How often the automatic checks run while BDS Manager is running.</summary>
+    public DurationSetting UpdateCheckInterval
+    {
+        get => _updateCheckInterval;
+        set => _updateCheckInterval = DurationSetting.Normalize(value, DefaultUpdateCheckInterval, MinUpdateCheckMinutes);
+    }
+
+    /// <summary>How long nobody must have been online before an update is installed automatically.</summary>
+    public DurationSetting AutoInstallQuietTime
+    {
+        get => _autoInstallQuietTime;
+        set => _autoInstallQuietTime = DurationSetting.Normalize(value, DefaultAutoInstallQuietTime, MinQuietMinutes);
+    }
 
     /// <summary>When minecraft.net was last checked successfully (automatically or by Check for Updates).</summary>
     public DateTime? LastUpdateCheck { get; set; }

@@ -143,8 +143,8 @@ public sealed partial class MainForm
         SetAbout("Version", Application.ProductVersion.Split('+')[0]);
         SetAbout("Program", Environment.ProcessPath ?? Application.ExecutablePath);
         SetAbout("Data folder", AppSettings.AppDataDirectory);
-        SetAbout("Update checks", (_settings.CheckForUpdatesOnStartup ? "Automatic (at start-up and every 24 hours)" : "Manual only") +
-            (AutoInstallOn ? ", installed automatically after 90 minutes with no players" : "") +
+        SetAbout("Update checks", (_settings.CheckForUpdatesOnStartup ? $"Automatic (at start-up and every {_settings.UpdateCheckInterval})" : "Manual only") +
+            (AutoInstallOn ? $", installed automatically after {_settings.AutoInstallQuietTime} with no players" : "") +
             (_settings.LastUpdateCheck is { } checkedAt ? $", last checked {checkedAt:g}" : ""));
         SetAbout("Administrator", FirewallRules.IsAdministrator()
             ? "Yes, BDS Manager is running as administrator"

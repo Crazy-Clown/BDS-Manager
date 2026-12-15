@@ -7,8 +7,10 @@ public sealed partial class MainForm : Form
 {
     private static readonly HttpClient Http = CreateHttpClient();
     private static readonly TimeSpan StopTimeout = TimeSpan.FromSeconds(60);
-    private static readonly TimeSpan AutoCheckInterval = TimeSpan.FromHours(24);
-    private static readonly TimeSpan AutoCheckTimerTick = TimeSpan.FromHours(1); // checks whether 24 hours have passed, so sleep doesn't delay it long
+    private static readonly TimeSpan PublicIpCheckInterval = TimeSpan.FromHours(24);
+    private static readonly TimeSpan AutoCheckTimerTick = TimeSpan.FromMinutes(1); // checks whether the chosen time has passed, so sleep doesn't delay it long
+    private static readonly TimeSpan AutoCheckRetryDelay = TimeSpan.FromHours(1);  // after a check that failed (or sooner, if checks are more frequent)
+    private static readonly TimeSpan SameUpdateOfferDelay = TimeSpan.FromHours(24); // frequent checks don't keep asking about the same version
     private const int MaxLogChars = 200_000;
 
     private readonly AppSettings _settings = AppSettings.Load();
@@ -17,10 +19,13 @@ public sealed partial class MainForm : Form
     private readonly System.Windows.Forms.Timer _checkTimer = new();
     private readonly CheckBox _autoUpdateBox = new()
     {
-        Text = "Check for updates automatically (when BDS Manager starts, and every 24 hours)",
+        Text = "Check for updates automatically when BDS Manager starts, and every",
         AutoSize = true,
-        Margin = new Padding(3, 8, 3, 0),
+        Anchor = AnchorStyles.Left,
+        Margin = new Padding(3, 3, 3, 3),
     };
+    private readonly NumericUpDown _checkEveryValue = DurationValueBox("Time between update checks");
+    private readonly ComboBox _checkEveryUnit = DurationUnitBox("Unit for the time between update checks");
     private readonly Icon _appIcon = LoadAppIcon();
     private readonly Icon _trayIcon = LoadAppIcon(SystemInformation.SmallIconSize); // crisp at the tray's size
 
@@ -112,7 +117,7 @@ public sealed partial class MainForm : Form
         Log($"Settings and downloads are kept in {AppSettings.AppDataDirectory}");
         Log($"This log is also saved to {_activityLog.TodayPath} (one file per day, kept for {ActivityLog.DaysToKeep} days).");
 
-        // With automatic checks on: check shortly after start-up, then every 24 hours while BDS Manager runs.
+        // With automatic checks on: check shortly after start-up, then every so often (as chosen) while BDS Manager runs.
         var startupCheck = new System.Windows.Forms.Timer { Interval = 1500 };
         startupCheck.Tick += async (_, _) =>
         {
@@ -132,7 +137,11 @@ public sealed partial class MainForm : Form
         _checkTimer.Interval = (int)AutoCheckTimerTick.TotalMilliseconds;
         _checkTimer.Tick += async (_, _) =>
         {
-            await AutoUpdatePublicIpAsync(force: false);
+            if (DateTime.Now >= _nextPublicIpTick)
+            {
+                _nextPublicIpTick = DateTime.Now.AddHours(1); // hourly, so a failed lookup isn't repeated every minute
+                await AutoUpdatePublicIpAsync(force: false);
+            }
             await AutoCheckIfDueAsync();
         };
         _checkTimer.Start();
@@ -229,10 +238,13 @@ public sealed partial class MainForm : Form
         _progressLabel.Margin = new Padding(10, 3, 3, 3);
         updateGrid.Controls.Add(_progressLabel, 2, 0);
         _autoUpdateBox.Checked = _settings.CheckForUpdatesOnStartup;
-        updateGrid.Controls.Add(_autoUpdateBox, 0, 1);
-        updateGrid.SetColumnSpan(_autoUpdateBox, 3);
-        updateGrid.Controls.Add(_autoInstallBox, 0, 2);
-        updateGrid.SetColumnSpan(_autoInstallBox, 3);
+        var checkRow = Row(_autoUpdateBox, _checkEveryValue, _checkEveryUnit);
+        checkRow.Margin = new Padding(0, 5, 0, 0);
+        updateGrid.Controls.Add(checkRow, 0, 1);
+        updateGrid.SetColumnSpan(checkRow, 3);
+        var installRow = Row(_autoInstallBox, _quietTimeValue, _quietTimeUnit);
+        updateGrid.Controls.Add(installRow, 0, 2);
+        updateGrid.SetColumnSpan(installRow, 3);
         var updateGroup = Group("Update", updateGrid);
 
         // Files to overwrite
@@ -596,9 +608,12 @@ public sealed partial class MainForm : Form
                 Log($"Update available: {_settings.InstalledVersion} → {_latest.VersionText}");
                 if (!userInitiated && AutoInstallOn)
                 {
-                    QueueAutoInstall(_latest); // installs by itself once no players have been online for 90 minutes
+                    QueueAutoInstall(_latest); // installs by itself once no players have been online for the chosen time
                     await TryAutoInstallAsync();
                 }
+                else if (!atStartup && !userInitiated && _lastOffer is { } offer &&
+                         offer.Version == _latest.Version && DateTime.Now - offer.At < SameUpdateOfferDelay)
+                    return; // a frequent automatic check found the version already asked about today
                 else if (atStartup || userInitiated || _settings.CheckForUpdatesOnStartup)
                     await OfferUpdateAsync(); // asks now, or via a notification if BDS Manager is in the tray
                 else if (!Visible)
@@ -652,14 +667,30 @@ public sealed partial class MainForm : Form
     }
 
     private bool _updateOfferWaiting;
+    private (Version Version, DateTime At)? _lastOffer; // the update last asked about, and when
+    private DateTime? _lastAutoCheckAttempt;            // including checks that failed
+    private bool _autoCheckRunning;
+    private DateTime _nextPublicIpTick = DateTime.Now.AddHours(1);
 
-    /// <summary>Runs from an hourly timer: checks minecraft.net if automatic checks are on and 24 hours have passed.</summary>
+    /// <summary>Runs every minute: checks minecraft.net if automatic checks are on and the chosen time has passed.</summary>
     private async Task AutoCheckIfDueAsync()
     {
-        if (!_settings.CheckForUpdatesOnStartup || _busy) return;
-        if (_settings.LastUpdateCheck is { } last && DateTime.Now - last < AutoCheckInterval) return;
-        Log("Automatic update check (every 24 hours)…");
-        await CheckForUpdatesAsync(userInitiated: false);
+        if (!_settings.CheckForUpdatesOnStartup || _busy || _autoCheckRunning || ServerNeedsSetup) return;
+        var interval = _settings.UpdateCheckInterval.Span;
+        if (_settings.LastUpdateCheck is { } last && DateTime.Now - last < interval) return;
+        var retryDelay = interval < AutoCheckRetryDelay ? interval : AutoCheckRetryDelay;
+        if (_lastAutoCheckAttempt is { } attempt && DateTime.Now - attempt < retryDelay) return;
+        _lastAutoCheckAttempt = DateTime.Now;
+        _autoCheckRunning = true;
+        try
+        {
+            Log($"Automatic update check (every {_settings.UpdateCheckInterval})…");
+            await CheckForUpdatesAsync(userInitiated: false);
+        }
+        finally
+        {
+            _autoCheckRunning = false;
+        }
     }
 
     private async Task SetAutoUpdateAsync(bool enabled)
@@ -667,12 +698,12 @@ public sealed partial class MainForm : Form
         if (_settings.CheckForUpdatesOnStartup == enabled) return;
         _settings.CheckForUpdatesOnStartup = enabled;
         SaveSettings();
-        _autoInstallBox.Enabled = enabled; // automatic installs only follow the automatic checks
+        EnableUpdateSettings();
         RefreshVersions();
         Log(enabled
-            ? "Automatic update checks turned on: at start-up and every 24 hours."
+            ? $"Automatic update checks turned on: at start-up and every {_settings.UpdateCheckInterval}."
             : "Automatic update checks turned off. Use Check for Updates to check yourself.");
-        if (enabled) await AutoCheckIfDueAsync(); // check now if the last check was over 24 hours ago
+        if (enabled) await AutoCheckIfDueAsync(); // check now if one is due
     }
 
     /// <summary>
@@ -682,6 +713,7 @@ public sealed partial class MainForm : Form
     private async Task OfferUpdateAsync()
     {
         if (_latest is not { } latest || !IsUpdateAvailable()) return;
+        _lastOffer = (latest.Version, DateTime.Now);
         if (!Visible)
         {
             _updateOfferWaiting = true;
@@ -1283,7 +1315,7 @@ public sealed partial class MainForm : Form
              $"Not installed (no {ServerInstaller.ServerExe} in the server folder)");
         _latestValue.Text = _latest == null ? "Not checked yet" :
             _latest.VersionText + (!IsUpdateAvailable() ? "" :
-                _autoInstallTarget != null && AutoInstallOn ? "   ← update available; installs automatically when no players have been on for 90 min" :
+                _autoInstallTarget != null && AutoInstallOn ? $"   ← update available; installs automatically when no players have been on for {_settings.AutoInstallQuietTime}" :
                 "   ← update available");
         _latestValue.ForeColor = IsUpdateAvailable() ? Color.DarkGreen : SystemColors.ControlText;
         _tray.Text = IsUpdateAvailable() ? $"BDS Manager: update {_latest!.VersionText} available" : "BDS Manager";
