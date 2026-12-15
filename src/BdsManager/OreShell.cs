@@ -75,7 +75,7 @@ internal sealed class OreNavButton : RadioButton
         _page = page;
         SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
         Text = page.Text;
-        AccessibleDescription = $"Shows the {page.Text} page";
+        AccessibleDescription = T($"Shows the {page.Text} page");
         Font = Ore.Label;
         AutoSize = false;
         Size = new Size(200, 42);
@@ -268,6 +268,27 @@ internal static class OreIcons
         'u' => 0x4C8CF0, 'U' => 0x2456A8, 'c' => 0x6FE0EE, 'C' => 0x2FA3B8,
         'y' => 0xFFDD55, 'o' => 0xD9921E, 'r' => 0xE05050, _ => 0xFF00FF,
     });
+
+    /// <summary>Two speech bubbles, for the Language button.</summary>
+    public static readonly string[] Language =
+    [
+        "                ",
+        " kkkkkkkkkkk    ",
+        " kuuuuuuuuuk    ",
+        " kuuwwwwwuuk    ",
+        " kuuuuuuuuuk    ",
+        " kuuwwwuuuukkkk ",
+        " kuuuuuuuuukGGk ",
+        " kkkuukkkkkkGGk ",
+        "   kukkGGGGGGGk ",
+        "   kkkGGwwwwGGk ",
+        "     kGGGGGGGGk ",
+        "     kGGGGwwGGk ",
+        "     kGGGGGGGGk ",
+        "     kkkkkkGGkk ",
+        "          kkGk  ",
+        "            kk  ",
+    ];
 
     public static readonly string[] Server =
     [

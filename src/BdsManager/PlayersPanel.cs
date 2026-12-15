@@ -7,28 +7,31 @@ namespace BdsManager;
 /// </summary>
 internal sealed class PlayersPanel : TableLayoutPanel
 {
-    private const string NoXuid = "(set when they first join)";
+    private static string NoXuid => T("(set when they first join)");
 
     private readonly IPlayerListHost _host;
-    private readonly OreListView _list = PlayerListWindow.NewList(("Player", 150), ("XUID", 150), ("Permission", 120), ("Allowlist", 70), ("Status", 70));
+    private readonly OreListView _list = PlayerListWindow.NewList((T("Player"), 150), ("XUID", 150), (T("Permission"), 120), (T("Allowlist"), 70), (T("Status"), 70));
     private readonly OreComboBox _player = new() { DropDownStyle = ComboBoxStyle.DropDown, Width = 250 };
     private readonly OreComboBox _level = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 130 };
-    private readonly OreButton _set = new() { Text = "Add / Change", AutoSize = true, Kind = ButtonKind.Primary };
-    private readonly OreButton _remove = new() { Text = "Remove Permission", AutoSize = true, Kind = ButtonKind.Destructive };
-    private readonly OreButton _kick = new() { Text = "Kick…", AutoSize = true, Kind = ButtonKind.Destructive };
+    private readonly OreButton _set = new() { Text = T("Add / Change"), AutoSize = true, Kind = ButtonKind.Primary };
+    private readonly OreButton _remove = new() { Text = T("Remove Permission"), AutoSize = true, Kind = ButtonKind.Destructive };
+    private readonly OreButton _kick = new() { Text = T("Kick…"), AutoSize = true, Kind = ButtonKind.Destructive };
     private readonly Label _status = new() { AutoSize = true, MaximumSize = new Size(820, 0), Margin = new Padding(3, 6, 3, 0) };
     private readonly ToolTip _tips = Ore.NewToolTip();
 
     private readonly ContextMenuStrip _menu = new();
-    private readonly ToolStripMenuItem _menuRemove = new("Remove Permission (use default)");
-    private readonly ToolStripMenuItem _menuKick = new("Kick…");
+
+    /// <summary>The menu for a right-click on a player.</summary>
+    internal ToolStrip Menu => _menu;
+    private readonly ToolStripMenuItem _menuRemove = new(T("Remove Permission (use default)"));
+    private readonly ToolStripMenuItem _menuKick = new(T("Kick…"));
     private readonly Dictionary<string, ToolStripMenuItem> _menuLevels = new();
 
     /// <summary>One line of the list. Xuid is null for an allowlist player who hasn't joined yet.</summary>
     private sealed record PlayerRow(string? Xuid, string Name, string? Permission, bool Allowlisted, bool Online)
     {
         public bool NameKnown => Xuid == null || Name != Xuid;
-        public string Label => NameKnown ? Name : $"XUID {Xuid}";
+        public string Label => NameKnown ? Name : T($"XUID {Xuid}");
     }
 
     private sealed record KnownPlayer(string Xuid, string Name)
@@ -48,20 +51,20 @@ internal sealed class PlayersPanel : TableLayoutPanel
         Controls.Add(new OreFrame(_list) { Dock = DockStyle.None, Anchor = AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Top, Height = 300 });
 
         foreach (var level in PlayerLists.PermissionLevels) _level.Items.Add(Capitalize(level));
-        _level.SelectedItem = Capitalize(PlayerLists.Member);
-        var playerLabel = new Label { Text = "Player:", AutoSize = true, Font = Ore.Label, Margin = new Padding(3, 3, 6, 3) };
-        var levelLabel = new Label { Text = "Permission:", AutoSize = true, Font = Ore.Label, Margin = new Padding(12, 3, 6, 3) };
+        _level.SelectedIndex = LevelIndex(PlayerLists.Member);
+        var playerLabel = new Label { Text = T("Player:"), AutoSize = true, Font = Ore.Label, Margin = new Padding(3, 3, 6, 3) };
+        var levelLabel = new Label { Text = T("Permission:"), AutoSize = true, Font = Ore.Label, Margin = new Padding(12, 3, 6, 3) };
         Controls.Add(PlayerListWindow.Line(playerLabel, _player, levelLabel, _level, _set));
         Controls.Add(PlayerListWindow.Line(_remove, _kick));
         Controls.Add(_status);
 
-        _tips.SetToolTip(_player, "Pick a known player, or type an XUID.");
+        _tips.SetToolTip(_player, T("Pick a known player, or type an XUID."));
         _tips.SetToolTip(_level,
-            "Operator: can use commands such as /gamemode, /give and /kick.\n" +
-            "Member: a normal player who can build and play.\n" +
-            "Visitor: can look around but can't build or interact.\n" +
-            "Players not in permissions.json get default-player-permission-level from server.properties.");
-        _tips.SetToolTip(_kick, "Removes the selected online player from the server, with a reason they see. They can rejoin.");
+            T("Operator: can use commands such as /gamemode, /give and /kick.\n" +
+              "Member: a normal player who can build and play.\n" +
+              "Visitor: can look around but can't build or interact.\n" +
+              "Players not in permissions.json get default-player-permission-level from server.properties."));
+        _tips.SetToolTip(_kick, T("Removes the selected online player from the server, with a reason they see. They can rejoin."));
 
         foreach (var level in PlayerLists.PermissionLevels.Reverse())
         {
@@ -103,9 +106,7 @@ internal sealed class PlayersPanel : TableLayoutPanel
         };
     }
 
-    private static string Capitalize(string level) => char.ToUpperInvariant(level[0]) + level[1..];
-
-    private static string Article(string level) => level == PlayerLists.Operator ? "an" : "a";
+    private static string Capitalize(string level) => Lang.Value(level);
 
     private string? PathOf(string file) => _host.ServerDirectory is { } dir ? Path.Combine(dir, file) : null;
 
@@ -142,12 +143,12 @@ internal sealed class PlayersPanel : TableLayoutPanel
             try { permissions = PlayerLists.ReadPermissions(PathOf(PlayerLists.PermissionsFile)!); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
             {
-                problems.Add($"Couldn't read {PlayerLists.PermissionsFile}: {ex.Message}");
+                problems.Add(T($"Couldn't read {PlayerLists.PermissionsFile}: {ex.Message}"));
             }
             try { allowlist = PlayerLists.ReadAllowlist(PathOf(PlayerLists.AllowlistFile)!); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
             {
-                problems.Add($"Couldn't read {PlayerLists.AllowlistFile}: {ex.Message}");
+                problems.Add(T($"Couldn't read {PlayerLists.AllowlistFile}: {ex.Message}"));
             }
             var defaultLevel = DefaultPermission();
 
@@ -176,11 +177,11 @@ internal sealed class PlayersPanel : TableLayoutPanel
             foreach (var r in ordered)
             {
                 var item = new ListViewItem([
-                    r.NameKnown ? r.Name : "(unknown player)",
+                    r.NameKnown ? r.Name : T("(unknown player)"),
                     r.Xuid ?? NoXuid,
-                    r.Permission is { } p ? Capitalize(p) : $"Default ({defaultLevel})",
-                    r.Allowlisted ? "Yes" : "No",
-                    r.Online ? "Online" : "",
+                    r.Permission is { } p ? Capitalize(p) : T($"Default ({Capitalize(defaultLevel)})"),
+                    r.Allowlisted ? T("Yes") : T("No"),
+                    r.Online ? T("Online") : "",
                 ]) { Tag = r };
                 if (r.Online) item.Font = new Font(_list.Font, FontStyle.Bold);
                 _list.Items.Add(item);
@@ -191,11 +192,11 @@ internal sealed class PlayersPanel : TableLayoutPanel
         _list.FitColumns();
         _list.EndUpdate();
 
-        if (_host.ServerDirectory == null) ShowStatus("Choose a server folder first.");
+        if (_host.ServerDirectory == null) ShowStatus(T("Choose a server folder first."));
         else if (problems.Count > 0) ShowStatus(string.Join("\n", problems), error: true);
-        else if (_list.Items.Count == 0) ShowStatus("No players yet. Players appear here once they join, or when you add them to the allowlist.");
+        else if (_list.Items.Count == 0) ShowStatus(T("No players yet. Players appear here once they join, or when you add them to the allowlist."));
         else
-            ShowStatus($"{operators} operator(s) · {_list.Items.Count} player(s) · {online.Count} online. Right-click a player for more.");
+            ShowStatus(T($"{operators} operator(s) · {_list.Items.Count} player(s) · {online.Count} online. Right-click a player for more."));
         UpdateButtons();
     }
 
@@ -206,7 +207,7 @@ internal sealed class PlayersPanel : TableLayoutPanel
         {
             if (PathOf(ServerProperties.FileName) is { } path && File.Exists(path) &&
                 ServerProperties.Read(path).TryGetValue(NewWorldDialog.DefaultPermission, out var value) && value.Length > 0)
-                return value.ToLowerInvariant();
+                return value.Trim().ToLowerInvariant();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         return PlayerLists.Member;
@@ -234,7 +235,7 @@ internal sealed class PlayersPanel : TableLayoutPanel
             var known = _player.Items.Cast<KnownPlayer>().FirstOrDefault(p => p.Xuid == xuid);
             if (known != null) _player.SelectedItem = known;
             else _player.Text = xuid;
-            if (row.Permission is { } level) _level.SelectedItem = Capitalize(level);
+            if (row.Permission is { } level) _level.SelectedIndex = LevelIndex(level);
         }
         UpdateButtons();
     }
@@ -250,7 +251,7 @@ internal sealed class PlayersPanel : TableLayoutPanel
         }
         _menuRemove.Enabled = canSet && row.Permission != null;
         _menuKick.Enabled = row.Online && _host.CanKick;
-        _menuKick.Text = row.Online ? $"Kick {row.Name}…" : "Kick… (only online players)";
+        _menuKick.Text = row.Online ? T($"Kick {row.Name}…") : T("Kick… (only online players)");
         _menu.Show(_list, at);
     }
 
@@ -262,19 +263,21 @@ internal sealed class PlayersPanel : TableLayoutPanel
         if (_player.SelectedItem is KnownPlayer chosen && _player.Text == chosen.ToString()) return (chosen.Xuid, chosen.Name);
         var text = _player.Text.Trim();
         var known = _host.KnownPlayers();
-        if (PlayerLists.IsXuid(text)) return (text, known.GetValueOrDefault(text) ?? $"XUID {text}");
+        if (PlayerLists.IsXuid(text)) return (text, known.GetValueOrDefault(text) ?? T($"XUID {text}"));
         var byName = known.FirstOrDefault(p => p.Value.Equals(text, StringComparison.OrdinalIgnoreCase));
         if (byName.Key != null) return (byName.Key, byName.Value);
-        ShowStatus($"BDS Manager doesn't know {text}'s XUID yet. Ask them to join once while BDS Manager runs the server " +
-                   "(or add them to the allowlist and let them join), or type their XUID.", error: true);
+        ShowStatus(T($"BDS Manager doesn't know {text}'s XUID yet. Ask them to join once while BDS Manager runs the server " +
+                     $"(or add them to the allowlist and let them join), or type their XUID."), error: true);
         return null;
     }
 
     private void SetFromControls()
     {
         if (ResolvePlayer() is not { } player) return;
-        SetPermission(player.Xuid, player.Label, ((string)_level.SelectedItem!).ToLowerInvariant());
+        SetPermission(player.Xuid, player.Label, PlayerLists.PermissionLevels[_level.SelectedIndex]);
     }
+
+    private static int LevelIndex(string level) => Math.Max(0, PlayerLists.PermissionLevels.ToList().IndexOf(level));
 
     private void SetPermission(string xuid, string label, string level) =>
         Change(entries =>
@@ -282,21 +285,21 @@ internal sealed class PlayersPanel : TableLayoutPanel
             var i = entries.FindIndex(e => e.Xuid == xuid);
             if (i >= 0 && entries[i].Permission == level)
             {
-                ShowStatus($"{label} is already {Article(level)} {level}.");
+                ShowStatus(T($"{label} already has this permission: {Capitalize(level)}."));
                 return null;
             }
             if (i >= 0) entries[i] = entries[i] with { Permission = level };
             else entries.Add(new PermissionEntry(xuid, level));
-            return $"{label} is now {Article(level)} {level}.";
+            return T($"Permission of {label}: {Capitalize(level)}.");
         });
 
     private void RemoveSelected()
     {
         if (Selected is not { Xuid: { } xuid, Permission: not null } row) return;
-        if (!Prompt.YesNo(FindForm(), $"Remove {row.Label} from permissions.json?\n\nThey'll get the default permission level from server.properties.",
+        if (!Prompt.YesNo(FindForm(), T($"Remove {row.Label} from permissions.json?\n\nThey'll get the default permission level from server.properties."),
                 yesIsDefault: false))
             return;
-        Change(entries => entries.RemoveAll(e => e.Xuid == xuid) > 0 ? $"Removed {row.Label} from permissions.json." : null);
+        Change(entries => entries.RemoveAll(e => e.Xuid == xuid) > 0 ? T($"Removed {row.Label} from permissions.json.") : null);
     }
 
     private void Change(Func<List<PermissionEntry>, string?> change)
@@ -314,7 +317,7 @@ internal sealed class PlayersPanel : TableLayoutPanel
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
         {
-            ShowStatus($"Couldn't update {PlayerLists.PermissionsFile}: {ex.Message}", error: true);
+            ShowStatus(T($"Couldn't update {PlayerLists.PermissionsFile}: {ex.Message}"), error: true);
         }
     }
 
@@ -325,7 +328,7 @@ internal sealed class PlayersPanel : TableLayoutPanel
         if (Selected is not { Online: true } row || !_host.CanKick) return;
         if (KickDialog.Ask(FindForm(), row.Name) is not { } reason) return;
         if (_host.Kick(row.Name, reason) is { } problem) ShowStatus(problem, error: true);
-        else ShowStatus($"Kicked {row.Name}" + (reason.Length > 0 ? $": {reason}" : ".") + " Their status updates once the server reports they left.");
+        else ShowStatus(T($"Kicked {row.Name}") + (reason.Length > 0 ? $": {reason}" : ".") + T(" Their status updates once the server reports they left."));
     }
 }
 
@@ -339,7 +342,7 @@ internal sealed class KickDialog : OreForm
         SuspendLayout();
         AutoScaleDimensions = new SizeF(96f, 96f);
         AutoScaleMode = AutoScaleMode.Dpi;
-        Text = $"{Prompt.Caption}: Kick Player";
+        Text = T($"{Prompt.Caption}: Kick Player");
         if (icon != null) Icon = icon;
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MinimizeBox = MaximizeBox = false;
@@ -348,8 +351,8 @@ internal sealed class KickDialog : OreForm
         AutoSize = true;
         AutoSizeMode = AutoSizeMode.GrowAndShrink;
 
-        var kick = new OreButton { Text = "Kick", AutoSize = true, MinimumSize = new Size(100, 0), DialogResult = DialogResult.OK, Kind = ButtonKind.Destructive };
-        var cancel = new OreButton { Text = "Cancel", AutoSize = true, MinimumSize = new Size(100, 0), DialogResult = DialogResult.Cancel };
+        var kick = new OreButton { Text = T("Kick"), AutoSize = true, MinimumSize = new Size(100, 0), DialogResult = DialogResult.OK, Kind = ButtonKind.Destructive };
+        var cancel = new OreButton { Text = T("Cancel"), AutoSize = true, MinimumSize = new Size(100, 0), DialogResult = DialogResult.Cancel };
         var buttons = new FlowLayoutPanel
         {
             FlowDirection = FlowDirection.RightToLeft, AutoSize = true, Dock = DockStyle.Fill, Margin = new Padding(0, 10, 0, 0),
@@ -358,8 +361,8 @@ internal sealed class KickDialog : OreForm
         buttons.Controls.Add(kick);
 
         var grid = new TableLayoutPanel { ColumnCount = 1, AutoSize = true, Padding = new Padding(12), Dock = DockStyle.Fill };
-        grid.Controls.Add(new Label { Text = $"Kick \"{player}\"?", AutoSize = true, Font = Ore.Heading, UseMnemonic = false, Margin = new Padding(3, 0, 3, 8) });
-        grid.Controls.Add(new Label { Text = "Reason (shown to the player, optional):", AutoSize = true });
+        grid.Controls.Add(new Label { Text = T($"Kick \"{player}\"?"), AutoSize = true, Font = Ore.Heading, UseMnemonic = false, Margin = new Padding(3, 0, 3, 8) });
+        grid.Controls.Add(new Label { Text = T("Reason (shown to the player, optional):"), AutoSize = true });
         grid.Controls.Add(_reason);
         grid.Controls.Add(buttons);
         Controls.Add(grid);

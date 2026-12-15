@@ -25,24 +25,24 @@ public sealed class NewWorldDialog : OreForm
 
     // World
     private readonly OreTextBox _nameBox = new() { Width = 520 };
-    private readonly OreTextBox _seedBox = new() { Width = 520, PlaceholderText = "Leave blank for a random seed" };
+    private readonly OreTextBox _seedBox = new() { Width = 520, PlaceholderText = T("Leave blank for a random seed") };
     // Server
     private readonly OreTextBox _serverNameBox = new() { Width = 520 };
     private readonly OreNumberBox _maxPlayers = new() { Minimum = 1, Maximum = 1000, Width = 150 };
-    private readonly OreCheckBox _allowList = new() { Text = "Only players in allowlist.json can join", AutoSize = true, Switch = true };
+    private readonly OreCheckBox _allowList = new() { Text = T("Only players in allowlist.json can join"), AutoSize = true, Switch = true };
     private readonly OreChoice _defaultPermission = new(PlayerLists.Visitor, PlayerLists.Member, PlayerLists.Operator);
-    private readonly OreCheckBox _forceTexturePacks = new() { Text = "Players must use the world's texture packs", AutoSize = true, Switch = true };
+    private readonly OreCheckBox _forceTexturePacks = new() { Text = T("Players must use the world's texture packs"), AutoSize = true, Switch = true };
     // Gameplay
     private readonly OreChoice _gameMode = new("survival", "creative", "adventure");
-    private readonly OreCheckBox _forceGameMode = new() { Text = "Always use the game mode above", AutoSize = true, Switch = true };
+    private readonly OreCheckBox _forceGameMode = new() { Text = T("Always use the game mode above"), AutoSize = true, Switch = true };
     private readonly OreChoice _difficulty = new("peaceful", "easy", "normal", "hard");
-    private readonly OreCheckBox _allowCheats = new() { Text = "Allow cheats and commands", AutoSize = true, Switch = true };
+    private readonly OreCheckBox _allowCheats = new() { Text = T("Allow cheats and commands"), AutoSize = true, Switch = true };
     private readonly OreNumberBox _viewDistance = new() { Minimum = 5, Maximum = 255, Width = 150 };
     private readonly OreNumberBox _tickDistance = new() { Minimum = 4, Maximum = 12, Width = 150 }; // the range the server accepts
     // Network
     private readonly OreNumberBox _serverPort = new() { Minimum = 1, Maximum = 65535, Width = 150 };
     private readonly OreTextBox _udpPortsBox = new() { Width = 300, PlaceholderText = "e.g. 19135-19155" };
-    private readonly OreTextBox _localPortsBox = new() { Width = 300, PlaceholderText = "Same as UDP ports" };
+    private readonly OreTextBox _localPortsBox = new() { Width = 300, PlaceholderText = T("Same as UDP ports") };
 
     private readonly Label _error = new()
     {
@@ -103,7 +103,7 @@ public sealed class NewWorldDialog : OreForm
         SuspendLayout();
         AutoScaleDimensions = new SizeF(96F, 96F);
         AutoScaleMode = AutoScaleMode.Dpi;
-        Text = editing ? $"Edit World - {editWorld}" : "New World";
+        Text = editing ? T($"Edit World - {editWorld}") : T("New World");
         Icon = icon;
         FormBorderStyle = FormBorderStyle.Sizable;
         MaximizeBox = MinimizeBox = ShowInTaskbar = false;
@@ -159,69 +159,69 @@ public sealed class NewWorldDialog : OreForm
                 ForeColor = Ore.Muted,
                 MaximumSize = new Size(660, 0),
                 Margin = new Padding(3, 0, 3, 10),
-                Text = "The Server, Gameplay and Network settings start with the values you used for your last new world. " +
-                       "UDP ports always match the Public Access page.",
+                Text = T("The Server, Gameplay and Network settings start with the values you used for your last new world. " +
+                         "UDP ports always match the Public Access page."),
             });
 
-        var world = Section(sections, "World");
-        AddSetting(world, "World name", _nameBox, editing
-            ? "level-name. The world you are editing; it can't be renamed here. To play a different world, use New World or Load World."
-            : "level-name. The folder the new world is saved in, inside \"worlds\". Must be a name that isn't used yet.");
-        AddSetting(world, "Seed", _seedBox, SeedEditable
-            ? "level-seed. Decides how the terrain is generated. A number or any text; leave blank for a random seed."
-            : "level-seed. The seed this world was created with. The terrain has already been generated, so it can't be changed.");
+        var world = Section(sections, T("World"));
+        AddSetting(world, T("World name"), _nameBox, editing
+            ? T("level-name. The world you are editing; it can't be renamed here. To play a different world, use New World or Load World.")
+            : T("level-name. The folder the new world is saved in, inside \"worlds\". Must be a name that isn't used yet."));
+        AddSetting(world, T("Seed"), _seedBox, SeedEditable
+            ? T("level-seed. Decides how the terrain is generated. A number or any text; leave blank for a random seed.")
+            : T("level-seed. The seed this world was created with. The terrain has already been generated, so it can't be changed."));
 
-        var server = Section(sections, "Server");
-        AddSetting(server, "Server name", _serverNameBox,
-            "server-name. The name players see in their server list. Any text without a semicolon (;).");
-        AddSetting(server, "Max players", _maxPlayers,
-            "max-players. The most players that can be online at once. Any whole number of 1 or more; default 10. " +
-            "More players need more memory and bandwidth.");
-        AddSetting(server, "Allow list", _allowList,
-            "allow-list. On: only players listed in allowlist.json can join. Off: anyone can join. On or off.");
-        AddSetting(server, "Default Player Permission", _defaultPermission,
-            "default-player-permission-level. What players can do unless they have their own permission on the Permissions page: " +
-            "Visitor (look around only), Member (play normally; default) or Operator (full control, including commands).");
-        AddSetting(server, "Force texture packs", _forceTexturePacks,
-            "texturepack-required. On: players must accept the world's texture (resource) packs to join. " +
-            "Off: players can choose not to use them. On or off; default off.");
+        var server = Section(sections, T("Server"));
+        AddSetting(server, T("Server name"), _serverNameBox,
+            T("server-name. The name players see in their server list. Any text without a semicolon (;)."));
+        AddSetting(server, T("Max players"), _maxPlayers,
+            T("max-players. The most players that can be online at once. Any whole number of 1 or more; default 10. " +
+              "More players need more memory and bandwidth."));
+        AddSetting(server, T("Allow list"), _allowList,
+            T("allow-list. On: only players listed in allowlist.json can join. Off: anyone can join. On or off."));
+        AddSetting(server, T("Default Player Permission"), _defaultPermission,
+            T("default-player-permission-level. What players can do unless they have their own permission on the Permissions page: " +
+              "Visitor (look around only), Member (play normally; default) or Operator (full control, including commands)."));
+        AddSetting(server, T("Force texture packs"), _forceTexturePacks,
+            T("texturepack-required. On: players must accept the world's texture (resource) packs to join. " +
+              "Off: players can choose not to use them. On or off; default off."));
 
-        var gameplay = Section(sections, "Gameplay");
-        AddSetting(gameplay, "Game mode", _gameMode,
-            "gamemode. The game mode new players start in: Survival (gather and survive), Creative (unlimited " +
-            "blocks, flying, no damage) or Adventure (players can't place or break blocks freely).");
-        AddSetting(gameplay, "Force game mode", _forceGameMode,
-            "force-gamemode. On: players always get the game mode above, even if it was changed after the world " +
-            "was created. Off: the game mode saved when the world was created is kept.");
-        AddSetting(gameplay, "Difficulty", _difficulty,
-            "difficulty. Peaceful (no hostile mobs), Easy, Normal or Hard.");
-        AddSetting(gameplay, "Cheats", _allowCheats,
-            "allow-cheats. On: players with permission can use commands such as /gamemode, /give and /time. " +
-            "Turning cheats on disables achievements in this world. On or off.");
-        AddSetting(gameplay, "View distance", _viewDistance,
-            "view-distance. How far players can see, in chunks (16 blocks each). 5 or more; default 32. " +
-            "Higher values use more memory and bandwidth.");
-        AddSetting(gameplay, "Tick distance", _tickDistance,
-            "tick-distance. How many chunks around each player stay active, so mobs move, crops grow and redstone runs. " +
-            "4 to 12; default 4. Higher values make the server work harder.");
+        var gameplay = Section(sections, T("Gameplay"));
+        AddSetting(gameplay, T("Game mode"), _gameMode,
+            T("gamemode. The game mode new players start in: Survival (gather and survive), Creative (unlimited " +
+              "blocks, flying, no damage) or Adventure (players can't place or break blocks freely)."));
+        AddSetting(gameplay, T("Force game mode"), _forceGameMode,
+            T("force-gamemode. On: players always get the game mode above, even if it was changed after the world " +
+              "was created. Off: the game mode saved when the world was created is kept."));
+        AddSetting(gameplay, T("Difficulty"), _difficulty,
+            T("difficulty. Peaceful (no hostile mobs), Easy, Normal or Hard."));
+        AddSetting(gameplay, T("Cheats"), _allowCheats,
+            T("allow-cheats. On: players with permission can use commands such as /gamemode, /give and /time. " +
+              "Turning cheats on disables achievements in this world. On or off."));
+        AddSetting(gameplay, T("View distance"), _viewDistance,
+            T("view-distance. How far players can see, in chunks (16 blocks each). 5 or more; default 32. " +
+              "Higher values use more memory and bandwidth."));
+        AddSetting(gameplay, T("Tick distance"), _tickDistance,
+            T("tick-distance. How many chunks around each player stay active, so mobs move, crops grow and redstone runs. " +
+              "4 to 12; default 4. Higher values make the server work harder."));
 
-        var network = Section(sections, "Network");
-        AddSetting(network, "Server port, TCP", _serverPort,
-            "server-port. The port the server listens on. 1 to 65535; default 19132. " +
-            "Changing it also updates the Windows Firewall rule.");
-        AddSetting(network, "UDP ports", _udpPortsBox,
-            "The public UDP port range players connect through, such as 19135-19155, or a single port. " +
-            "The same setting as on the Public Access page, which is updated to match. Leave blank to keep server-udp-ports as it is.");
-        AddSetting(network, "Local ports", _localPortsBox,
-            "Optional. Only if your router maps to different ports on this PC; it must have the same number of ports " +
-            "as the UDP ports. Leave blank to use the same range.");
+        var network = Section(sections, T("Network"));
+        AddSetting(network, T("Server port, TCP"), _serverPort,
+            T("server-port. The port the server listens on. 1 to 65535; default 19132. " +
+              "Changing it also updates the Windows Firewall rule."));
+        AddSetting(network, T("UDP ports"), _udpPortsBox,
+            T("The public UDP port range players connect through, such as 19135-19155, or a single port. " +
+              "The same setting as on the Public Access page, which is updated to match. Leave blank to keep server-udp-ports as it is."));
+        AddSetting(network, T("Local ports"), _localPortsBox,
+            T("Optional. Only if your router maps to different ports on this PC; it must have the same number of ports " +
+              "as the UDP ports. Leave blank to use the same range."));
 
         var scroller = new LiveScrollPanel { Dock = DockStyle.Fill };
         Shown += (_, _) => scroller.AutoScrollPosition = Point.Empty; // open at the top, wherever the cursor is
         scroller.Controls.Add(sections);
 
-        var ok = new OreButton { Text = editing ? "Save Changes" : "Create World", AutoSize = true, Kind = ButtonKind.Primary };
-        var cancel = new OreButton { Text = "Cancel", AutoSize = true, DialogResult = DialogResult.Cancel };
+        var ok = new OreButton { Text = editing ? T("Save Changes") : T("Create World"), AutoSize = true, Kind = ButtonKind.Primary };
+        var cancel = new OreButton { Text = T("Cancel"), AutoSize = true, DialogResult = DialogResult.Cancel };
         ok.Click += (_, _) => TryAccept();
         var buttons = new FlowLayoutPanel
         {
@@ -269,21 +269,21 @@ public sealed class NewWorldDialog : OreForm
             if (WorldNames.Validate(WorldName) is { } nameProblem) return (nameProblem, _nameBox);
             // A folder holding only the pack lists of a new world that hasn't been started yet can be reused.
             if (LevelDat.IsCreated(Path.Combine(_worldsDirectory, WorldName)))
-                return ($"A world named \"{WorldName}\" already exists. Choose a different name to create a new world.", _nameBox);
+                return (T($"A world named \"{WorldName}\" already exists. Choose a different name to create a new world."), _nameBox);
         }
         if (SeedEditable && WorldNames.ValidateSeed(Seed) is { } seedProblem) return (seedProblem, _seedBox);
 
         var serverName = _serverNameBox.Text.Trim();
-        if (serverName.Length == 0) return ("Enter a server name.", _serverNameBox);
-        if (serverName.Contains(';')) return ("The server name can't contain a semicolon (;).", _serverNameBox);
+        if (serverName.Length == 0) return (T("Enter a server name."), _serverNameBox);
+        if (serverName.Contains(';')) return (T("The server name can't contain a semicolon (;)."), _serverNameBox);
 
         if (UdpPorts.Length == 0)
-            return LocalPorts.Length > 0 ? ("Enter the UDP ports as well as the local ports, or clear both.", _udpPortsBox) : (null, null);
-        if (!UdpPortRange.TryParse(UdpPorts, out var udp, out var udpError)) return ("UDP ports: " + udpError, _udpPortsBox);
+            return LocalPorts.Length > 0 ? (T("Enter the UDP ports as well as the local ports, or clear both."), _udpPortsBox) : (null, null);
+        if (!UdpPortRange.TryParse(UdpPorts, out var udp, out var udpError)) return (T($"UDP ports: " + $"{udpError}"), _udpPortsBox);
         if (LocalPorts.Length == 0) return (null, null);
-        if (!UdpPortRange.TryParse(LocalPorts, out var local, out var localError)) return ("Local ports: " + localError, _localPortsBox);
+        if (!UdpPortRange.TryParse(LocalPorts, out var local, out var localError)) return (T($"Local ports: " + $"{localError}"), _localPortsBox);
         if (local.End - local.Start != udp.End - udp.Start)
-            return ($"The local ports must be the same number of ports as the UDP ports ({udp.End - udp.Start + 1}).", _localPortsBox);
+            return (T($"The local ports must be the same number of ports as the UDP ports ({udp.End - udp.Start + 1})."), _localPortsBox);
         return (null, null);
     }
 

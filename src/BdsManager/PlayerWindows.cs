@@ -126,23 +126,23 @@ public abstract class PlayerListWindow : OreForm
 /// <summary>Adds and removes players in allowlist.json, and turns allow-list on or off in server.properties.</summary>
 public sealed class AllowlistWindow : PlayerListWindow
 {
-    private readonly OreCheckBox _enabled = new() { Text = "Allowlist on: only players on this list can join", AutoSize = true, Switch = true };
-    private readonly OreListView _list = NewList(("Gamertag", 180), ("XUID", 150), ("Ignores player limit", 140));
-    private readonly OreTextBox _name = new() { Width = 200, PlaceholderText = "Xbox gamertag" };
-    private readonly OreCheckBox _ignoresLimit = new() { Text = "Ignores player limit", AutoSize = true };
-    private readonly OreButton _add = new() { Text = "Add Player", AutoSize = true, Kind = ButtonKind.Primary };
-    private readonly OreButton _remove = new() { Text = "Remove Selected", AutoSize = true, Kind = ButtonKind.Destructive };
-    private readonly OreButton _toggleLimit = new() { Text = "Player Limit On/Off", AutoSize = true };
+    private readonly OreCheckBox _enabled = new() { Text = T("Allowlist on: only players on this list can join"), AutoSize = true, Switch = true };
+    private readonly OreListView _list = NewList((T("Gamertag"), 180), ("XUID", 150), (T("Ignores player limit"), 140));
+    private readonly OreTextBox _name = new() { Width = 200, PlaceholderText = T("Xbox gamertag") };
+    private readonly OreCheckBox _ignoresLimit = new() { Text = T("Ignores player limit"), AutoSize = true };
+    private readonly OreButton _add = new() { Text = T("Add Player"), AutoSize = true, Kind = ButtonKind.Primary };
+    private readonly OreButton _remove = new() { Text = T("Remove Selected"), AutoSize = true, Kind = ButtonKind.Destructive };
+    private readonly OreButton _toggleLimit = new() { Text = T("Player Limit On/Off"), AutoSize = true };
     private bool _loading;
 
-    public AllowlistWindow(IPlayerListHost host, Icon icon) : base(host, "Allowlist", icon)
+    public AllowlistWindow(IPlayerListHost host, Icon icon) : base(host, T("Allowlist"), icon)
     {
         var grid = NewLayout(rows: 6, fillRow: 2);
         grid.Controls.Add(Note(
-            "Players on this list can join while the allowlist is on. Enter Xbox gamertags; the server fills in each " +
-            "player's XUID (Xbox user ID) the first time they join. \"Ignores player limit\" lets that player join even " +
-            "when the server is full (max-players)."));
-        var enabledNote = Note("allow-list in server.properties. Takes effect when the server restarts.");
+            T("Players on this list can join while the allowlist is on. Enter Xbox gamertags; the server fills in each " +
+              "player's XUID (Xbox user ID) the first time they join. \"Ignores player limit\" lets that player join even " +
+              "when the server is full (max-players).")));
+        var enabledNote = Note(T("allow-list in server.properties. Takes effect when the server restarts."));
         enabledNote.Margin = new Padding(60, 0, 3, 8);
         var enabledBox = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.TopDown, WrapContents = false, Margin = Padding.Empty };
         enabledBox.Controls.Add(_enabled);
@@ -150,7 +150,7 @@ public sealed class AllowlistWindow : PlayerListWindow
         grid.Controls.Add(enabledBox);
         grid.Controls.Add(new OreFrame(_list));
 
-        var addLabel = new Label { Text = "Add player:", AutoSize = true, Font = Ore.Label, Margin = new Padding(3, 3, 6, 3) };
+        var addLabel = new Label { Text = T("Add player:"), AutoSize = true, Font = Ore.Label, Margin = new Padding(3, 3, 6, 3) };
         grid.Controls.Add(Line(addLabel, _name, _ignoresLimit, _add));
         grid.Controls.Add(Line(_remove, _toggleLimit));
         grid.Controls.Add(Status);
@@ -183,7 +183,7 @@ public sealed class AllowlistWindow : PlayerListWindow
             {
                 foreach (var e in PlayerLists.ReadAllowlist(path).OrderBy(e => e.Name, StringComparer.CurrentCultureIgnoreCase))
                 {
-                    var item = new ListViewItem([e.Name, e.Xuid ?? "(set when they first join)", e.IgnoresPlayerLimit ? "Yes" : "No"]) { Tag = e };
+                    var item = new ListViewItem([e.Name, e.Xuid ?? T("(set when they first join)"), e.IgnoresPlayerLimit ? T("Yes") : T("No")]) { Tag = e };
                     _list.Items.Add(item);
                     if (e.Name == keep) item.Selected = true;
                 }
@@ -191,13 +191,13 @@ public sealed class AllowlistWindow : PlayerListWindow
             _list.FitColumns();
             _list.EndUpdate();
             ShowStatus(_list.Items.Count == 0
-                ? "The allowlist is empty." + (enabled == true ? " While it's on, nobody can join." : "")
-                : $"{_list.Items.Count} player(s) on the allowlist.");
+                ? T("The allowlist is empty.") + (enabled == true ? T(" While it's on, nobody can join.") : "")
+                : T($"{_list.Items.Count} player(s) on the allowlist."));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
         {
             _list.EndUpdate();
-            ShowStatus($"Couldn't read {PlayerLists.AllowlistFile}: {ex.Message}", error: true);
+            ShowStatus(T($"Couldn't read {PlayerLists.AllowlistFile}: {ex.Message}"), error: true);
         }
         finally
         {
@@ -232,7 +232,7 @@ public sealed class AllowlistWindow : PlayerListWindow
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
         {
-            ShowStatus($"Couldn't update {PlayerLists.AllowlistFile}: {ex.Message}", error: true);
+            ShowStatus(T($"Couldn't update {PlayerLists.AllowlistFile}: {ex.Message}"), error: true);
         }
     }
 
@@ -251,7 +251,7 @@ public sealed class AllowlistWindow : PlayerListWindow
             entries.Add(new AllowlistEntry(name, xuid, _ignoresLimit.Checked));
             _name.Clear();
             _ignoresLimit.Checked = false;
-            return $"Added {name} to the allowlist.";
+            return T($"Added {name} to the allowlist.");
         });
         _name.Focus();
     }
@@ -259,10 +259,10 @@ public sealed class AllowlistWindow : PlayerListWindow
     private void RemoveSelected()
     {
         if (SelectedName is not { } name) return;
-        if (!Prompt.YesNo(this, $"Remove {name} from the allowlist?", caption: "Allowlist", yesIsDefault: false))
+        if (!Prompt.YesNo(this, T($"Remove {name} from the allowlist?"), caption: T("Allowlist"), yesIsDefault: false))
             return;
         Change(entries => entries.RemoveAll(e => e.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) > 0
-            ? $"Removed {name} from the allowlist."
+            ? T($"Removed {name} from the allowlist.")
             : null);
     }
 
@@ -275,8 +275,8 @@ public sealed class AllowlistWindow : PlayerListWindow
             if (i < 0) return null;
             entries[i] = entries[i] with { IgnoresPlayerLimit = !entries[i].IgnoresPlayerLimit };
             return entries[i].IgnoresPlayerLimit
-                ? $"{name} can now join even when the server is full."
-                : $"{name} now counts towards the player limit.";
+                ? T($"{name} can now join even when the server is full.")
+                : T($"{name} now counts towards the player limit.");
         });
     }
 
@@ -289,8 +289,8 @@ public sealed class AllowlistWindow : PlayerListWindow
             return;
         }
         ShowStatus(_enabled.Checked
-            ? "Allowlist turned on. Restart the server for it to take effect."
-            : "Allowlist turned off: anyone can join after the server restarts.");
+            ? T("Allowlist turned on. Restart the server for it to take effect.")
+            : T("Allowlist turned off: anyone can join after the server restarts."));
         Host.PlayerListsChanged();
     }
 }

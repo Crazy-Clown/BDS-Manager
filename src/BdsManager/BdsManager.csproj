@@ -9,7 +9,7 @@
     <AssemblyName>BDS-Manager</AssemblyName>
     <RootNamespace>BdsManager</RootNamespace>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
-    <Version>3.0.0</Version>
+    <Version>3.1.0</Version>
     <Product>BDS Manager</Product>
     <Description>Manages a Minecraft Bedrock Dedicated Server: updates, worlds, add-ons, backups and players.</Description>
     <!-- Builds record /_/ instead of this PC's folder paths (in the exe's debug info and stack traces). -->
@@ -23,11 +23,14 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="BdsManager.Tests" />
+    <Using Include="BdsManager.Lang" Static="true" /> <!-- T("…"): the text in the chosen language -->
   </ItemGroup>
 
   <ItemGroup>
     <EmbeddedResource Include="app.ico" LogicalName="BdsManager.app.ico" />
     <!-- Pixel fonts under the SIL Open Font License; their licences go into the exe with them. -->
+    <!-- The official languages. At start-up they are copied to Data\languages, where they can be edited. -->
+    <EmbeddedResource Include="Languages\*.json" LogicalName="BdsManager.languages.%(Filename)%(Extension)" />
     <EmbeddedResource Include="Fonts\*" LogicalName="BdsManager.%(Filename)%(Extension)" />
   </ItemGroup>
 

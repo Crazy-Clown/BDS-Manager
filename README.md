@@ -62,6 +62,12 @@ An overview of BDS Manager, the server, the loaded world, the network and the PC
 
 <img src="docs/screenshots/about.png" alt="BDS Manager: About" width="700">
 
+**Language**
+
+BDS Manager in English, German, French or Spanish, switched straight away with the button at the bottom of the list. Here in German.
+
+<img src="docs/screenshots/language.png" alt="BDS Manager in German" width="700">
+
 ## What it does
 
 - **Keeps its own data next to the exe.** Settings, downloads, install backups, file hashes and (by default) world backups are kept in a `Data` folder beside `BDS-Manager.exe`, so the app and its data can be moved or copied together. Paths such as `Data\downloads` below are inside that folder.
@@ -117,6 +123,16 @@ BDS Manager offers to set up a server in three situations, always asking first:
    - **Close** closes the message.
 
 The list on the left of the window has eight pages: **Server** (status, updates, files to keep), **Console** (the activity log and server console), **Worlds** (world list, loading, editing and new worlds), **Permissions** (allowlist, player permissions and kicking), **Addons** (resource and behavior packs), **Public Access** (making the server reachable online), **Backups** (backup settings, saved backups, restoring) and **About** (an overview of everything at a glance). The server's status, the **START** / **STOP** button and **Stop Server and Quit** stay beside the list whichever page is open. Ctrl+Tab and Ctrl+Shift+Tab go to the next and previous page. The **Console** page uses the whole area for the activity log and server console: type a server command at the bottom and click **Send**. By default the console shows white text on a black background, so it's easier to read. Untick **Dark console** (beside **Send**) for black text on white; the choice is remembered. **Open Logs** opens the `Data\logs` folder, where the console is saved each day (see [Log files and server warnings](#log-files-and-server-warnings)).
+
+### Language
+
+BDS Manager is available in **English**, **Deutsch**, **Français** and **Español**. Click the button with the speech bubbles at the bottom of the list on the left; it shows the language in use. The window changes straight away, without a restart.
+
+- The console, the log files, and the names of settings such as `level-name` stay in English.
+- Each language is a file in `Data\languages`: `english.json`, `german.json`, `french.json` and `spanish.json`. You can change any text in them. Choose the language again to see your changes. Your changes are kept when an update of BDS Manager brings new texts. (The `official` folder in there is BDS Manager's own copy, used to tell your changes apart.)
+- **To add a language**, copy `english.json` to a new name such as `italian.json`, change `"language"` to the language's own name and `"culture"` to its code (`it`), and translate the texts on the right. It is then in the list. Keep the parts in braces, such as `{count}`, as they are; they may be moved within the sentence. A text that is missing, or that has a wrong name in braces, is shown in English.
+
+The translations were not made by native speakers. Corrections are welcome as an issue or pull request.
 
 ### Worlds
 
@@ -437,6 +453,9 @@ Run `BDS-Manager.exe --minimized` to start it in the tray, for example from your
 | `src/BdsManager/Ore.cs` | The look of the app: colours, fonts, drawing helpers, windows and menus |
 | `src/BdsManager/Ore*.cs` | The controls drawn in that look: buttons, switches, text boxes, lists, sections, messages, icons and the scenery |
 | `src/BdsManager/Fonts` | Pixelify Sans and Jersey 10, with their licences |
+| `src/BdsManager/Lang.cs` | The languages: looking texts up with `T(…)`, and the files in `Data\languages` |
+| `src/BdsManager/LangForms.cs` | Puts windows that are open into another language |
+| `src/BdsManager/Languages` | The official language files, one `.json` per language |
 | `src/BdsManager/DurationSetting.cs` | A number of minutes, hours or days, as chosen in the Bedrock Server Updater section |
 | `src/BdsManager/PlayerActivity.cs` | Follows players joining and leaving, and reads the server's `list` reply |
 | `src/BdsManager/MainForm.Addons.cs` | The Addons page: importing packs, load order and removing packs |

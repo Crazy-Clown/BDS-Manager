@@ -4,7 +4,7 @@ namespace BdsManager;
 public sealed partial class MainForm : IPlayerListHost
 {
     private readonly Label _allowlistSummary = ValueLabel();
-    private readonly OreButton _allowlistButton = new() { Text = "Show Allowlist", AutoSize = true, MinimumSize = new Size(140, 0) };
+    private readonly OreButton _allowlistButton = new() { Text = T("Show Allowlist"), AutoSize = true, MinimumSize = new Size(140, 0) };
     private AllowlistWindow? _allowlistWindow;
     private PlayersPanel? _playersPanel;
 
@@ -15,14 +15,14 @@ public sealed partial class MainForm : IPlayerListHost
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
 
-        var allowLabel = NameLabel("Allowlist:");
+        var allowLabel = NameLabel(T("Allowlist:"));
         allowLabel.Anchor = AnchorStyles.Left;
         _allowlistSummary.Anchor = AnchorStyles.Left;
         grid.Controls.Add(allowLabel, 0, 0);
         grid.Controls.Add(_allowlistSummary, 1, 0);
         grid.Controls.Add(_allowlistButton, 2, 0);
 
-        var note = PlainLabel("Who may join (allowlist.json). Changes are saved straight away, and a server run by BDS Manager reloads them.");
+        var note = PlainLabel(T("Who may join (allowlist.json). Changes are saved straight away, and a server run by BDS Manager reloads them."));
         note.ForeColor = Ore.Muted;
         note.MaximumSize = new Size(820, 0);
         grid.Controls.Add(note, 0, 1);
@@ -30,7 +30,7 @@ public sealed partial class MainForm : IPlayerListHost
 
         _allowlistButton.Click += (_, _) => ToggleAllowlistWindow();
         _playersPanel = new PlayersPanel(this);
-        return [Group("Allowlist", grid), Group("Players", _playersPanel)];
+        return [Group(T("Allowlist"), grid), Group(T("Players"), _playersPanel)];
     }
 
     private void ToggleAllowlistWindow()
@@ -48,7 +48,7 @@ public sealed partial class MainForm : IPlayerListHost
 
     private void RefreshPlayers()
     {
-        _allowlistButton.Text = _allowlistWindow != null ? "Hide Allowlist" : "Show Allowlist";
+        _allowlistButton.Text = _allowlistWindow != null ? T("Hide Allowlist") : T("Show Allowlist");
         _allowlistButton.Enabled = ServerDirectory != null;
         _playersPanel?.Reload();
 
@@ -62,12 +62,12 @@ public sealed partial class MainForm : IPlayerListHost
         {
             var players = PlayerLists.ReadAllowlist(Path.Combine(dir, PlayerLists.AllowlistFile));
             var on = ((IPlayerListHost)this).AllowListEnabled();
-            _allowlistSummary.Text = $"{players.Count} player(s)  ·  " +
-                                     (on switch { true => "on: only these players can join", false => "off: anyone can join", _ => "setting unknown" });
+            _allowlistSummary.Text = T($"{players.Count} player(s)  ·  ") +
+                                     (on switch { true => T("on: only these players can join"), false => T("off: anyone can join"), _ => T("setting unknown") });
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
         {
-            _allowlistSummary.Text = $"Couldn't read {PlayerLists.AllowlistFile}";
+            _allowlistSummary.Text = T($"Couldn't read {PlayerLists.AllowlistFile}");
         }
     }
 
@@ -98,7 +98,7 @@ public sealed partial class MainForm : IPlayerListHost
     {
         var command = PlayerLists.KickCommand(player, reason);
         reason = PlayerLists.KickReason(reason);
-        if (!_server.IsRunning || !_server.SendCommand(command)) return $"Couldn't kick {player}: the server isn't running.";
+        if (!_server.IsRunning || !_server.SendCommand(command)) return T($"Couldn't kick {player}: the server isn't running.");
         Log($"Kicked {player}" + (reason.Length > 0 ? $": {reason}" : ".") + $" (sent: {command})");
         return null;
     }
@@ -127,7 +127,7 @@ public sealed partial class MainForm : IPlayerListHost
     string IPlayerListHost.ReloadServerList(string command)
     {
         if (_server.IsRunning)
-            return _server.SendCommand(command) ? "The server has reloaded it." : "The server will use it after a restart.";
+            return _server.SendCommand(command) ? T("The server has reloaded it.") : T("The server will use it after a restart.");
 
         if (ServerDirectory is { } dir)
         {
@@ -137,9 +137,9 @@ public sealed partial class MainForm : IPlayerListHost
                 using var owned = process;
                 if (locationKnown && ConsoleCommandSender.TrySend(process.Id, command)) sent = true;
             }
-            if (sent) return $"\"{command}\" was sent to the running server.";
+            if (sent) return T($"\"{command}\" was sent to the running server.");
         }
-        return "The server will use it the next time it starts.";
+        return T("The server will use it the next time it starts.");
     }
 
     bool? IPlayerListHost.AllowListEnabled()
@@ -161,7 +161,7 @@ public sealed partial class MainForm : IPlayerListHost
     {
         if (PropertiesPath is not { } path || !File.Exists(path))
         {
-            Info($"There is no {ServerProperties.FileName} in the server folder yet.");
+            Info(T($"There is no {ServerProperties.FileName} in the server folder yet."));
             return false;
         }
         try
@@ -174,7 +174,7 @@ public sealed partial class MainForm : IPlayerListHost
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            Error($"Could not update {ServerProperties.FileName}.\n\n{ex.Message}");
+            Error(T($"Could not update {ServerProperties.FileName}.\n\n{ex.Message}"));
             return false;
         }
     }

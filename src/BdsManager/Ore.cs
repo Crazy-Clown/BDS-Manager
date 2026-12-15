@@ -190,6 +190,9 @@ internal static class Ore
         TextRenderer.DrawText(g, text, font, r, colour, flags);
 
     /// <summary>The blue tip shown while the mouse rests on a control.</summary>
+    /// <summary>The tooltips in use, for switching the language.</summary>
+    public static List<ToolTip> ToolTips { get; } = [];
+
     public static ToolTip NewToolTip()
     {
         var tip = new ToolTip { OwnerDraw = true, AutoPopDelay = 20_000 };

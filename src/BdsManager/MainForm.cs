@@ -19,14 +19,14 @@ public sealed partial class MainForm : OreForm
     private readonly System.Windows.Forms.Timer _checkTimer = new();
     private readonly OreCheckBox _autoUpdateBox = new()
     {
-        Text = "Check for updates at start-up, and every",
+        Text = T("Check for updates at start-up, and every"),
         Switch = true,
         AutoSize = true,
         Anchor = AnchorStyles.Left,
         Margin = new Padding(3, 3, 3, 3),
     };
-    private readonly OreNumberBox _checkEveryValue = DurationValueBox("Time between update checks");
-    private readonly OreComboBox _checkEveryUnit = DurationUnitBox("Unit for the time between update checks");
+    private readonly OreNumberBox _checkEveryValue = DurationValueBox(T("Time between update checks"));
+    private readonly OreComboBox _checkEveryUnit = DurationUnitBox(T("Unit for the time between update checks"));
     private readonly Icon _appIcon = LoadAppIcon();
     private readonly Icon _trayIcon = LoadAppIcon(SystemInformation.SmallIconSize); // crisp at the tray's size
 
@@ -46,22 +46,22 @@ public sealed partial class MainForm : OreForm
     private readonly Label _installedValue = ValueLabel();
     private readonly Label _latestValue = ValueLabel();
     private readonly Label _serverValue = ValueLabel();
-    private readonly OreButton _browseButton = new() { Text = "Browse…", AutoSize = true };
-    private readonly OreButton _openFolderButton = new() { Text = "Open Dir", AutoSize = true };
-    private readonly OreButton _startButton = HeroButton("START", "Start Server", ButtonKind.Primary);
-    private readonly OreButton _stopButton = HeroButton("STOP", "Stop Server", ButtonKind.Destructive);
-    private readonly OreButton _stopAndQuitButton = new() { Text = "Stop Server and Quit", Dock = DockStyle.Fill };
+    private readonly OreButton _browseButton = new() { Text = T("Browse…"), AutoSize = true };
+    private readonly OreButton _openFolderButton = new() { Text = T("Open Dir"), AutoSize = true };
+    private readonly OreButton _startButton = HeroButton(T("START"), T("Start Server"), ButtonKind.Primary);
+    private readonly OreButton _stopButton = HeroButton(T("STOP"), T("Stop Server"), ButtonKind.Destructive);
+    private readonly OreButton _stopAndQuitButton = new() { Text = T("Stop Server and Quit"), Dock = DockStyle.Fill };
     private readonly OreButton _installPendingButton = new() { AutoSize = true, Visible = false, Kind = ButtonKind.Primary, Margin = new Padding(10, 0, 3, 0) };
     private readonly Label _worldValue = ValueLabel();
-    private readonly OreButton _newWorldButton = new() { Text = "New World…", AutoSize = true };
+    private readonly OreButton _newWorldButton = new() { Text = T("New World…"), AutoSize = true };
     private readonly OreButton _updateButton = new()
     {
-        Text = "Check for Updates",
+        Text = T("Check for Updates"),
         AutoSize = true,
         Kind = ButtonKind.Primary,
     };
-    private readonly OreProgressBar _progress = new() { AccessibleName = "Update progress" };
-    private readonly Label _progressLabel = new() { AutoSize = true, Text = "Idle", Anchor = AnchorStyles.Left };
+    private readonly OreProgressBar _progress = new() { AccessibleName = T("Update progress") };
+    private readonly Label _progressLabel = new() { AutoSize = true, Text = T("Idle"), Anchor = AnchorStyles.Left };
     private readonly Dictionary<string, OreCheckBox> _overwriteBoxes = new(StringComparer.OrdinalIgnoreCase);
     private readonly TextBox _logBox = new()
     {
@@ -72,16 +72,16 @@ public sealed partial class MainForm : OreForm
         Font = new Font("Consolas", 10f),
         BorderStyle = BorderStyle.None,
     };
-    private readonly OreTextBox _commandBox = new() { Anchor = AnchorStyles.Left | AnchorStyles.Right, PlaceholderText = "Server command, e.g. list or say Hello" };
-    private readonly OreButton _sendButton = new() { Text = "Send", AutoSize = true };
-    private readonly OreCheckBox _darkConsoleBox = new() { Text = "Dark console", AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(8, 5, 3, 3) };
-    private readonly OreButton _openLogsButton = new() { Text = "Open Logs", AutoSize = true, Margin = new Padding(8, 3, 3, 3) };
+    private readonly OreTextBox _commandBox = new() { Anchor = AnchorStyles.Left | AnchorStyles.Right, PlaceholderText = T("Server command, e.g. list or say Hello") };
+    private readonly OreButton _sendButton = new() { Text = T("Send"), AutoSize = true };
+    private readonly OreCheckBox _darkConsoleBox = new() { Text = T("Dark console"), AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(8, 5, 3, 3) };
+    private readonly OreButton _openLogsButton = new() { Text = T("Open Logs"), AutoSize = true, Margin = new Padding(8, 3, 3, 3) };
 
     // Tray menu items whose state changes
-    private readonly ToolStripMenuItem _trayUpdate = new("Check for Updates");
+    private readonly ToolStripMenuItem _trayUpdate = new(T("Check for Updates"));
     private readonly ToolStripMenuItem _trayInstallPending = new() { Visible = false };
-    private readonly ToolStripMenuItem _trayStart = new("Start Server");
-    private readonly ToolStripMenuItem _trayStop = new("Stop Server");
+    private readonly ToolStripMenuItem _trayStart = new(T("Start Server"));
+    private readonly ToolStripMenuItem _trayStop = new(T("Stop Server"));
 
     /// <param name="updated">True the first time a new version of BDS Manager starts.</param>
     /// <param name="startServer">Start the server straight away: it was stopped to update BDS Manager.</param>
@@ -109,10 +109,12 @@ public sealed partial class MainForm : OreForm
             _settings.InstalledVersion = DetectInstalledVersion(_settings.ServerDirectory);
         FindPendingDownload();
 
+        LangForms.Remember(this, _tray.ContextMenuStrip!, _worldMenu, _worldListMenu);
         RefreshAll();
         ApplyBackupSchedule();
         Log($"BDS Manager {Application.ProductVersion.Split('+')[0]} started.");
         if (updated) Log("BDS Manager was updated.");
+        if (Lang.StartNote is { } languageNote) Log(languageNote);
         if (_pending != null)
             Log($"Version {_pending.Release.VersionText} is downloaded but not installed. Use \"Install downloaded {_pending.Release.VersionText}\" when ready.");
         if (AppSettings.DataFolderNote is { } dataNote) Log(dataNote);
@@ -167,7 +169,7 @@ public sealed partial class MainForm : OreForm
         folderGrid.Controls.Add(_openFolderButton, 2, 0);
         folderGrid.Controls.Add(_exePath, 0, 1);
         folderGrid.SetColumnSpan(_exePath, 3);
-        var folderGroup = Group("Server folder", folderGrid);
+        var folderGroup = Group(T("Server folder"), folderGrid);
 
         // Status
         // Two columns of facts: versions, server and world on the left; players and uptime just after them (not pushed
@@ -177,9 +179,9 @@ public sealed partial class MainForm : OreForm
         statusGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         statusGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         statusGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        statusGrid.Controls.Add(NameLabel("Installed version:"), 0, 0);
+        statusGrid.Controls.Add(NameLabel(T("Installed version:")), 0, 0);
         statusGrid.Controls.Add(_installedValue, 1, 0);
-        statusGrid.Controls.Add(NameLabel("Latest on minecraft.net:"), 0, 1);
+        statusGrid.Controls.Add(NameLabel(T("Latest on minecraft.net:")), 0, 1);
         var latestRow = new FlowLayoutPanel
         {
             AutoSize = true,
@@ -190,22 +192,22 @@ public sealed partial class MainForm : OreForm
         _latestValue.Anchor = AnchorStyles.Left;
         latestRow.Controls.AddRange([_latestValue, _installPendingButton]);
         statusGrid.Controls.Add(latestRow, 1, 1);
-        var playersLabel = NameLabel("Players:");
+        var playersLabel = NameLabel(T("Players:"));
         playersLabel.Margin = new Padding(40, 5, 14, 5); // a gap after the left-hand values
         statusGrid.Controls.Add(playersLabel, 2, 0);
         _runPlayersValue.MaximumSize = new Size(300, 0); // a long list of names wraps within the column
         statusGrid.Controls.Add(_runPlayersValue, 3, 0);
-        var uptimeLabel = NameLabel("Uptime:");
+        var uptimeLabel = NameLabel(T("Uptime:"));
         uptimeLabel.Margin = playersLabel.Margin;
         statusGrid.Controls.Add(uptimeLabel, 2, 1);
         statusGrid.Controls.Add(_runUptimeValue, 3, 1);
-        statusGrid.Controls.Add(NameLabel("Server:"), 0, 2);
+        statusGrid.Controls.Add(NameLabel(T("Server:")), 0, 2);
         statusGrid.Controls.Add(_serverValue, 1, 2);
         statusGrid.SetColumnSpan(_serverValue, 3);
-        statusGrid.Controls.Add(NameLabel("World:"), 0, 3);
+        statusGrid.Controls.Add(NameLabel(T("World:")), 0, 3);
         statusGrid.Controls.Add(_runWorldValue, 1, 3);
         statusGrid.SetColumnSpan(_runWorldValue, 3);
-        var statusGroup = Group("Status", statusGrid);
+        var statusGroup = Group(T("Status"), statusGrid);
 
         // Update: Check for Updates with the download/install progress beside it, then the automatic update settings.
         // The bar and the status text ("Idle", "Downloading… 42%") share the space beside the button half and half.
@@ -228,17 +230,17 @@ public sealed partial class MainForm : OreForm
         var installRow = Row(_autoInstallBox, _quietTimeValue, _quietTimeUnit);
         updateGrid.Controls.Add(installRow, 0, 2);
         updateGrid.SetColumnSpan(installRow, 3);
-        var updateGroup = Group("Bedrock Server Updater", updateGrid);
+        var updateGroup = Group(T("Bedrock Server Updater"), updateGrid);
 
         // Files to overwrite
         var filesGrid = Grid(1);
         var note = new Label
         {
             AutoSize = true,
-            Text = "Ticked files are replaced with the new version's defaults; unticked files keep your changes.\n" +
-                   "When unticked, server.properties keeps your settings and gains the new version's, and\n" +
-                   "packetlimitconfig.json and profanity_filter.wlist are updated only if you never changed them.\n" +
-                   "World folders are never overwritten. Automatic installs treat every file as unticked.",
+            Text = T("Ticked files are replaced with the new version's defaults; unticked files keep your changes.\n" +
+                     "When unticked, server.properties keeps your settings and gains the new version's, and\n" +
+                     "packetlimitconfig.json and profanity_filter.wlist are updated only if you never changed them.\n" +
+                     "World folders are never overwritten. Automatic installs treat every file as unticked."),
             Margin = new Padding(3, 3, 3, 8),
             ForeColor = Ore.Muted,
         };
@@ -254,14 +256,14 @@ public sealed partial class MainForm : OreForm
             boxes.Controls.Add(box, i % boxColumns, i / boxColumns);
         }
         filesGrid.Controls.Add(boxes, 0, 1);
-        var overwriteGroup = Group("Overwrite during update", filesGrid);
+        var overwriteGroup = Group(T("Overwrite during update"), filesGrid);
 
-        _tabs.Add(TabWith("Server", OreIcons.Server, folderGroup, statusGroup, updateGroup, overwriteGroup));
-        _tabs.Add(_consoleTab = new OrePage("Console", OreIcons.Console));
+        _tabs.Add(TabWith(T("Server"), OreIcons.Server, folderGroup, statusGroup, updateGroup, overwriteGroup));
+        _tabs.Add(_consoleTab = new OrePage(T("Console"), OreIcons.Console));
         _tabs.Add(_worldsTab = BuildWorldsTab());
-        _tabs.Add(TabWith("Permissions", OreIcons.Permissions, BuildPermissionsGroups()));
+        _tabs.Add(TabWith(T("Permissions"), OreIcons.Permissions, BuildPermissionsGroups()));
         _tabs.Add(BuildAddonsTab());
-        _tabs.Add(TabWith("Public Access", OreIcons.PublicAccess, BuildInternetGroup(), BuildRouterGroup()));
+        _tabs.Add(TabWith(T("Public Access"), OreIcons.PublicAccess, BuildInternetGroup(), BuildRouterGroup()));
         _tabs.Add(BuildBackupsTab());
         _tabs.Add(_aboutTab = BuildAboutTab());
         BuildShell();
@@ -290,7 +292,7 @@ public sealed partial class MainForm : OreForm
             SaveSettings();
             ApplyConsoleColours();
         };
-        var logGroup = Group("Activity and server console", logGrid);
+        var logGroup = Group(T("Activity and server console"), logGrid);
         logGroup.AutoSize = false; // fills the page
         _consoleTab.Controls.Add(logGroup);
         _tabs.SelectedIndexChanged += (_, _) =>
@@ -317,7 +319,7 @@ public sealed partial class MainForm : OreForm
     private NotifyIcon BuildTray()
     {
         var menu = new ContextMenuStrip();
-        var open = new ToolStripMenuItem("Open BDS Manager", null, (_, _) => ShowMainWindow()) { Font = new Font(menu.Font, FontStyle.Bold) };
+        var open = new ToolStripMenuItem(T("Open BDS Manager"), null, (_, _) => ShowMainWindow()) { Font = new Font(menu.Font, FontStyle.Bold) };
         menu.Items.Add(open);
         _trayUpdate.Click += async (_, _) => { ShowMainWindow(); await CheckForUpdatesAsync(userInitiated: true); };
         menu.Items.Add(_trayUpdate);
@@ -329,7 +331,7 @@ public sealed partial class MainForm : OreForm
         menu.Items.Add(_trayStart);
         menu.Items.Add(_trayStop);
         menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add(new ToolStripMenuItem("Exit", null, async (_, _) => await ExitAsync()));
+        menu.Items.Add(new ToolStripMenuItem(T("Exit"), null, async (_, _) => await ExitAsync()));
 
         var tray = new NotifyIcon { Icon = _trayIcon, Text = "BDS Manager", ContextMenuStrip = menu, Visible = true };
         tray.DoubleClick += (_, _) => ShowMainWindow();
@@ -400,8 +402,8 @@ public sealed partial class MainForm : OreForm
         Hide();
         if (_trayHintShown) return;
         _trayHintShown = true;
-        _tray.ShowBalloonTip(3000, "BDS Manager is still running",
-            "It stays in the notification area. Right-click the icon for options, or choose Exit to close it.", ToolTipIcon.Info);
+        _tray.ShowBalloonTip(3000, T("BDS Manager is still running"),
+            T("It stays in the notification area. Right-click the icon for options, or choose Exit to close it."), ToolTipIcon.Info);
     }
 
     protected override void OnFormClosing(FormClosingEventArgs e)
@@ -440,17 +442,17 @@ public sealed partial class MainForm : OreForm
         if (_busy)
         {
             ShowMainWindow();
-            Info("Please wait for the current download or install to finish before exiting.");
+            Info(T("Please wait for the current download or install to finish before exiting."));
             return;
         }
 
         if (_server.IsRunning)
         {
             ShowMainWindow();
-            if (Ask("The server is running under BDS Manager. Stop it safely and exit?\n\n" +
-                    "Choose No to keep BDS Manager (and the server) running.") != DialogResult.Yes)
+            if (Ask(T("The server is running under BDS Manager. Stop it safely and exit?\n\n" +
+                      "Choose No to keep BDS Manager (and the server) running.")) != DialogResult.Yes)
                 return;
-            if (!await StopServerAsync("Exiting BDS Manager")) return;
+            if (!await StopServerAsync(T("Exiting BDS Manager"))) return;
         }
 
         _exiting = true;
@@ -465,7 +467,7 @@ public sealed partial class MainForm : OreForm
     {
         if (_busy)
         {
-            Info("Please wait for the current download or install to finish before quitting.");
+            Info(T("Please wait for the current download or install to finish before quitting."));
             return;
         }
         if (ConfirmStopAndQuit() is not { } warned)
@@ -475,7 +477,7 @@ public sealed partial class MainForm : OreForm
         }
         if (warned.Count > 0) Log($"Stop Server and Quit: disconnecting {warned.Count} player(s) online ({string.Join(", ", warned)}).");
         // The players listed were accepted already; anyone who joined while the question was open is asked about.
-        if (_server.IsRunning && !await StopServerAsync("Stopping the server and quitting BDS Manager", warned)) return;
+        if (_server.IsRunning && !await StopServerAsync(T("Stopping the server and quitting BDS Manager"), warned)) return;
 
         Log("Quitting BDS Manager.");
         _exiting = true;
@@ -489,13 +491,13 @@ public sealed partial class MainForm : OreForm
         if (_busy) return;
         if (_server.IsRunning)
         {
-            Info("Stop the server before choosing a different folder.");
+            Info(T("Stop the server before choosing a different folder."));
             return;
         }
 
         using var dialog = new FolderBrowserDialog
         {
-            Description = "Choose the folder that contains (or will contain) bedrock_server.exe",
+            Description = T("Choose the folder that contains (or will contain) bedrock_server.exe"),
             UseDescriptionForTitle = true,
             ShowNewFolderButton = true,
             SelectedPath = _settings.ServerDirectory ?? "",
@@ -506,9 +508,9 @@ public sealed partial class MainForm : OreForm
         var setUp = false;
         if (!File.Exists(Path.Combine(folder, ServerInstaller.ServerExe)))
         {
-            switch (AskToSetUp(folder, heading: "Bedrock Dedicated Server isn't installed in this folder",
-                        intro: $"There is no {ServerInstaller.ServerExe} in:\n{folder}",
-                        other: "Use Folder Without Installing"))
+            switch (AskToSetUp(folder, heading: T("Bedrock Dedicated Server isn't installed in this folder"),
+                        intro: T($"There is no {ServerInstaller.ServerExe} in:\n{folder}"),
+                        other: T("Use Folder Without Installing")))
             {
                 case SetupChoice.SetUp: setUp = true; break;
                 case SetupChoice.Other: break;
@@ -583,7 +585,7 @@ public sealed partial class MainForm : OreForm
         var reinstall = false;
         try
         {
-            if (userInitiated) SetStatus("Checking minecraft.net for the latest version…", marquee: true);
+            if (userInitiated) SetStatus(T("Checking minecraft.net for the latest version…"), marquee: true);
             _latest = await UpdateChecker.GetLatestAsync(Http);
             _settings.LastUpdateCheck = DateTime.Now;
             SaveSettings();
@@ -602,25 +604,25 @@ public sealed partial class MainForm : OreForm
                 else if (atStartup || userInitiated || _settings.CheckForUpdatesOnStartup)
                     await OfferUpdateAsync(); // asks now, or via a notification if BDS Manager is in the tray
                 else if (!Visible)
-                    _tray.ShowBalloonTip(5000, "Bedrock server update available",
-                        $"Version {_latest.VersionText} is available (installed: {_settings.InstalledVersion}). Click to open BDS Manager.",
+                    _tray.ShowBalloonTip(5000, T("Bedrock server update available"),
+                        T($"Version {_latest.VersionText} is available (installed: {_settings.InstalledVersion}). Click to open BDS Manager."),
                         ToolTipIcon.Info);
             }
             else if (userInitiated)
             {
                 Log($"Latest version on minecraft.net: {_latest.VersionText}");
-                SetStatus("Idle");
+                SetStatus(T("Idle"));
                 reinstall = OfferReinstall(_latest);
             }
         }
         catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException or TaskCanceledException)
         {
             Log($"Update check failed: {ex.Message}");
-            if (userInitiated) Error("Could not check for updates.\n\n" + ex.Message);
+            if (userInitiated) Error(T($"Could not check for updates.\n\n" + $"{ex.Message}"));
         }
         finally
         {
-            if (userInitiated && !_busy) SetStatus("Idle");
+            if (userInitiated && !_busy) SetStatus(T("Idle"));
         }
         if (reinstall) await DownloadAndInstallAsync(confirmed: true);
     }
@@ -632,18 +634,18 @@ public sealed partial class MainForm : OreForm
     private bool OfferReinstall(ServerRelease latest)
     {
         var unknown = string.IsNullOrEmpty(_settings.InstalledVersion);
-        var install = new TaskDialogButton(unknown ? "Download and Install" : "Reinstall Anyway");
+        var install = new TaskDialogButton(unknown ? T("Download and Install") : T("Reinstall Anyway"));
         var page = new TaskDialogPage
         {
             Caption = "BDS Manager",
-            Heading = unknown ? $"The latest server on minecraft.net is version {latest.VersionText}"
-                : _server.IsRunning || HasExternalServer() ? $"The server is already running the latest version, {_settings.InstalledVersion}"
-                : $"Your server is already on the latest version, {_settings.InstalledVersion}",
+            Heading = unknown ? T($"The latest server on minecraft.net is version {latest.VersionText}")
+                : _server.IsRunning || HasExternalServer() ? T($"The server is already running the latest version, {_settings.InstalledVersion}")
+                : T($"Your server is already on the latest version, {_settings.InstalledVersion}"),
             Text = unknown
-                ? "BDS Manager doesn't know which version your server has yet; it finds out the next time the server starts. " +
-                  "You can also download and install the latest version now."
-                : "No update is needed. To repair the server's files, you can download and install this version again. " +
-                  "Your worlds are never touched, and you choose which settings files to keep before anything is installed.",
+                ? T("BDS Manager doesn't know which version your server has yet; it finds out the next time the server starts. " +
+                    "You can also download and install the latest version now.")
+                : T("No update is needed. To repair the server's files, you can download and install this version again. " +
+                    "Your worlds are never touched, and you choose which settings files to keep before anything is installed."),
             Icon = TaskDialogIcon.Information,
             Buttons = { install, TaskDialogButton.Close },
             DefaultButton = TaskDialogButton.Close,
@@ -702,8 +704,8 @@ public sealed partial class MainForm : OreForm
         if (!Visible)
         {
             _updateOfferWaiting = true;
-            _tray.ShowBalloonTip(10000, "Bedrock server update available",
-                $"Version {latest.VersionText} is available (installed: {_settings.InstalledVersion}). Click here to update.",
+            _tray.ShowBalloonTip(10000, T("Bedrock server update available"),
+                T($"Version {latest.VersionText} is available (installed: {_settings.InstalledVersion}). Click here to update."),
                 ToolTipIcon.Info);
             return;
         }
@@ -711,16 +713,19 @@ public sealed partial class MainForm : OreForm
         if (_busy) return;
 
         var serverRunning = _server.IsRunning || HasExternalServer();
-        var update = new TaskDialogButton("Update Now");
-        var later = new TaskDialogButton("Not Now");
+        var update = new TaskDialogButton(T("Update Now"));
+        var later = new TaskDialogButton(T("Not Now"));
         var page = new TaskDialogPage
         {
             Caption = "BDS Manager",
-            Heading = $"Bedrock Dedicated Server {latest.VersionText} is available",
-            Text = $"You have version {_settings.InstalledVersion}.\n\n" +
-                   "Update now? BDS Manager will download it" + (serverRunning ? ", stop the server safely," : "") +
-                   " and install it. Your worlds are never touched, and you can choose which settings files to keep " +
-                   "before anything is installed.",
+            Heading = T($"Bedrock Dedicated Server {latest.VersionText} is available"),
+            Text = serverRunning
+                ? T($"You have version {_settings.InstalledVersion}.\n\n" +
+                    "Update now? BDS Manager will download it, stop the server safely, and install it. Your worlds are never " +
+                    "touched, and you can choose which settings files to keep before anything is installed.")
+                : T($"You have version {_settings.InstalledVersion}.\n\n" +
+                    "Update now? BDS Manager will download it and install it. Your worlds are never touched, and you can " +
+                    "choose which settings files to keep before anything is installed."),
             Icon = TaskDialogIcon.Information,
             Buttons = { update, later },
             DefaultButton = update,
@@ -743,18 +748,18 @@ public sealed partial class MainForm : OreForm
     /// <param name="confirmed">True if the user already chose to reinstall the version they have.</param>
     private Task DownloadAndInstallAsync(bool confirmed = false) => RunUpdateOperationAsync(async () =>
     {
-        SetStatus("Checking minecraft.net for the latest version…", marquee: true);
+        SetStatus(T("Checking minecraft.net for the latest version…"), marquee: true);
         var release = await UpdateChecker.GetLatestAsync(Http);
         _latest = release;
         RefreshVersions();
 
         if (!confirmed && Version.TryParse(_settings.InstalledVersion, out var installed) && installed >= release.Version &&
-            Ask($"Your server is already on version {_settings.InstalledVersion}, the latest available.\n\n" +
-                "Download and reinstall it anyway?") != DialogResult.Yes)
+            Ask(T($"Your server is already on version {_settings.InstalledVersion}, the latest available.\n\n" +
+                  $"Download and reinstall it anyway?")) != DialogResult.Yes)
             return;
 
         var zipPath = await DownloadReleaseAsync(release);
-        await OfferInstallAsync(release, zipPath, "has been downloaded");
+        await OfferInstallAsync(release, zipPath, justDownloaded: true);
     });
 
     /// <summary>Downloads a release (or reuses a complete earlier download), showing progress in the status bar.</summary>
@@ -764,15 +769,15 @@ public sealed partial class MainForm : OreForm
         var lastPercent = -1;
         var progress = new Progress<DownloadProgress>(p =>
         {
-            if (p.TotalBytes is not > 0) { SetStatus($"Downloading… {p.BytesRead / 1048576.0:N1} MB", marquee: true); return; }
+            if (p.TotalBytes is not > 0) { SetStatus(T($"Downloading… {p.BytesRead / 1048576.0:N1} MB"), marquee: true); return; }
             var percent = (int)(p.BytesRead * 100 / p.TotalBytes.Value);
             if (percent == lastPercent) return;
             lastPercent = percent;
-            SetStatus($"Downloading {release.FileName}… {p.BytesRead / 1048576.0:N1} of {p.TotalBytes.Value / 1048576.0:N1} MB", percent: percent);
+            SetStatus(T($"Downloading {release.FileName}… {p.BytesRead / 1048576.0:N1} of {p.TotalBytes.Value / 1048576.0:N1} MB"), percent: percent);
         });
         var zipPath = await Downloader.DownloadAsync(Http, release, AppSettings.DownloadsDirectory, progress);
         Log($"Saved {zipPath}");
-        SetStatus($"Downloaded version {release.VersionText}.", percent: 100);
+        SetStatus(T($"Downloaded version {release.VersionText}."), percent: 100);
         return zipPath;
     }
 
@@ -784,11 +789,11 @@ public sealed partial class MainForm : OreForm
         {
             _pending = null;
             RefreshVersions();
-            Info($"The downloaded file for version {pending.Release.VersionText} is missing or damaged. " +
-                 $"Click {_updateButton.Text} on the Server page to download it again.");
+            Info(T($"The downloaded file for version {pending.Release.VersionText} is missing or damaged. " +
+                   $"Click {_updateButton.Text} on the Server page to download it again."));
             return;
         }
-        await OfferInstallAsync(pending.Release, pending.ZipPath, "is ready to install");
+        await OfferInstallAsync(pending.Release, pending.ZipPath, justDownloaded: false);
     });
 
     /// <summary>Shared wrapper: one update operation at a time, with errors reported in one place.</summary>
@@ -798,7 +803,7 @@ public sealed partial class MainForm : OreForm
         ShowMainWindow();
         if (ServerDirectory == null)
         {
-            Info("Choose the server folder first (Browse… on the Server page).");
+            Info(T("Choose the server folder first (Browse… on the Server page)."));
             return;
         }
 
@@ -811,11 +816,11 @@ public sealed partial class MainForm : OreForm
         catch (Exception ex)
         {
             Log($"Update failed: {ex.Message}");
-            SetStatus("Update failed.");
-            Error("The update did not complete.\n\n" + ex.Message + "\n\n" +
+            SetStatus(T("Update failed."));
+            Error(T($"The update did not complete.\n\n" + $"{ex.Message}" + $"\n\n") +
                   (_installStarted
-                      ? "Any files already replaced were restored from the backup, and your worlds were not touched."
-                      : "Your server folder was not changed."));
+                      ? T("Any files already replaced were restored from the backup, and your worlds were not touched.")
+                      : T("Your server folder was not changed.")));
         }
         finally
         {
@@ -824,20 +829,20 @@ public sealed partial class MainForm : OreForm
     }
 
     /// <summary>Asks to install a downloaded package; if the user says no, keeps it available behind the Install button.</summary>
-    private async Task OfferInstallAsync(ServerRelease release, string zipPath, string state)
+    private async Task OfferInstallAsync(ServerRelease release, string zipPath, bool justDownloaded)
     {
         var serverDir = ServerDirectory!;
         var overwrite = _overwriteBoxes.Where(kv => kv.Value.Checked).Select(kv => kv.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var keep = ProtectedFiles.All.Where(f => !overwrite.Contains(f)).ToList();
         var summary =
-            $"Bedrock Dedicated Server {release.VersionText} {state}.\n\n" +
-            $"Install it now into:\n{serverDir}\n\n" +
-            "If the server is running it will be stopped safely first. World folders are never overwritten.\n\n" +
-            (keep.Count > 0 ? "Keeping your: " + string.Join(", ", keep) + "\n" : "") +
-            (keep.Contains(ServerProperties.FileName) ? $"New settings are added to {ServerProperties.FileName}.\n" : "") +
+            (justDownloaded ? T($"Bedrock Dedicated Server {release.VersionText} has been downloaded.\n\n") : T($"Bedrock Dedicated Server {release.VersionText} is ready to install.\n\n")) +
+            T($"Install it now into:\n{serverDir}\n\n" +
+              $"If the server is running it will be stopped safely first. World folders are never overwritten.\n\n") +
+            (keep.Count > 0 ? T("Keeping your: ") + string.Join(", ", keep) + "\n" : "") +
+            (keep.Contains(ServerProperties.FileName) ? T($"New settings are added to {ServerProperties.FileName}.\n") : "") +
             (keep.Any(ProtectedFiles.UpdatesWhenUnchanged)
-                ? $"Updated if you never changed them: {string.Join(", ", keep.Where(ProtectedFiles.UpdatesWhenUnchanged))}\n" : "") +
-            (overwrite.Count > 0 ? "Replacing with new defaults: " + string.Join(", ", overwrite) + "\n" : "");
+                ? T($"Updated if you never changed them: {string.Join(", ", keep.Where(ProtectedFiles.UpdatesWhenUnchanged))}\n") : "") +
+            (overwrite.Count > 0 ? T("Replacing with new defaults: ") + string.Join(", ", overwrite) + "\n" : "");
         if (Ask(summary) != DialogResult.Yes)
         {
             SetPending(release, zipPath);
@@ -845,8 +850,8 @@ public sealed partial class MainForm : OreForm
             return;
         }
 
-        SetStatus("Stopping the server…", marquee: true);
-        if (!await EnsureServerStoppedAsync(serverDir, $"Installing version {release.VersionText}"))
+        SetStatus(T("Stopping the server…"), marquee: true);
+        if (!await EnsureServerStoppedAsync(serverDir, T($"Installing version {release.VersionText}")))
         {
             SetPending(release, zipPath);
             Log("Install cancelled: the server is still running.");
@@ -854,7 +859,7 @@ public sealed partial class MainForm : OreForm
         }
 
         await InstallPackageAsync(release, zipPath, serverDir, overwrite);
-        if (Ask($"The server has been updated to version {release.VersionText}.\n\nStart the server now?") == DialogResult.Yes)
+        if (Ask(T($"The server has been updated to version {release.VersionText}.\n\nStart the server now?")) == DialogResult.Yes)
             StartServer();
     }
 
@@ -862,7 +867,7 @@ public sealed partial class MainForm : OreForm
     private async Task InstallPackageAsync(ServerRelease release, string zipPath, string serverDir, IReadOnlySet<string> overwrite,
         bool quiet = false)
     {
-        SetStatus("Installing…", percent: 0);
+        SetStatus(T("Installing…"), percent: 0);
         _installStarted = true;
         var installLog = new Progress<string>(Log);
         InstallResult result;
@@ -870,13 +875,13 @@ public sealed partial class MainForm : OreForm
         {
             // Automatic installs show no window: progress goes to the status bar only.
             var status = new Progress<InstallProgress>(p =>
-                SetStatus($"Installing: {p.StageText.ToLowerInvariant()}… {p.Percent}%", percent: p.Percent));
+                SetStatus($"{p.StageText}… {p.Percent}%", percent: p.Percent));
             result = await Task.Run(() => ServerInstaller.Install(zipPath, serverDir, overwrite,
                 AppSettings.AppDataDirectory, status, installLog));
         }
         else
         using (var progressWindow = new InstallProgressForm(release.VersionText, Icon!,
-                   p => SetStatus($"Installing: {p.StageText.ToLowerInvariant()}… {p.Percent}%", percent: p.Percent)))
+                   p => SetStatus($"{p.StageText}… {p.Percent}%", percent: p.Percent)))
         {
             progressWindow.Show(this);
             try
@@ -913,7 +918,7 @@ public sealed partial class MainForm : OreForm
         if (result.FilesRetained.Count > 0) Log("Kept your: " + string.Join(", ", result.FilesRetained));
         if (result.WorldEntriesSkipped.Count > 0) Log($"Skipped {result.WorldEntriesSkipped.Count} world file(s) in the package.");
         Log($"Previous files backed up to {result.BackupDirectory}");
-        SetStatus($"Version {release.VersionText} installed.", percent: 100);
+        SetStatus(T($"Version {release.VersionText} installed."), percent: 100);
     }
 
     private void SetPending(ServerRelease release, string zipPath)
@@ -944,16 +949,17 @@ public sealed partial class MainForm : OreForm
     private sealed record PendingInstall(ServerRelease Release, string ZipPath);
 
     /// <summary>Stops every server using the folder: ours via its console, others by typing "stop" into theirs.</summary>
-    private async Task<bool> EnsureServerStoppedAsync(string serverDir, string action = "Stopping the server")
+    private async Task<bool> EnsureServerStoppedAsync(string serverDir, string? action = null)
     {
         if (_server.IsRunning && !await StopServerAsync(action)) return false;
 
         foreach (var (process, locationKnown) in _server.FindExternalServers(serverDir))
         {
             using var owned = process;
-            var where = locationKnown ? "from this server folder" : "(its folder could not be checked; it may be running as administrator)";
-            if (Ask($"{ServerInstaller.ServerExe} (process {process.Id}) is running {where}, " +
-                    "but was not started by BDS Manager.\n\nStop it safely by sending it the \"stop\" command?") != DialogResult.Yes)
+            if (Ask((locationKnown
+                        ? T($"{ServerInstaller.ServerExe} (process {process.Id}) is running from this server folder, but was not started by BDS Manager.")
+                        : T($"{ServerInstaller.ServerExe} (process {process.Id}) is running, but was not started by BDS Manager. Its folder could not be checked; it may be running as administrator.")) +
+                    T("\n\nStop it safely by sending it the \"stop\" command?")) != DialogResult.Yes)
                 return false;
 
             Log($"Sending \"stop\" to process {process.Id}…");
@@ -965,11 +971,12 @@ public sealed partial class MainForm : OreForm
             }
 
             var problem = sent
-                ? $"The server (process {process.Id}) did not stop within {StopTimeout.TotalSeconds:N0} seconds."
-                : $"BDS Manager could not send the stop command to process {process.Id}. " +
-                  "It may be running as administrator or as a service.";
-            if (Ask(problem + "\n\nForce it to close? Anything not yet saved may be lost.\n\n" +
-                    "Choose No to cancel the install and stop the server yourself.", MessageBoxIcon.Warning) != DialogResult.Yes)
+                ? T($"The server (process {process.Id}) did not stop within {StopTimeout.TotalSeconds:N0} seconds.")
+                : T($"BDS Manager could not send the stop command to process {process.Id}. " +
+                    $"It may be running as administrator or as a service.");
+            if (Ask(problem +
+                    T("\n\nForce it to close? Anything not yet saved may be lost.\n\n" +
+                                "Choose No to cancel the install and stop the server yourself."), MessageBoxIcon.Warning) != DialogResult.Yes)
                 return false;
 
             try
@@ -980,7 +987,7 @@ public sealed partial class MainForm : OreForm
             }
             catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
             {
-                Error($"Could not close process {process.Id}: {ex.Message}");
+                Error(T($"Could not close process {process.Id}: {ex.Message}"));
                 return false;
             }
         }
@@ -1000,7 +1007,7 @@ public sealed partial class MainForm : OreForm
         if (_busy) return;
         if (PropertiesPath is not { } propertiesPath || !File.Exists(propertiesPath))
         {
-            Info($"There is no {ServerProperties.FileName} in the server folder yet. Download and install the server first.");
+            Info(T($"There is no {ServerProperties.FileName} in the server folder yet. Download and install the server first."));
             return;
         }
 
@@ -1008,7 +1015,7 @@ public sealed partial class MainForm : OreForm
         try { current = ServerProperties.Read(propertiesPath); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            Error($"Could not read {ServerProperties.FileName}.\n\n{ex.Message}");
+            Error(T($"Could not read {ServerProperties.FileName}.\n\n{ex.Message}"));
             return;
         }
         current.TryGetValue(ServerProperties.LevelName, out var oldName);
@@ -1037,14 +1044,16 @@ public sealed partial class MainForm : OreForm
         var changes = values
             .Where(kv => kv.Key is ServerProperties.LevelName or ServerProperties.LevelSeed || Was(kv.Key) != kv.Value)
             .Select(kv => $"    {kv.Key}={kv.Value}" +
-                          (kv.Key == ServerProperties.LevelSeed && kv.Value.Length == 0 ? "   (blank: random seed)" :
-                           kv.Key is ServerProperties.LevelName or ServerProperties.LevelSeed ? "" : $"   (was {Was(kv.Key)})"))
+                          (kv.Key == ServerProperties.LevelSeed && kv.Value.Length == 0 ? T("   (blank: random seed)") :
+                                                      kv.Key is ServerProperties.LevelName or ServerProperties.LevelSeed ? "" : T($"   (was {Was(kv.Key)})")))
             .ToList();
-        if (Ask($"Update {ServerProperties.FileName} for the new world?\n\n" + string.Join("\n", changes) + "\n\n" +
-                "The server creates the world the next time it starts. " +
+        if (Ask(T($"Update {ServerProperties.FileName} for the new world?\n\n") +
+                string.Join("\n", changes) +
+                T("\n\n" +
+                                                                                                              "The server creates the world the next time it starts. ") +
                 (string.IsNullOrEmpty(oldName) ? "" :
-                    $"Your current world \"{oldName}\" is not deleted; switch back to it on the Worlds page to play it again. ") +
-                $"A backup of {ServerProperties.FileName} is kept.") != DialogResult.Yes)
+                    T($"Your current world \"{oldName}\" is not deleted; switch back to it on the Worlds page to play it again. ")) +
+                T($"A backup of {ServerProperties.FileName} is kept.")) != DialogResult.Yes)
             return;
 
         try
@@ -1058,7 +1067,7 @@ public sealed partial class MainForm : OreForm
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            Error($"Could not update {ServerProperties.FileName}.\n\n{ex.Message}");
+            Error(T($"Could not update {ServerProperties.FileName}.\n\n{ex.Message}"));
             return;
         }
 
@@ -1081,11 +1090,11 @@ public sealed partial class MainForm : OreForm
 
         if (_server.IsRunning)
         {
-            if (Ask($"The server is running. Restart it now to create and load \"{name}\"?") != DialogResult.Yes) return;
+            if (Ask(T($"The server is running. Restart it now to create and load \"{name}\"?")) != DialogResult.Yes) return;
             SetBusy(true);
             try
             {
-                if (!await StopServerAsync($"Restarting the server to create and load \"{name}\"")) return;
+                if (!await StopServerAsync(T($"Restarting the server to create and load \"{name}\""))) return;
             }
             finally
             {
@@ -1095,13 +1104,13 @@ public sealed partial class MainForm : OreForm
         }
         else if (HasExternalServer())
         {
-            Info($"Your server is running outside BDS Manager. Restart it to create and load \"{name}\".");
+            Info(T($"Your server is running outside BDS Manager. Restart it to create and load \"{name}\"."));
         }
         else if (afterSetUp)
         {
             await CreateWorldQuietlyAsync(name);
         }
-        else if (Ask($"Start the server now to create \"{name}\"?") == DialogResult.Yes)
+        else if (Ask(T($"Start the server now to create \"{name}\"?")) == DialogResult.Yes)
         {
             StartServer();
         }
@@ -1131,13 +1140,15 @@ public sealed partial class MainForm : OreForm
                 props.TryGetValue(ServerProperties.LevelName, out var name);
                 props.TryGetValue(ServerProperties.LevelSeed, out var seed);
                 var exists = !string.IsNullOrEmpty(name) && Directory.Exists(Path.Combine(ServerDirectory!, "worlds", name));
-                text = $"{(string.IsNullOrEmpty(name) ? "(not set)" : name)}   " +
-                       $"(seed: {(string.IsNullOrEmpty(seed) ? "random" : seed)}" +
-                       $"{(exists || string.IsNullOrEmpty(name) ? "" : ", created on next start")})";
+                var world = string.IsNullOrEmpty(name) ? T("(not set)") : name;
+                var seedText = string.IsNullOrEmpty(seed) ? T("random") : seed;
+                text = exists || string.IsNullOrEmpty(name)
+                    ? T($"{world}   (seed: {seedText})")
+                    : T($"{world}   (seed: {seedText}, created on next start)");
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                text = $"Could not read {ServerProperties.FileName}";
+                text = T($"Could not read {ServerProperties.FileName}");
             }
         }
         _worldValue.Text = text;
@@ -1198,7 +1209,7 @@ public sealed partial class MainForm : OreForm
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
         {
             Log($"Could not start the server: {ex.Message}");
-            Error("Could not start the server.\n\n" + ex.Message);
+            Error(T($"Could not start the server.\n\n" + $"{ex.Message}"));
         }
         RefreshServerState();
     }
@@ -1210,7 +1221,7 @@ public sealed partial class MainForm : OreForm
         if (ServerDirectory == null || !File.Exists(Path.Combine(dir, ServerInstaller.ServerExe)))
         {
             ShowMainWindow();
-            Info($"There is no {ServerInstaller.ServerExe} in the server folder yet. Download and install the server first.");
+            Info(T($"There is no {ServerInstaller.ServerExe} in the server folder yet. Download and install the server first."));
             return false;
         }
 
@@ -1220,7 +1231,7 @@ public sealed partial class MainForm : OreForm
         if (alreadyRunning)
         {
             ShowMainWindow();
-            Info("This server is already running outside BDS Manager.");
+            Info(T("This server is already running outside BDS Manager."));
             return false;
         }
         return true;
@@ -1230,12 +1241,12 @@ public sealed partial class MainForm : OreForm
     /// Stops the server BDS Manager runs. <paramref name="action"/> says what the stop is for ("Installing version …"),
     /// for the warning shown when players are online. False if the user cancelled or the server didn't stop.
     /// </summary>
-    private async Task<bool> StopServerAsync(string action = "Stopping the server", IReadOnlyCollection<string>? alreadyWarnedAbout = null)
+    private async Task<bool> StopServerAsync(string? action = null, IReadOnlyCollection<string>? alreadyWarnedAbout = null)
     {
         if (!_server.IsRunning) return true;
         if (!ConfirmDisconnectingPlayers(action, alreadyWarnedAbout))
         {
-            Log($"{action}: cancelled, because players are online.");
+            Log("Stopping the server was cancelled, because players are online.");
             RefreshServerState();
             return false;
         }
@@ -1244,8 +1255,8 @@ public sealed partial class MainForm : OreForm
         if (await _server.StopAsync(StopTimeout)) return true;
 
         ShowMainWindow();
-        if (Ask($"The server did not stop within {StopTimeout.TotalSeconds:N0} seconds.\n\n" +
-                "Force it to close? Anything not yet saved may be lost.", MessageBoxIcon.Warning) != DialogResult.Yes)
+        if (Ask(T($"The server did not stop within {StopTimeout.TotalSeconds:N0} seconds.\n\n" +
+                  $"Force it to close? Anything not yet saved may be lost."), MessageBoxIcon.Warning) != DialogResult.Yes)
         {
             RefreshServerState();
             return false;
@@ -1298,7 +1309,7 @@ public sealed partial class MainForm : OreForm
 
     private void RefreshAll()
     {
-        _folderBox.Text = ServerDirectory ?? "(not set — click Browse… to choose your server folder)";
+        _folderBox.Text = ServerDirectory ?? T("(not set — click Browse… to choose your server folder)");
         RefreshVersions();
         RefreshServerState();
         RefreshWorld();
@@ -1312,21 +1323,22 @@ public sealed partial class MainForm : OreForm
         SyncInstalledVersionFromExe();
         _installedValue.Text = _settings.InstalledVersion ??
             (ServerDirectory == null ? "—" :
-             File.Exists(Path.Combine(ServerDirectory, ServerInstaller.ServerExe)) ? "Unknown (start the server once to detect it)" :
-             $"Not installed (no {ServerInstaller.ServerExe} in the server folder)");
-        _latestValue.Text = _latest == null ? "Not checked yet" :
-            _latest.VersionText + (!IsUpdateAvailable() ? "" :
-                _autoInstallTarget != null && AutoInstallOn ? $"   ← update available; installs automatically when no players have been on for {_settings.AutoInstallQuietTime}" :
-                "   ← update available");
-        _updateButton.Text = IsUpdateAvailable() ? "Update Available" : "Check for Updates"; // either way it checks, then offers the update
+                          File.Exists(Path.Combine(ServerDirectory, ServerInstaller.ServerExe)) ? T("Unknown (start the server once to detect it)") :
+             T($"Not installed (no {ServerInstaller.ServerExe} in the server folder)"));
+        _latestValue.Text = _latest == null ? T("Not checked yet") :
+            _latest.VersionText +
+            (!IsUpdateAvailable() ? "" :
+                                _autoInstallTarget != null && AutoInstallOn ? T($"   ← update available; installs automatically when no players have been on for {_settings.AutoInstallQuietTime}") :
+                T("   ← update available"));
+        _updateButton.Text = IsUpdateAvailable() ? T("Update Available") : T("Check for Updates"); // either way it checks, then offers the update
         _latestValue.ForeColor = IsUpdateAvailable() ? Ore.Green : Ore.Text;
-        _tray.Text = IsUpdateAvailable() ? $"BDS Manager: update {_latest!.VersionText} available" : "BDS Manager";
+        _tray.Text = IsUpdateAvailable() ? T($"BDS Manager: update {_latest!.VersionText} available") : "BDS Manager";
 
         // A postponed download stays installable until that version (or newer) is installed.
         if (_pending != null && Version.TryParse(_settings.InstalledVersion, out var installed) &&
             installed >= _pending.Release.Version)
             _pending = null;
-        var pendingText = _pending == null ? "" : $"Install downloaded {_pending.Release.VersionText}";
+        var pendingText = _pending == null ? "" : T($"Install downloaded {_pending.Release.VersionText}");
         _installPendingButton.Text = _trayInstallPending.Text = pendingText;
         _installPendingButton.Visible = _trayInstallPending.Visible = _pending != null;
     }
@@ -1334,7 +1346,7 @@ public sealed partial class MainForm : OreForm
     private void RefreshServerState()
     {
         var running = _server.IsRunning;
-        _serverValue.Text = running ? $"Running (process {_server.ProcessId})" : "Not running under BDS Manager";
+        _serverValue.Text = running ? T($"Running (process {_server.ProcessId})") : T("Not running under BDS Manager");
         _serverValue.ForeColor = running ? Ore.Green : Ore.Text;
         _startButton.Enabled = _trayStart.Enabled = !running && !_busy && !_startChecking && ServerDirectory != null;
         _stopButton.Enabled = _trayStop.Enabled = running && !_busy;
@@ -1514,7 +1526,7 @@ public sealed partial class MainForm : OreForm
     private static Icon LoadAppIcon(Size? size = null)
     {
         using var stream = typeof(MainForm).Assembly.GetManifestResourceStream("BdsManager.app.ico")
-            ?? throw new InvalidOperationException("The app icon resource is missing.");
+            ?? throw new InvalidOperationException(T("The app icon resource is missing."));
         return size is { } s ? new Icon(stream, s) : new Icon(stream);
     }
 }

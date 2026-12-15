@@ -7,6 +7,9 @@ public sealed class AppSettings
 {
     public string? ServerDirectory { get; set; }
 
+    /// <summary>The language: the name of a file in Data\languages without .json.</summary>
+    public string Language { get; set; } = Lang.English;
+
     /// <summary>Version last installed into <see cref="ServerDirectory"/> by this utility (or detected).</summary>
     public string? InstalledVersion { get; set; }
 

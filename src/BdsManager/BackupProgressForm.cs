@@ -18,7 +18,7 @@ public sealed class BackupProgressForm : OreForm, IProgress<BackupProgress>
     private readonly OreProgressBar _bar = new() { Size = new Size(480, 22), Style = ProgressBarStyle.Marquee };
     private readonly Label _counter = new() { AutoSize = true };
     private readonly Label _file = new() { AutoSize = false, AutoEllipsis = true, Size = new Size(480, 20), ForeColor = Ore.Muted };
-    private readonly OreButton _cancel = new() { Text = "Cancel", AutoSize = true, Anchor = AnchorStyles.Right };
+    private readonly OreButton _cancel = new() { Text = T("Cancel"), AutoSize = true, Anchor = AnchorStyles.Right };
     private readonly System.Windows.Forms.Timer _timer = new() { Interval = 80 };
     private readonly Action<BackupProgress>? _mirror;
     private readonly object _gate = new();
@@ -27,7 +27,7 @@ public sealed class BackupProgressForm : OreForm, IProgress<BackupProgress>
 
     /// <param name="cancel">Called when the user clicks Cancel.</param>
     public BackupProgressForm(string world, string note, Icon icon, Action cancel, Action<BackupProgress>? mirror = null)
-        : this($"Backing up \"{world}\"", "Starting the backup…", note, icon, cancel, mirror)
+        : this(T($"Backing up \"{world}\""), T("Starting the backup…"), note, icon, cancel, mirror)
     {
     }
 
@@ -64,7 +64,7 @@ public sealed class BackupProgressForm : OreForm, IProgress<BackupProgress>
         _cancel.Click += (_, _) =>
         {
             _cancel.Enabled = false;
-            _step.Text = "Cancelling…";
+            _step.Text = T("Cancelling…");
             cancel?.Invoke();
         };
         _timer.Tick += (_, _) => Flush();
@@ -86,7 +86,7 @@ public sealed class BackupProgressForm : OreForm, IProgress<BackupProgress>
         {
             _bar.Style = ProgressBarStyle.Continuous;
             _bar.Value = progress.Percent;
-            _counter.Text = $"{FormatBytes(progress.Done)} of {FormatBytes(progress.Total)}  ·  {progress.Percent}%";
+            _counter.Text = T($"{FormatBytes(progress.Done)} of {FormatBytes(progress.Total)}  ·  {progress.Percent}%");
         }
         else
         {
@@ -99,10 +99,10 @@ public sealed class BackupProgressForm : OreForm, IProgress<BackupProgress>
 
     private static string FormatBytes(long bytes) => bytes switch
     {
-        >= 1L << 30 => $"{bytes / (double)(1L << 30):N2} GB",
-        >= 1L << 20 => $"{bytes / (double)(1L << 20):N1} MB",
-        >= 1L << 10 => $"{bytes / 1024.0:N0} KB",
-        _ => $"{bytes} bytes",
+        >= 1L << 30 => T($"{bytes / (double)(1L << 30):N2} GB"),
+        >= 1L << 20 => T($"{bytes / (double)(1L << 20):N1} MB"),
+        >= 1L << 10 => T($"{bytes / 1024.0:N0} KB"),
+        _ => T($"{bytes} bytes"),
     };
 
     /// <summary>Closes the window once the work has finished (it can't be closed any other way).</summary>

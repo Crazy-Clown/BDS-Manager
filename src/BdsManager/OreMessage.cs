@@ -110,7 +110,7 @@ internal sealed class OreMessage : OreForm
                 : button == standard ? ButtonKind.Primary : ButtonKind.Secondary;
             var control = new OreButton
             {
-                Text = button.Text ?? "", Kind = kind, Shield = button.ShowShieldIcon, Enabled = button.Enabled,
+                Text = TextOf(button), Kind = kind, Shield = button.ShowShieldIcon, Enabled = button.Enabled,
                 Size = new Size(TextWidth + 8, 40), Margin = new Padding(0, 0, 0, button == buttons[^1] ? 0 : 6),
             };
             control.Click += (_, _) => Finish(button);
@@ -124,6 +124,14 @@ internal sealed class OreMessage : OreForm
         pad.Controls.Add(stack);
         return pad;
     }
+
+    /// <summary>The standard buttons are named here; Windows would name them in its own language.</summary>
+    private static string TextOf(TaskDialogButton button) =>
+        button == TaskDialogButton.OK ? T("OK") :
+                button == TaskDialogButton.Cancel ? T("Cancel") :
+                button == TaskDialogButton.Yes ? T("Yes") :
+                button == TaskDialogButton.No ? T("No") :
+                button == TaskDialogButton.Close ? T("Close") : button.Text ?? "";
 
     private static bool IsBackOut(TaskDialogButton button) =>
         button == TaskDialogButton.Cancel || button == TaskDialogButton.No || button == TaskDialogButton.Close;
@@ -227,7 +235,7 @@ internal sealed class OreMessage : OreForm
         {
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
             FlatStyle = FlatStyle.Flat;
-            AccessibleName = "Close";
+            AccessibleName = T("Close");
             TabStop = false;
             Cursor = Cursors.Hand;
         }

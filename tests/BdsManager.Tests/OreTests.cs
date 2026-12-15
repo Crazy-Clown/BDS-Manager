@@ -106,7 +106,7 @@ public sealed class OreTests
 
     private static IEnumerable<Control> All(Control parent) => parent.Controls.Cast<Control>().SelectMany(c => All(c).Prepend(c));
 
-    private static void OnUiThread(Action test)
+    internal static void OnUiThread(Action test)
     {
         Exception? failure = null;
         var thread = new Thread(() => // windows need a single-threaded apartment

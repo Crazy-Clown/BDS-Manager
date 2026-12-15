@@ -59,25 +59,25 @@ public static class AppUpdate
             using var document = JsonDocument.Parse(json);
             var root = document.RootElement;
             var tag = root.GetProperty("tag_name").GetString();
-            var version = ParseVersion(tag) ?? throw new InvalidDataException($"GitHub's latest release has an unexpected version: {tag}");
+            var version = ParseVersion(tag) ?? throw new InvalidDataException(T($"GitHub's latest release has an unexpected version: {tag}"));
             foreach (var asset in root.GetProperty("assets").EnumerateArray())
             {
                 if (!string.Equals(asset.GetProperty("name").GetString(), ExeName, StringComparison.OrdinalIgnoreCase)) continue;
                 var digest = asset.TryGetProperty("digest", out var d) ? d.GetString() : null;
                 if (digest == null || !digest.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase) || digest.Length != 7 + 64)
-                    throw new InvalidDataException("GitHub doesn't list a checksum for the download, so it can't be checked.");
+                    throw new InvalidDataException(T("GitHub doesn't list a checksum for the download, so it can't be checked."));
                 var download = new Uri(asset.GetProperty("browser_download_url").GetString()!);
                 var page = new Uri(root.GetProperty("html_url").GetString()!);
                 if (!trustAnyHost && (!IsOurs(download) || !IsOurs(page)))
-                    throw new InvalidDataException("The download isn't from BDS Manager's own GitHub page.");
+                    throw new InvalidDataException(T("The download isn't from BDS Manager's own GitHub page."));
                 return new AppRelease(version, tag!.Trim().TrimStart('v', 'V'), download, asset.GetProperty("size").GetInt64(),
                     digest[7..].ToLowerInvariant(), page);
             }
-            throw new InvalidDataException($"GitHub's latest release ({tag}) has no {ExeName}.");
+            throw new InvalidDataException(T($"GitHub's latest release ({tag}) has no {ExeName}."));
         }
         catch (Exception ex) when (ex is JsonException or KeyNotFoundException or InvalidOperationException or FormatException or ArgumentNullException)
         {
-            throw new InvalidDataException("GitHub's answer wasn't understood.", ex);
+            throw new InvalidDataException(T("GitHub's answer wasn't understood."), ex);
         }
     }
 
@@ -122,7 +122,7 @@ public static class AppUpdate
                 hash = Convert.ToHexStringLower(sha.GetHashAndReset());
             }
             if (read != release.Size || hash != release.Sha256)
-                throw new InvalidDataException("The downloaded file is incomplete or damaged (it doesn't match GitHub's checksum).");
+                throw new InvalidDataException(T("The downloaded file is incomplete or damaged (it doesn't match GitHub's checksum)."));
             return target;
         }
         catch
@@ -147,7 +147,7 @@ public static class AppUpdate
         string? problem = null;
         if (!WaitForExit(oldProcess, TimeSpan.FromSeconds(90)))
         {
-            problem = "The previous version is still running.";
+            problem = T("The previous version is still running.");
         }
         else
         {
@@ -157,7 +157,7 @@ public static class AppUpdate
         // Start it before saying anything, so a server that was stopped for the update isn't kept waiting.
         if (File.Exists(exe)) Start(exe, exe, args.Skip(3).Where(a => problem == null || a != UpdatedArgument));
         if (problem != null)
-            Prompt.Message(null, $"BDS Manager wasn't updated. You still have the previous version.\n\n{problem}", TaskDialogIcon.Error);
+            Prompt.Message(null, T($"BDS Manager wasn't updated. You still have the previous version.\n\n{problem}"), TaskDialogIcon.Error);
     }
 
     /// <summary>Puts a copy of <paramref name="newExe"/> in place of <paramref name="exe"/>; if that fails, the old one is put back.</summary>

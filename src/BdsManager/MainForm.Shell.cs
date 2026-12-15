@@ -21,8 +21,14 @@ public sealed partial class MainForm
         Margin = Padding.Empty,
     };
 
+    /// <summary>Shows the language in use under its own name, so it can be found in any language.</summary>
+    private readonly OreButton _languageButton = new() { Picture = OreIcons.Language, Dock = DockStyle.Fill, Margin = new Padding(14, 4, 14, 4) };
+
     private void BuildShell()
     {
+        ShowLanguage();
+        _languageButton.Click += (_, _) => ChooseLanguage();
+
         Controls.Add(_tabs);
         Controls.Add(BuildSidebar());
         Controls.Add(_header);
@@ -33,13 +39,85 @@ public sealed partial class MainForm
             _header.Width - _appUpdateNotice.Width - LogicalToDeviceUnits(14),
             (_header.Height - LogicalToDeviceUnits(6) - _appUpdateNotice.Height) / 2);
 
-        void ShowPage()
-        {
-            _header.Text = _tabs.SelectedTab?.Text ?? "";
-            for (var i = 0; i < _navigation.Count; i++) _navigation[i].Checked = _tabs.Pages[i] == _tabs.SelectedTab;
-        }
         _tabs.SelectedIndexChanged += (_, _) => ShowPage();
         ShowPage();
+    }
+
+    private void ShowPage()
+    {
+        _header.Text = _tabs.SelectedTab?.Text ?? "";
+        for (var i = 0; i < _navigation.Count; i++) _navigation[i].Checked = _tabs.Pages[i] == _tabs.SelectedTab;
+    }
+
+    // ───────────────────────────── Language ─────────────────────────────
+
+    private void ShowLanguage()
+    {
+        _languageButton.Text = Lang.CurrentName;
+        _languageButton.AccessibleName = T($"Language: {Lang.CurrentName}");
+    }
+
+    private void ChooseLanguage()
+    {
+        while (true)
+        {
+            var choices = Lang.Choices();
+            var buttons = choices.Select(c => new TaskDialogRadioButton(c.Name)
+            {
+                Checked = c.File.Equals(Lang.Current, StringComparison.OrdinalIgnoreCase),
+            }).ToList();
+            if (buttons.Count > 0 && !buttons.Any(b => b.Checked)) buttons[0].Checked = true;
+            var use = new TaskDialogButton(T("Use This Language"));
+            var folder = new TaskDialogButton(T("Open Languages Folder"));
+            var page = new TaskDialogPage
+            {
+                Heading = T("Language"),
+                Text = T("Each language is a .json file in the languages folder. You can change the texts in it, or add a file for another language.\n\n" +
+                         "The console, the log files and the names of server settings stay in English."),
+                Buttons = { use, folder, TaskDialogButton.Cancel },
+                DefaultButton = use,
+                AllowCancel = true,
+            };
+            foreach (var button in buttons) page.RadioButtons.Add(button);
+            var answer = Prompt.Show(this, page);
+            if (answer == folder)
+            {
+                try
+                {
+                    Directory.CreateDirectory(Lang.Folder);
+                    System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", $"\"{Lang.Folder}\""))?.Dispose();
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception) { Error(ex.Message); }
+                continue; // a file added there is listed when the question comes back
+            }
+            if (answer == use && buttons.FindIndex(b => b.Checked) is >= 0 and var chosen) SwitchLanguage(choices[chosen].File);
+            return;
+        }
+    }
+
+    /// <summary>Changes the language straight away, in every window that is open. The same language again re-reads its file.</summary>
+    private void SwitchLanguage(string file)
+    {
+        var to = new Lang.Switcher();
+        if (Lang.Use(file) is { } problem) Log(problem);
+        _settings.Language = Lang.Current;
+        SaveSettings();
+
+        LangForms.Switch(to, this, [_tray.ContextMenuStrip!, _worldMenu, _worldListMenu]);
+        foreach (var window in new Form?[] { _allowlistWindow, _warningsForm }.OfType<Form>()) LangForms.Switch(to, window);
+        ShowLanguage();
+        ShowPage();
+
+        // What the pages put together themselves is put together again.
+        RefreshAll();
+        RefreshExeStatus();
+        RefreshPlayers();
+        RefreshAddons();
+        RefreshAppUpdate();
+        RefreshAbout(evenIfHidden: true);
+        _ = RefreshAboutSlowAsync(forcePublicIp: false, evenIfHidden: true);
+        _allowlistWindow?.Reload();
+        Log($"Language: {Lang.CurrentName} ({Lang.Current}.json)");
     }
 
     private Control BuildSidebar()
@@ -52,7 +130,7 @@ public sealed partial class MainForm
         var pages = new TableLayoutPanel
         {
             ColumnCount = 1, Dock = DockStyle.Fill, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Margin = Padding.Empty,
-            AccessibleName = "Pages",
+            AccessibleName = T("Pages"),
         };
         pages.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         foreach (var page in _tabs.Pages)
@@ -64,7 +142,7 @@ public sealed partial class MainForm
         }
 
         _stopAndQuitButton.Margin = new Padding(14, 4, 14, 14);
-        var sidebar = new TableLayoutPanel { Dock = DockStyle.Left, Width = SidebarWidth, ColumnCount = 1, RowCount = 6, BackColor = Ore.Page };
+        var sidebar = new TableLayoutPanel { Dock = DockStyle.Left, Width = SidebarWidth, ColumnCount = 1, RowCount = 7, BackColor = Ore.Page };
         sidebar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         var picture = new RowStyle(SizeType.Absolute, PictureHeight);
         sidebar.RowStyles.Add(picture);
@@ -72,20 +150,23 @@ public sealed partial class MainForm
         sidebar.RowStyles.Add(new RowStyle(SizeType.Absolute, 66)); // Start or Stop
         sidebar.RowStyles.Add(new RowStyle(SizeType.AutoSize));     // pages
         sidebar.RowStyles.Add(new RowStyle(SizeType.Percent, 100)); // spare room
+        sidebar.RowStyles.Add(new RowStyle(SizeType.Absolute, 48)); // language
         sidebar.RowStyles.Add(new RowStyle(SizeType.Absolute, 58)); // Stop Server and Quit
         sidebar.Controls.Add(_scene, 0, 0);
         sidebar.Controls.Add(state, 0, 1);
         sidebar.Controls.Add(hero, 0, 2);
         sidebar.Controls.Add(pages, 0, 3);
-        sidebar.Controls.Add(_stopAndQuitButton, 0, 5);
+        sidebar.Controls.Add(_languageButton, 0, 5);
+        sidebar.Controls.Add(_stopAndQuitButton, 0, 6);
 
-        // In a short window the picture makes way for the pages.
+        // In a short window the picture makes way for the pages, whose buttons are a little lower too.
         sidebar.SizeChanged += (_, _) =>
         {
-            var show = sidebar.Height >= LogicalToDeviceUnits(660);
+            var show = sidebar.Height >= LogicalToDeviceUnits(690);
             if (_scene.Visible == show) return;
             _scene.Visible = show;
             picture.Height = show ? LogicalToDeviceUnits(PictureHeight) : LogicalToDeviceUnits(8);
+            foreach (var button in _navigation) button.Height = LogicalToDeviceUnits(show ? 42 : 38);
         };
 
         var edge = new Panel { Dock = DockStyle.Left, Width = 2, BackColor = Ore.Outline };

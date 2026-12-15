@@ -43,24 +43,24 @@ public sealed partial class MainForm
     {
         if (ServerExePath is not { } exe)
         {
-            SetExeStatus("No server folder", Ore.Muted, "");
+            SetExeStatus(T("No server folder"), Ore.Muted, "");
             return;
         }
         if (_server.IsRunning)
         {
-            if (_server.IsStopping) SetExeStatus($"Stopping… (process {_server.ProcessId})", Ore.Orange, exe);
-            else if (_server.HasStarted) SetExeStatus($"Online (process {_server.ProcessId})", Ore.Green, exe, showPlayers: true);
-            else SetExeStatus($"Starting… (process {_server.ProcessId})", Ore.Orange, exe);
+            if (_server.IsStopping) SetExeStatus(T($"Stopping… (process {_server.ProcessId})"), Ore.Orange, exe);
+            else if (_server.HasStarted) SetExeStatus(T($"Online (process {_server.ProcessId})"), Ore.Green, exe, showPlayers: true);
+            else SetExeStatus(T($"Starting… (process {_server.ProcessId})"), Ore.Orange, exe);
             return;
         }
         if (_startChecking)
         {
-            SetExeStatus("Checking the firewall before starting…", Ore.Orange, exe);
+            SetExeStatus(T("Checking the firewall before starting…"), Ore.Orange, exe);
             return;
         }
         if (!File.Exists(exe))
         {
-            SetExeStatus("Not installed", Ore.Red, exe + " (not found)");
+            SetExeStatus(T("Not installed"), Ore.Red, T($"{exe}" + $" (not found)"));
             return;
         }
 
@@ -75,9 +75,9 @@ public sealed partial class MainForm
             other.Process.Dispose();
         }
         if (external != null)
-            SetExeStatus($"Running outside BDS Manager (process {external})", Ore.Blue, exe);
+            SetExeStatus(T($"Running outside BDS Manager (process {external})"), Ore.Blue, exe);
         else
-            SetExeStatus("Offline", Ore.Muted, exe);
+            SetExeStatus(T("Offline"), Ore.Muted, exe);
 
         static int? SafeId(System.Diagnostics.Process p)
         {
@@ -94,8 +94,8 @@ public sealed partial class MainForm
     {
         // Players are counted from the console, so only for a server BDS Manager runs.
         var names = _players.OnlineNames;
-        _exePlayers.Text = showPlayers ? $"Players: {names.Count}" + (MaxPlayers() is { } max ? $"/{max}" : "") : "";
-        _exePlayersTip.SetToolTip(_exePlayers, !showPlayers ? null : names.Count == 0 ? "Nobody is online." : "Online now:\n" + string.Join("\n", names));
+        _exePlayers.Text = showPlayers ? T($"Players: {names.Count}") + (MaxPlayers() is { } max ? $"/{max}" : "") : "";
+        _exePlayersTip.SetToolTip(_exePlayers, !showPlayers ? null : names.Count == 0 ? T("Nobody is online.") : T("Online now:\n") + string.Join("\n", names));
         _exeDot.ForeColor = color;
         _exeState.Text = state;
         _exePath.Text = path;
@@ -134,8 +134,8 @@ public sealed partial class MainForm
         }
         else
         {
-            var note = running || external ? "" : "   (loads when the server starts)";
-            _runWorldValue.Text = $"{world}   (seed: {SeedOf(world)}){note}";
+            var note = running || external ? "" : T("   (loads when the server starts)");
+            _runWorldValue.Text = T($"{world}   (seed: {SeedOf(world)}){note}");
         }
 
         // Players: counted from the console, so only for a server BDS Manager runs.
@@ -143,18 +143,18 @@ public sealed partial class MainForm
         {
             var names = _players.OnlineNames;
             var count = $"{names.Count}" + (MaxPlayers() is { } max ? $"/{max}" : "");
-            _runPlayersValue.Text = names.Count == 0 ? $"{count}   (nobody online)" : $"{count}:  {string.Join(", ", names)}";
+            _runPlayersValue.Text = names.Count == 0 ? T($"{count}   (nobody online)") : $"{count}:  {string.Join(", ", names)}";
         }
         else
         {
-            _runPlayersValue.Text = running ? "—   (starting)" : external ? "Not known" : "—";
+            _runPlayersValue.Text = running ? T("—   (starting)") : external ? T("Not known") : "—";
         }
 
         // Uptime: since the server process started.
         var started = running ? _server.StartedAt : _external?.Started;
         _runUptimeValue.Text = started is { } since
-            ? $"{SystemSummary.FormatDuration(DateTime.Now - since)}   (since {since.ToString(since.Date == DateTime.Today ? "t" : "g", System.Globalization.CultureInfo.CurrentCulture)})"
-            : external ? "Not known" : "—";
+            ? T($"{SystemSummary.FormatDuration(DateTime.Now - since)}   (since {since.ToString(since.Date == DateTime.Today ? "t" : "g", System.Globalization.CultureInfo.CurrentCulture)})")
+            : external ? T("Not known") : "—";
     }
 
     /// <summary>The world's seed from its level.dat; for a world not created yet, level-seed from server.properties or "random".</summary>
@@ -170,20 +170,20 @@ public sealed partial class MainForm
                 if (_seedCache is not { } cached || cached.World != world || cached.Written != written)
                 {
                     var seed = LevelDat.TryReadSeed(folder!);
-                    _seedCache = (world, written, seed?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "unknown");
+                    _seedCache = (world, written, seed?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? T("unknown"));
                 }
                 return _seedCache.Value.Seed;
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return "unknown"; }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return T("unknown"); }
         }
-        return SeedInProperties() is { Length: > 0 } planned ? planned : "random";
+        return SeedInProperties() is { Length: > 0 } planned ? planned : T("random");
     }
 
     /// <summary>
     /// Before something stops the server: when players are online, warns that <paramref name="action"/> will disconnect
     /// them, naming who is on. True to go ahead (also when nobody is on).
     /// </summary>
-    private bool ConfirmDisconnectingPlayers(string action, IReadOnlyCollection<string>? alreadyWarnedAbout = null)
+    private bool ConfirmDisconnectingPlayers(string? action, IReadOnlyCollection<string>? alreadyWarnedAbout = null)
     {
         var names = _players.OnlineNames;
         if (!_server.IsRunning || names.Count == 0) return true;
@@ -191,13 +191,15 @@ public sealed partial class MainForm
         if (alreadyWarnedAbout != null && names.All(alreadyWarnedAbout.Contains)) return true;
 
         var who = PlayerListText(names);
-        var go = new TaskDialogButton("Disconnect and Continue");
+        var go = new TaskDialogButton(T("Disconnect and Continue"));
         var page = new TaskDialogPage
         {
-            Caption = "BDS Manager: players online",
-            Heading = names.Count == 1 ? "1 player is online" : $"{names.Count} players are online",
-            Text = $"{action} stops the server, which disconnects {(names.Count == 1 ? "this player" : "these players")}:\n{who}\n\n" +
-                   "They can join again once the server is running again.",
+            Caption = T("BDS Manager: players online"),
+            Heading = names.Count == 1 ? T("1 player is online") : T($"{names.Count} players are online"),
+            Text = (action == null ? "" : action + "\n\n") +
+                   (names.Count == 1 ? T("Stopping the server disconnects this player:") : T("Stopping the server disconnects these players:")) +
+                   T($"\n{who}\n\n" +
+                                                                                                                                              $"They can join again once the server is running again."),
             Icon = TaskDialogIcon.Warning,
             Buttons = { go, TaskDialogButton.Cancel },
             DefaultButton = TaskDialogButton.Cancel, // the safe choice, if Enter is pressed by habit
@@ -205,7 +207,7 @@ public sealed partial class MainForm
         };
         ShowMainWindow();
         var accepted = Prompt.Show(this, page) == go;
-        if (accepted) Log($"{action}: disconnecting {names.Count} player(s) online ({who}).");
+        if (accepted) Log($"Stopping the server disconnects {names.Count} player(s) online: {string.Join(", ", names)}.");
         return accepted;
     }
 
@@ -215,7 +217,7 @@ public sealed partial class MainForm
         const int listed = 10;
         return names.Count <= listed
             ? string.Join(", ", names)
-            : string.Join(", ", names.Take(listed)) + $" and {names.Count - listed} more";
+            : string.Join(", ", names.Take(listed)) + T($" and {names.Count - listed} more");
     }
 
     /// <summary>
@@ -226,27 +228,28 @@ public sealed partial class MainForm
     {
         var running = _server.IsRunning;
         var names = running ? _players.OnlineNames : [];
-        var quit = new TaskDialogButton(running ? "Stop Server and Quit" : "Quit");
+        var quit = new TaskDialogButton(running ? T("Stop Server and Quit") : T("Quit"));
         var page = new TaskDialogPage
         {
-            Caption = "BDS Manager: stop server and quit",
+            Caption = T("BDS Manager: stop server and quit"),
             AllowCancel = true,
             Buttons = { quit, TaskDialogButton.Cancel },
         };
         if (names.Count > 0)
         {
-            page.Heading = names.Count == 1 ? "1 player is online" : $"{names.Count} players are online";
-            page.Text = $"Stopping the server disconnects {(names.Count == 1 ? "this player" : "these players")}:\n{PlayerListText(names)}\n\n" +
-                        "The world is saved, the server stops, and BDS Manager closes. Continue?";
+            page.Heading = names.Count == 1 ? T("1 player is online") : T($"{names.Count} players are online");
+            page.Text = (names.Count == 1 ? T("Stopping the server disconnects this player:") : T("Stopping the server disconnects these players:")) +
+                        T($"\n{PlayerListText(names)}\n\n" +
+                          $"The world is saved, the server stops, and BDS Manager closes. Continue?");
             page.Icon = TaskDialogIcon.Warning;
             page.DefaultButton = TaskDialogButton.Cancel; // players would be kicked: the safe choice is the default
         }
         else
         {
-            page.Heading = running ? "Stop the server and quit BDS Manager?" : "Quit BDS Manager?";
+            page.Heading = running ? T("Stop the server and quit BDS Manager?") : T("Quit BDS Manager?");
             page.Text = running
-                ? "Nobody is online. The world is saved, the server stops, and BDS Manager closes."
-                : "The server isn't running under BDS Manager. BDS Manager closes; it won't be in the tray any more.";
+                ? T("Nobody is online. The world is saved, the server stops, and BDS Manager closes.")
+                : T("The server isn't running under BDS Manager. BDS Manager closes; it won't be in the tray any more.");
             page.Icon = TaskDialogIcon.Information;
             page.DefaultButton = quit;
         }
@@ -304,8 +307,8 @@ public sealed partial class MainForm
         if (!interactive)
         {
             _firewallRepairWaiting = true;
-            _tray.ShowBalloonTip(10000, "Firewall rules need repairing",
-                "Players may not be able to connect to the server. Click here to repair the Windows Firewall rules.", ToolTipIcon.Warning);
+            _tray.ShowBalloonTip(10000, T("Firewall rules need repairing"),
+                T("Players may not be able to connect to the server. Click here to repair the Windows Firewall rules."), ToolTipIcon.Warning);
             return true;
         }
         ShowMainWindow();
@@ -324,20 +327,20 @@ public sealed partial class MainForm
     private FirewallRepairChoice AskFirewallRepair(FirewallCheck check, string program, int tcp, UdpPortRange? udp, bool starting)
     {
         var admin = FirewallRules.IsAdministrator();
-        var rules = $"TCP {tcp}" + (udp is { } u ? $" and UDP {u}" : "");
+        var rules = T($"TCP {tcp}") + (udp is { } u ? T($" and UDP {u}") : "");
         var blocked = check.State == FirewallState.Blocked;
-        var repair = new TaskDialogButton(starting ? "Repair and Start" : "Repair") { ShowShieldIcon = !admin };
-        var anyway = new TaskDialogButton("Start Anyway");
+        var repair = new TaskDialogButton(starting ? T("Repair and Start") : T("Repair")) { ShowShieldIcon = !admin };
+        var anyway = new TaskDialogButton(T("Start Anyway"));
         var page = new TaskDialogPage
         {
-            Caption = "BDS Manager: Windows Firewall",
-            Heading = blocked ? "The Windows Firewall is blocking the server" : "The Windows Firewall rules need repairing",
-            Text = "Players may not be able to connect to the server:\n" + check.Summary + "\n\n" +
+            Caption = T("BDS Manager: Windows Firewall"),
+            Heading = blocked ? T("The Windows Firewall is blocking the server") : T("The Windows Firewall rules need repairing"),
+            Text = T($"Players may not be able to connect to the server:\n" + $"{check.Summary}" + $"\n\n") +
                    (blocked
-                       ? "Repairing sets BDS Manager's own rules again, but the blocking rule stays until you remove or turn it off in " +
-                         "Windows Defender Firewall (Advanced settings, Inbound Rules)."
-                       : $"BDS Manager can set its rules again and turn them on, for {rules}, for:\n{program}") +
-                   (admin ? "" : "\n\nWindows will ask for permission (User Account Control) to change the rules."),
+                       ? T("Repairing sets BDS Manager's own rules again, but the blocking rule stays until you remove or turn it off in " +
+                           "Windows Defender Firewall (Advanced settings, Inbound Rules).")
+                       : T($"BDS Manager can set its rules again and turn them on, for {rules}, for:\n{program}")) +
+                   (admin ? "" : T("\n\nWindows will ask for permission (User Account Control) to change the rules.")),
             Icon = TaskDialogIcon.Warning,
             AllowCancel = true,
         };
@@ -378,7 +381,7 @@ public sealed partial class MainForm
                 return false;
             default:
                 Log($"The Windows Firewall rules could not be set: {result.Error}");
-                Error($"The Windows Firewall rules could not be set.\n\n{result.Error}");
+                Error(T($"The Windows Firewall rules could not be set.\n\n{result.Error}"));
                 return false;
         }
     }
@@ -391,7 +394,7 @@ public sealed partial class MainForm
         var (check, tcp, udp) = await CheckFirewallAsync(program);
         if (check == null || check.State == FirewallState.Allowed)
         {
-            if (check != null) Info("The Windows Firewall rules are fine now: " + check.Summary);
+            if (check != null) Info(T($"The Windows Firewall rules are fine now: " + $"{check.Summary}"));
             return;
         }
         if (AskFirewallRepair(check, program, tcp, udp, starting: false) == FirewallRepairChoice.Repair)
@@ -411,7 +414,7 @@ public sealed partial class MainForm
             Log("The Windows Firewall rules already allow this server.");
             return;
         }
-        SetStatus("Setting the Windows Firewall rules for the new server…", marquee: true);
+        SetStatus(T("Setting the Windows Firewall rules for the new server…"), marquee: true);
         await RepairFirewallAsync(program, tcp, udp);
     }
 }

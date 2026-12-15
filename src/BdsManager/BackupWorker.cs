@@ -34,6 +34,7 @@ public static class BackupWorker
 
         try
         {
+            Lang.Use(AppSettings.Load().Language); // its steps and errors are shown in BDS Manager's window
             var job = JsonSerializer.Deserialize<BackupJob>(input.ReadToEnd()) ?? throw new InvalidDataException("No backup job was received.");
             var progress = new LineProgress(Send);
             var result = WorldBackup.CreateBackup(job, progress, onFilesCopied: () =>
@@ -99,7 +100,7 @@ public static class BackupWorker
             StandardOutputEncoding = Encoding.UTF8,
             StandardErrorEncoding = Encoding.UTF8,
         };
-        using var process = Process.Start(psi) ?? throw new IOException("The backup process could not be started.");
+        using var process = Process.Start(psi) ?? throw new IOException(T("The backup process could not be started."));
         var errors = process.StandardError.ReadToEndAsync(CancellationToken.None);
         using (ct.Register(() => { try { process.Kill(entireProcessTree: true); } catch (InvalidOperationException) { } }))
         {
@@ -131,7 +132,7 @@ public static class BackupWorker
             }
             if (error != null) throw ToException(error);
             return result ?? throw new IOException(
-                $"The backup process ended unexpectedly (exit code {process.ExitCode}). {(await errors).Trim()}".Trim());
+                T($"The backup process ended unexpectedly (exit code {process.ExitCode}).") + " " + (await errors).Trim());
         }
     }
 

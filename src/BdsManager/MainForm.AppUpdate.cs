@@ -12,7 +12,7 @@ public sealed partial class MainForm
 
     private readonly OreCheckBox _appUpdateBox = new()
     {
-        Text = "Automatic updates: check GitHub at start-up and daily",
+        Text = T("Automatic updates: check GitHub at start-up and daily"),
         AutoSize = true,
         Switch = true,
         Margin = new Padding(3, 2, 3, 4),
@@ -23,8 +23,8 @@ public sealed partial class MainForm
         Visible = false,
         Kind = ButtonKind.Primary,
     };
-    private readonly OreButton _appNotesButton = new() { Text = "What's New", AutoSize = true, Visible = false };
-    private readonly OreButton _appCheckButton = new() { Text = "Check Now", AutoSize = true };
+    private readonly OreButton _appNotesButton = new() { Text = T("What's New"), AutoSize = true, Visible = false };
+    private readonly OreButton _appCheckButton = new() { Text = T("Check Now"), AutoSize = true };
 
     /// <summary>The blue notice at the right of the header, shown while a newer version is available.</summary>
     private readonly OreButton _appUpdateNotice = new() { AutoSize = true, Visible = false, Kind = ButtonKind.Notice };
@@ -79,25 +79,25 @@ public sealed partial class MainForm
     {
         if (_appUpdate is not { } release) return;
         try { Process.Start(new ProcessStartInfo(release.Page.AbsoluteUri) { UseShellExecute = true })?.Dispose(); }
-        catch (Win32Exception ex) { Error($"Couldn't open the web page: {ex.Message}\n\n{release.Page}"); }
+        catch (Win32Exception ex) { Error(T($"Couldn't open the web page: {ex.Message}\n\n{release.Page}")); }
     }
 
     private void RefreshAppUpdate()
     {
         var (text, colour) =
-            _appUpdateInstalling ? ($"Updating to version {_appUpdate?.Text}…", (Color?)null) :
-            _appUpdateChecking ? ("Checking GitHub…", Ore.Muted) :
-            _appUpdate is { } update ? ($"Version {update.Text} is available", Ore.Orange) :
-            _appUpdateFailed ? ("Couldn't check GitHub (no internet connection?)", Ore.Orange) :
-            _appUpdateChecked ? ("Up to date", Ore.Green) :
-            ("Not checked yet", (Color?)null);
+            _appUpdateInstalling ? (T($"Updating to version {_appUpdate?.Text}…"), (Color?)null) :
+            _appUpdateChecking ? (T("Checking GitHub…"), Ore.Muted) :
+            _appUpdate is { } update ? (T($"Version {update.Text} is available"), Ore.Orange) :
+            _appUpdateFailed ? (T("Couldn't check GitHub (no internet connection?)"), Ore.Orange) :
+            _appUpdateChecked ? (T("Up to date"), Ore.Green) :
+            (T("Not checked yet"), (Color?)null);
         if (_appUpdateChecked && !_appUpdateChecking && !_appUpdateInstalling && _settings.LastAppUpdateCheck is { } at)
-            text += $", last checked {at:g}";
+            text += T($", last checked {at:g}");
         SetAbout("Software updates", text, colour);
 
         var available = _appUpdate != null;
-        _appUpdateButton.Text = $"Update to {_appUpdate?.Text}…";
-        _appUpdateNotice.Text = $"BDS Manager {_appUpdate?.Text} available";
+        _appUpdateButton.Text = T($"Update to {_appUpdate?.Text}…");
+        _appUpdateNotice.Text = T($"BDS Manager {_appUpdate?.Text} available");
         // Buttons hidden when the window opens aren't scaled with it, so they take their height from the one that was.
         _appUpdateButton.MinimumSize = _appNotesButton.MinimumSize = new Size(0, _appCheckButton.Height);
         _appUpdateButton.Visible = _appNotesButton.Visible = _appUpdateNotice.Visible = available;
@@ -152,20 +152,20 @@ public sealed partial class MainForm
         if (_appUpdate is not { } release || _appUpdateChecking || Environment.ProcessPath is not { } exe) return;
         if (_busy)
         {
-            Info("Please wait for the current download, install or backup to finish first.");
+            Info(T("Please wait for the current download, install or backup to finish first."));
             return;
         }
 
-        var update = new TaskDialogButton("Update Now");
+        var update = new TaskDialogButton(T("Update Now"));
         var page = new TaskDialogPage
         {
-            Heading = $"Update BDS Manager to version {release.Text}?",
-            Text = $"You have version {AppUpdate.Current}. BDS Manager downloads the new version from GitHub " +
-                   $"({SystemSummary.FormatBytes(release.Size)}), replaces {Path.GetFileName(exe)} and restarts.\n\n" +
-                   (_server.IsRunning ? "The Bedrock server is stopped safely first and started again afterwards. " : "") +
-                   "Your settings, worlds and backups are kept.",
+            Heading = T($"Update BDS Manager to version {release.Text}?"),
+            Text = T($"You have version {AppUpdate.Current}. BDS Manager downloads the new version from GitHub " +
+                     $"({SystemSummary.FormatBytes(release.Size)}), replaces {Path.GetFileName(exe)} and restarts.\n\n") +
+                   (_server.IsRunning ? T("The Bedrock server is stopped safely first and started again afterwards. ") : "") +
+                   T("Your settings, worlds and backups are kept."),
             Icon = TaskDialogIcon.Information,
-            Buttons = { update, new TaskDialogButton("Not Now") },
+            Buttons = { update, new TaskDialogButton(T("Not Now")) },
             DefaultButton = update,
         };
         if (Prompt.Show(this, page) != update || _busy) return;
@@ -179,8 +179,8 @@ public sealed partial class MainForm
         {
             Log($"Downloading BDS Manager {release.Text}…");
             using (var cancel = new CancellationTokenSource())
-            using (var window = new BackupProgressForm($"Updating BDS Manager to {release.Text}", "Downloading the new version…",
-                       "Nothing is changed until the download is complete and has been checked.", _appIcon, cancel.Cancel))
+            using (var window = new BackupProgressForm(T($"Updating BDS Manager to {release.Text}"), T("Downloading the new version…"),
+                       T("Nothing is changed until the download is complete and has been checked."), _appIcon, cancel.Cancel))
             {
                 window.Show(this);
                 try { await AppUpdate.DownloadAsync(Http, release, exe, new DownloadSteps(window), cancel.Token); }
@@ -190,7 +190,7 @@ public sealed partial class MainForm
 
             if (_server.IsRunning)
             {
-                if (!await StopServerAsync("Updating BDS Manager"))
+                if (!await StopServerAsync(T("Updating BDS Manager")))
                 {
                     Log("The update of BDS Manager was postponed.");
                     return;
@@ -213,7 +213,7 @@ public sealed partial class MainForm
         {
             Log($"BDS Manager wasn't updated: {ex.Message}");
             problem = ex is UnauthorizedAccessException
-                ? "BDS Manager can't write to the folder it runs from. Run it as administrator, or download the new version from GitHub yourself (What's New)."
+                ? T("BDS Manager can't write to the folder it runs from. Run it as administrator, or download the new version from GitHub yourself (What's New).")
                 : ex.Message;
         }
         finally
@@ -228,13 +228,13 @@ public sealed partial class MainForm
             }
         }
         if (_exiting) Close();
-        else if (problem != null) Error($"BDS Manager wasn't updated. You still have version {AppUpdate.Current}.\n\n{problem}");
+        else if (problem != null) Error(T($"BDS Manager wasn't updated. You still have version {AppUpdate.Current}.\n\n{problem}"));
     }
 
     /// <summary>Shows download progress in the progress window.</summary>
     private sealed class DownloadSteps(IProgress<BackupProgress> window) : IProgress<DownloadProgress>
     {
         public void Report(DownloadProgress value) =>
-            window.Report(new BackupProgress("Downloading the new version", value.BytesRead, value.TotalBytes ?? 0, null));
+            window.Report(new BackupProgress(T("Downloading the new version"), value.BytesRead, value.TotalBytes ?? 0, null));
     }
 }

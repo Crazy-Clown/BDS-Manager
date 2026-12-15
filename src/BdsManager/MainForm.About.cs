@@ -12,12 +12,12 @@ public sealed partial class MainForm
     private readonly List<(string Group, string Name, Label Value)> _aboutRows = [];
     private readonly Dictionary<string, Label> _aboutValues = new(StringComparer.Ordinal);
     private readonly System.Windows.Forms.Timer _aboutTimer = new() { Interval = 5000 };
-    private readonly OreButton _aboutOpenServerButton = new() { Text = "Open Server Folder", AutoSize = true };
-    private readonly OreButton _aboutOpenWorldButton = new() { Text = "Open World Folder", AutoSize = true };
-    private readonly OreButton _aboutEditPropertiesButton = new() { Text = "Open server.properties", AutoSize = true };
-    private readonly OreButton _aboutRefreshButton = new() { Text = "Refresh", AutoSize = true };
-    private readonly OreButton _aboutOpenLogsButton = new() { Text = "Open Logs", AutoSize = true };
-    private readonly OreButton _aboutCopyButton = new() { Text = "Copy Details", AutoSize = true };
+    private readonly OreButton _aboutOpenServerButton = new() { Text = T("Open Server Folder"), AutoSize = true };
+    private readonly OreButton _aboutOpenWorldButton = new() { Text = T("Open World Folder"), AutoSize = true };
+    private readonly OreButton _aboutEditPropertiesButton = new() { Text = T("Open server.properties"), AutoSize = true };
+    private readonly OreButton _aboutRefreshButton = new() { Text = T("Refresh"), AutoSize = true };
+    private readonly OreButton _aboutOpenLogsButton = new() { Text = T("Open Logs"), AutoSize = true };
+    private readonly OreButton _aboutCopyButton = new() { Text = T("Copy Details"), AutoSize = true };
 
     // Slower facts, filled in the background: public IP (kept for a while), firewall rules, folder sizes, backups.
     private string? _aboutPublicIp;
@@ -56,8 +56,8 @@ public sealed partial class MainForm
         buttonsGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); // the buttons share the full width
         buttonsGrid.Controls.Add(buttons, 0, 0);
 
-        var page = TabWith("About", OreIcons.About,
-            Group("Quick links", buttonsGrid),
+        var page = TabWith(T("About"), OreIcons.About,
+            Group(T("Quick links"), buttonsGrid),
             AboutGroup("BDS Manager", "Version", "Software updates", "Program", "Data folder", "Server update checks", "Administrator"),
             AboutGroup("Bedrock Dedicated Server", "Server folder", "Server version", "Status", "Server name", "Ports", "Backups"),
             AboutGroup("World and game", "Loaded world", "World folder", "Seed", "Last played", "Game mode", "Difficulty",
@@ -101,7 +101,7 @@ public sealed partial class MainForm
             var value = ValueLabel();
             value.Text = "—";
             value.UseMnemonic = false; // show "&" in names and paths as typed
-            grid.Controls.Add(NameLabel(names[i] + ":"), 0, row);
+            grid.Controls.Add(NameLabel(T($"{T(names[i])}:")), 0, row);
             grid.Controls.Add(value, 1, row);
             if (names[i] == "Software updates") grid.Controls.Add(BuildAppUpdateControls(), 1, ++row);
             _aboutRows.Add((title, names[i], value));
@@ -109,7 +109,7 @@ public sealed partial class MainForm
         }
         grid.SizeChanged += (_, _) => FitAboutValues(grid);
         grid.Layout += (_, _) => FitAboutValues(grid);
-        return Group(title, grid);
+        return Group(T(title), grid);
     }
 
     /// <summary>
@@ -164,65 +164,65 @@ public sealed partial class MainForm
         SetAbout("Program", Environment.ProcessPath ?? Application.ExecutablePath);
         SetAbout("Data folder", AppSettings.AppDataDirectory);
         RefreshAppUpdate();
-        SetAbout("Server update checks", (_settings.CheckForUpdatesOnStartup ? $"Automatic (at start-up and every {_settings.UpdateCheckInterval})" : "Manual only") +
-            (AutoInstallOn ? $", installed automatically after {_settings.AutoInstallQuietTime} with no players" : "") +
-            (_settings.LastUpdateCheck is { } checkedAt ? $", last checked {checkedAt:g}" : ""));
+        SetAbout("Server update checks", (_settings.CheckForUpdatesOnStartup ? T($"Automatic (at start-up and every {_settings.UpdateCheckInterval})") : T("Manual only")) +
+                                         (AutoInstallOn ? T($", installed automatically after {_settings.AutoInstallQuietTime} with no players") : "") +
+                                         (_settings.LastUpdateCheck is { } checkedAt ? T($", last checked {checkedAt:g}") : ""));
         SetAbout("Administrator", FirewallRules.IsAdministrator()
-            ? "Yes, BDS Manager is running as administrator"
-            : "No (Windows asks for permission when firewall rules are changed)");
+            ? T("Yes, BDS Manager is running as administrator")
+            : T("No (Windows asks for permission when firewall rules are changed)"));
 
         // Server
         var dir = ServerDirectory;
-        SetAbout("Server folder", dir ?? "Not set: choose it with Browse… on the Server page");
+        SetAbout("Server folder", dir ?? T("Not set: choose it with Browse… on the Server page"));
         var installed = _settings.InstalledVersion;
         SetAbout("Server version",
-            installed == null ? (dir != null && File.Exists(Path.Combine(dir, ServerInstaller.ServerExe)) ? "Unknown" : "Not installed") :
-            _latest == null ? $"{installed} (latest not checked yet)" :
-            IsUpdateAvailable() ? $"{installed} (update {_latest.VersionText} available)" : $"{installed} (up to date)",
+            installed == null ? (dir != null && File.Exists(Path.Combine(dir, ServerInstaller.ServerExe)) ? T("Unknown") : T("Not installed")) :
+                        _latest == null ? T($"{installed} (latest not checked yet)") :
+                        IsUpdateAvailable() ? T($"{installed} (update {_latest.VersionText} available)") : T($"{installed} (up to date)"),
             IsUpdateAvailable() ? Ore.Orange : null);
         if (_server.IsRunning)
         {
-            var up = _server.StartedAt is { } started ? $", running for {SystemSummary.FormatDuration(DateTime.Now - started)}" : "";
+            var up = _server.StartedAt is { } started ? T($", running for {SystemSummary.FormatDuration(DateTime.Now - started)}") : "";
             var online = _players.OnlineCount;
-            var who = online > 0 ? $"{online} {(online == 1 ? "player" : "players")} online"
-                : $"no players online for {SystemSummary.FormatDuration(_players.QuietFor(DateTime.Now))}";
-            SetAbout("Status", $"Running under BDS Manager (process {_server.ProcessId}{up}; {who})", Ore.Green);
+            var who = online == 1 ? T("1 player online") : online > 0 ? T($"{online} players online")
+                : T($"no players online for {SystemSummary.FormatDuration(_players.QuietFor(DateTime.Now))}");
+            SetAbout("Status", T($"Running under BDS Manager (process {_server.ProcessId}{up}; {who})"), Ore.Green);
         }
         else if (HasExternalServer())
         {
-            SetAbout("Status", "Running outside BDS Manager", Ore.Orange);
+            SetAbout("Status", T("Running outside BDS Manager"), Ore.Orange);
         }
         else
         {
-            SetAbout("Status", "Stopped");
+            SetAbout("Status", T("Stopped"));
         }
 
         var props = ReadPropertiesForAbout();
         string Prop(string key, string fallback = "—") => props.TryGetValue(key, out var v) && v.Length > 0 ? v : fallback;
         SetAbout("Server name", Prop("server-name"));
         var udpPorts = Prop(ServerProperties.ServerUdpPorts, "");
-        SetAbout("Ports", $"IPv4 {Prop(ServerProperties.ServerPort, DefaultServerPort.ToString())}, IPv6 {Prop("server-portv6", "19133")}" +
-            (udpPorts.Length > 0 ? $"; server-udp-ports {udpPorts}" : "") +
-            (Prop(ServerProperties.ServerPublicIp, "") is { Length: > 0 } publicIp ? $"; server-public-ip {publicIp}" : ""));
+        SetAbout("Ports", T($"IPv4 {Prop(ServerProperties.ServerPort, DefaultServerPort.ToString())}, IPv6 {Prop("server-portv6", "19133")}") +
+                          (udpPorts.Length > 0 ? T($"; server-udp-ports {udpPorts}") : "") +
+                          (Prop(ServerProperties.ServerPublicIp, "") is { Length: > 0 } publicIp ? T($"; server-public-ip {publicIp}") : ""));
 
         // World and game
         var world = ActiveWorldName();
         var worldDir = world != null && WorldsDirectory is { } worlds ? Path.Combine(worlds, world) : null;
         var worldExists = worldDir != null && Directory.Exists(worldDir);
-        SetAbout("Loaded world", world == null ? "—" : worldExists ? world : $"{world} (created the next time the server starts)");
+        SetAbout("Loaded world", world == null ? "—" : worldExists ? world : T($"{world} (created the next time the server starts)"));
         SetAbout("World folder", worldDir == null ? "—" :
-            !worldExists ? $"{worldDir} (not created yet)" :
-            _aboutWorldSize is { } known && known.Folder == worldDir ? $"{worldDir}  ({SystemSummary.FormatBytes(known.Size)})" : worldDir);
+                        !worldExists ? T($"{worldDir} (not created yet)") :
+                        _aboutWorldSize is { } known && known.Folder == worldDir ? $"{worldDir}  ({SystemSummary.FormatBytes(known.Size)})" : worldDir);
         var details = worldExists ? LevelDat.TryReadDetails(worldDir!) : null;
         var seedInFile = Prop(ServerProperties.LevelSeed, "");
-        SetAbout("Seed", details?.Seed is { } seed ? seed.ToString() : seedInFile.Length > 0 ? seedInFile : worldExists ? "Unknown" : "Random");
+        SetAbout("Seed", details?.Seed is { } seed ? seed.ToString() : seedInFile.Length > 0 ? seedInFile : worldExists ? T("Unknown") : T("Random"));
         SetAbout("Last played", details?.LastPlayed is { } played ? played.ToString("g") : "—");
-        SetAbout("Game mode", Title(Prop("gamemode")) + (Prop("force-gamemode", "false") == "true" ? " (forced for every player)" : ""));
+        SetAbout("Game mode", Title(Prop("gamemode")) + (Prop("force-gamemode", "false") == "true" ? T(" (forced for every player)") : ""));
         SetAbout("Difficulty", Title(Prop("difficulty")));
-        SetAbout("Cheats", Prop("allow-cheats", "false") == "true" ? "Allowed" : "Off");
+        SetAbout("Cheats", Prop("allow-cheats", "false") == "true" ? T("Allowed") : T("Off"));
         SetAbout("Max players", Prop("max-players"));
         SetAbout("Default permission", Title(Prop(NewWorldDialog.DefaultPermission)));
-        SetAbout("View distance", $"{Prop("view-distance")} chunks (tick distance: {Prop(NewWorldDialog.TickDistance, "4")} chunks)");
+        SetAbout("View distance", T($"{Prop("view-distance")} chunks (tick distance: {Prop(NewWorldDialog.TickDistance, "4")} chunks)"));
         int? listed = null, operators = null;
         if (dir != null)
         {
@@ -232,24 +232,24 @@ public sealed partial class MainForm
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException) { }
         }
         var allowlistOn = Prop("allow-list", "false") == "true";
-        SetAbout("Allowlist", (allowlistOn ? "On: only listed players can join" : "Off: anyone can join") +
-            (listed is { } n ? $" ({n} {(n == 1 ? "player" : "players")} listed)" : ""));
+        SetAbout("Allowlist", (allowlistOn ? T("On: only listed players can join") : T("Off: anyone can join")) +
+                              (listed is { } n ? n == 1 ? T(" (1 player listed)") : T($" ({n} players listed)") : ""));
         SetAbout("Operators", operators?.ToString() ?? "—");
 
         // Network
         SetAbout("Computer name", Environment.MachineName);
         var localIp = NetworkInfo.GetLocalIPv4()?.ToString();
-        SetAbout("Private IP", localIp ?? "Not connected to a network");
+        SetAbout("Private IP", localIp ?? T("Not connected to a network"));
         UpdateAboutConnect(props, localIp);
 
         // This PC
         SetAbout("Windows", SystemSummary.WindowsVersion());
         SetAbout("Processor", SystemSummary.Processor());
         SetAbout("Memory", SystemSummary.Memory() is { } memory
-            ? $"{SystemSummary.FormatBytes(memory.Total)} ({SystemSummary.FormatBytes(memory.Available)} free)"
+            ? T($"{SystemSummary.FormatBytes(memory.Total)} ({SystemSummary.FormatBytes(memory.Available)} free)")
             : "—");
         SetAbout("Disk space", DiskSpaceText(dir));
-        SetAbout("Running for", SystemSummary.FormatDuration(TimeSpan.FromMilliseconds(Environment.TickCount64)) + " since Windows started");
+        SetAbout("Running for", T($"{SystemSummary.FormatDuration(TimeSpan.FromMilliseconds(Environment.TickCount64))}" + $" since Windows started"));
 
         _aboutOpenServerButton.Enabled = dir != null && Directory.Exists(dir);
         _aboutOpenWorldButton.Enabled = worldExists;
@@ -267,8 +267,7 @@ public sealed partial class MainForm
     }
 
     /// <summary>"survival" → "Survival"; "—" stays as it is.</summary>
-    private static string Title(string value) =>
-        value.Length > 0 && char.IsLower(value[0]) ? char.ToUpperInvariant(value[0]) + value[1..] : value;
+    private static string Title(string value) => Lang.Value(value);
 
     private static string DiskSpaceText(string? folder)
     {
@@ -277,8 +276,8 @@ public sealed partial class MainForm
         {
             var drive = new DriveInfo(root);
             if (!drive.IsReady) return "—";
-            return $"{SystemSummary.FormatBytes(drive.AvailableFreeSpace)} free of {SystemSummary.FormatBytes(drive.TotalSize)} on {drive.Name.TrimEnd('\\')}" +
-                   (drive.AvailableFreeSpace < 2L * 1024 * 1024 * 1024 ? " (low: updates and backups need room)" : "");
+            return T($"{SystemSummary.FormatBytes(drive.AvailableFreeSpace)} free of {SystemSummary.FormatBytes(drive.TotalSize)} on {drive.Name.TrimEnd('\\')}") +
+                   (drive.AvailableFreeSpace < 2L * 1024 * 1024 * 1024 ? T(" (low: updates and backups need room)") : "");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
         {
@@ -291,14 +290,14 @@ public sealed partial class MainForm
     {
         var port = props.TryGetValue(ServerProperties.ServerPort, out var p) && p.Length > 0 ? p : DefaultServerPort.ToString();
         var parts = new List<string>();
-        if (localIp != null) parts.Add($"{localIp} port {port} on your network");
-        if (_aboutPublicIp != null) parts.Add($"{_aboutPublicIp} port {port} from the internet");
+        if (localIp != null) parts.Add(T($"{localIp} port {port} on your network"));
+        if (_aboutPublicIp != null) parts.Add(T($"{_aboutPublicIp} port {port} from the internet"));
         SetAbout("Players connect to", parts.Count == 0 ? "—" : string.Join("\n", parts));
 
         if (_aboutPublicIp == null) return;
         var inFile = UdpPortsSetting.PublicIp(props);
         if (inFile != null && !UdpPortsSetting.SameIp(inFile, _aboutPublicIp))
-            SetAbout("Public IP", $"{_aboutPublicIp}\nserver.properties still has {inFile}: apply the new address on the Public Access page", Ore.Orange);
+            SetAbout("Public IP", T($"{_aboutPublicIp}\nserver.properties still has {inFile}: apply the new address on the Public Access page"), Ore.Orange);
         else
             SetAbout("Public IP", _aboutPublicIp);
     }
@@ -327,9 +326,9 @@ public sealed partial class MainForm
             var udpOk = TryGetFirewallUdpPorts(out var udp, out _);
 
             var needIp = forcePublicIp || _aboutPublicIp == null || DateTime.Now - _aboutPublicIpAt > AboutPublicIpMaxAge;
-            if (_aboutPublicIp == null || forcePublicIp) SetAbout("Public IP", "Finding…", Ore.Muted);
+            if (_aboutPublicIp == null || forcePublicIp) SetAbout("Public IP", T("Finding…"), Ore.Muted);
             (string, int, string?)? firewallFor = exe != null ? (exe, tcpPort, udpOk ? udp?.ToString() : "invalid") : null;
-            if (_aboutFirewallFor != firewallFor || forcePublicIp) SetAbout("Firewall", "Checking…", Ore.Muted);
+            if (_aboutFirewallFor != firewallFor || forcePublicIp) SetAbout("Firewall", T("Checking…"), Ore.Muted);
 
             var ipv6 = _settings.PublicIpV6;
             var ipTask = needIp ? NetworkInfo.GetPublicIpAsync(Http, ipv6) : null;
@@ -358,11 +357,11 @@ public sealed partial class MainForm
                 SetAbout("World folder", $"{worldDir}  ({SystemSummary.FormatBytes(size)})");
             }
             var ofWorld = world == null ? [] : backups.Where(b => b.World.Equals(world, StringComparison.OrdinalIgnoreCase)).ToList();
-            var schedule = _settings.AutoBackupEnabled ? $"automatic every {_settings.AutoBackupMinutes} min" : "automatic backups off";
+            var schedule = _settings.AutoBackupEnabled ? T($"automatic every {_settings.AutoBackupMinutes} min") : T("automatic backups off");
             SetAbout("Backups", backups.Count == 0
-                ? $"None yet ({schedule})"
-                : $"{backups.Count} in all, {ofWorld.Count} of this world, {SystemSummary.FormatBytes(backups.Sum(b => b.Size))}; " +
-                  $"newest {backups[0].Created:g} ({schedule})");
+                ? T($"None yet ({schedule})")
+                : T($"{backups.Count} in all, {ofWorld.Count} of this world, {SystemSummary.FormatBytes(backups.Sum(b => b.Size))}; " +
+                    $"newest {backups[0].Created:g} ({schedule})"));
 
             if (ipTask != null)
             {
@@ -378,7 +377,7 @@ public sealed partial class MainForm
                 catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException or TaskCanceledException)
                 {
                     _aboutPublicIp = null;
-                    SetAbout("Public IP", "Couldn't find it (no internet connection?)", Ore.Orange);
+                    SetAbout("Public IP", T("Couldn't find it (no internet connection?)"), Ore.Orange);
                 }
             }
             UpdateAboutConnect(ReadPropertiesForAbout(), NetworkInfo.GetLocalIPv4()?.ToString());
@@ -391,16 +390,18 @@ public sealed partial class MainForm
             }
             else if (rules == null)
             {
-                SetAbout("Firewall", "Couldn't read the firewall rules", Ore.Orange);
+                SetAbout("Firewall", T("Couldn't read the firewall rules"), Ore.Orange);
             }
             else
             {
                 var check = FirewallRules.Check(rules, exe, tcpPort, udpOk ? udp : null);
                 var listedRules = string.Join("\n", rules.Select(r =>
-                    $"  {r.Name}: {(r.Allow ? "allow" : "block")} {r.Protocol} {r.LocalPort}" +
-                    (r.Enabled ? "" : " (off)") + (r.Inbound ? "" : " (outbound)")));
-                var text = check.Summary + (check.State == FirewallState.NotFound
-                    ? " Use Update Firewall Rules on the Public Access page."
+                    $"  {r.Name}: {(r.Allow ? T("allow") : T("block"))} {r.Protocol} {r.LocalPort}" +
+                    (r.Enabled ? "" : T(" (off)")) +
+                    (r.Inbound ? "" : T(" (outbound)"))));
+                var text = check.Summary +
+                           (check.State == FirewallState.NotFound
+                    ? T(" Use Update Firewall Rules on the Public Access page.")
                     : "\n" + listedRules);
                 SetAbout("Firewall", text, check.State switch
                 {
@@ -434,7 +435,7 @@ public sealed partial class MainForm
         }
         else
         {
-            Info("The loaded world has no folder yet. The server creates it the next time it starts.");
+            Info(T("The loaded world has no folder yet. The server creates it the next time it starts."));
         }
     }
 
@@ -442,7 +443,7 @@ public sealed partial class MainForm
     {
         if (PropertiesPath is not { } path || !File.Exists(path))
         {
-            Info($"There is no {ServerProperties.FileName} in the server folder yet. Download and install the server first.");
+            Info(T($"There is no {ServerProperties.FileName} in the server folder yet. Download and install the server first."));
             return;
         }
         try
@@ -451,7 +452,7 @@ public sealed partial class MainForm
         }
         catch (Win32Exception ex)
         {
-            Error($"Couldn't open {ServerProperties.FileName} in a text editor: {ex.Message}");
+            Error(T($"Couldn't open {ServerProperties.FileName} in a text editor: {ex.Message}"));
         }
     }
 
@@ -461,9 +462,9 @@ public sealed partial class MainForm
         foreach (var group in _aboutRows.GroupBy(r => r.Group))
         {
             if (text.Length > 0) text.AppendLine();
-            text.AppendLine(group.Key);
+            text.AppendLine(T(group.Key));
             foreach (var (_, name, value) in group)
-                text.AppendLine($"  {name}: {value.Text.Replace("\n", "\n    ")}");
+                text.AppendLine($"  {T(name)}: {value.Text.Replace("\n", "\n    ")}");
         }
         try
         {
@@ -472,7 +473,7 @@ public sealed partial class MainForm
         }
         catch (System.Runtime.InteropServices.ExternalException ex)
         {
-            Error($"Couldn't copy to the clipboard: {ex.Message}");
+            Error(T($"Couldn't copy to the clipboard: {ex.Message}"));
         }
     }
 }

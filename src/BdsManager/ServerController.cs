@@ -40,7 +40,7 @@ public sealed class ServerController : IServerConsole, IDisposable
 
     public void Start(string serverDirectory)
     {
-        if (IsRunning) throw new InvalidOperationException("The server is already running.");
+        if (IsRunning) throw new InvalidOperationException(T("The server is already running."));
 
         var psi = new ProcessStartInfo(Path.Combine(serverDirectory, ServerInstaller.ServerExe))
         {

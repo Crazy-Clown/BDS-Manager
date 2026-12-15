@@ -15,7 +15,7 @@ public sealed record PackManifest(string Uuid, int[] Version, string Name, PackK
     string? MinEngineVersion, IReadOnlyList<string> Dependencies)
 {
     public string VersionText => string.Join('.', Version);
-    public string KindText => Kind == PackKind.Resource ? "Resource pack" : "Behavior pack";
+    public string KindText => Kind == PackKind.Resource ? T("Resource pack") : T("Behavior pack");
 }
 
 /// <summary>A pack found in an add-on file: its manifest, the archives it is nested in, and its folder inside the innermost one.</summary>
@@ -51,7 +51,7 @@ public sealed record PackEntry(JsonObject Data, bool Enabled)
 /// <summary>A line of a world's pack list (world_resource_packs.json or world_behavior_packs.json), with its pack if found.</summary>
 public sealed record WorldPack(string PackId, int[]? Version, string? Subpack, PackManifest? Manifest, string? Folder, bool Enabled = true)
 {
-    public string DisplayName => Manifest?.Name ?? $"Unknown pack {PackId}";
+    public string DisplayName => Manifest?.Name ?? T($"Unknown pack {PackId}");
     public string VersionText => Version is { Length: > 0 } v ? string.Join('.', v) : Manifest?.VersionText ?? "?";
 }
 
@@ -82,13 +82,13 @@ public static class AddonPacks
     {
         JsonNode? root;
         try { root = JsonNode.Parse(json, documentOptions: Lenient); }
-        catch (JsonException ex) { throw new InvalidDataException($"The {ManifestName} isn't valid JSON: {ex.Message}"); }
+        catch (JsonException ex) { throw new InvalidDataException(T($"The {ManifestName} isn't valid JSON: {ex.Message}")); }
 
-        var header = root?["header"] as JsonObject ?? throw new InvalidDataException($"The {ManifestName} has no header.");
+        var header = root?["header"] as JsonObject ?? throw new InvalidDataException(T($"The {ManifestName} has no header."));
         var uuid = (header["uuid"] as JsonValue)?.TryGetValue<string>(out var u) == true ? u.Trim() : null;
         if (string.IsNullOrEmpty(uuid) || !Guid.TryParse(uuid, out _))
-            throw new InvalidDataException($"The {ManifestName} has no valid pack UUID.");
-        var version = ParseVersion(header["version"]) ?? throw new InvalidDataException($"The {ManifestName} has no valid version.");
+            throw new InvalidDataException(T($"The {ManifestName} has no valid pack UUID."));
+        var version = ParseVersion(header["version"]) ?? throw new InvalidDataException(T($"The {ManifestName} has no valid version."));
 
         var types = (root!["modules"] as JsonArray ?? [])
             .Select(m => (m?["type"] as JsonValue)?.TryGetValue<string>(out var t) == true ? t.ToLowerInvariant() : "")
@@ -97,7 +97,7 @@ public static class AddonPacks
         if (types.Contains("resources")) kind = PackKind.Resource;
         else if (types.Any(t => t is "data" or "script" or "javascript" or "client_data")) kind = PackKind.Behavior;
         else if (types.Any(t => t is "skin_pack" or "world_template"))
-            throw new InvalidDataException($"This is a {(types.Contains("skin_pack") ? "skin pack" : "world template")}, not a resource or behavior pack.");
+            throw new InvalidDataException(types.Contains("skin_pack") ? T("This is a skin pack, not a resource or behavior pack.") : T("This is a world template, not a resource or behavior pack."));
         else kind = IsBehaviorFolder(folderHint) ? PackKind.Behavior : PackKind.Resource; // as the add-on's folders say; resource by default
 
         var subpacks = (root["subpacks"] as JsonArray ?? [])
@@ -117,7 +117,7 @@ public static class AddonPacks
             .ToList();
 
         var name = Text(header["name"])?.Trim();
-        if (string.IsNullOrEmpty(name)) name = "(no name)";
+        if (string.IsNullOrEmpty(name)) name = T("(no name)");
         else if (LooksLikeTranslationKey(name)) name = Translate(name, readFile) ?? name;
         return new PackManifest(uuid.ToLowerInvariant(), version, name, kind, subpacks, minEngine, dependencies);
     }
@@ -226,7 +226,7 @@ public static class AddonPacks
         var packs = new List<ArchivePack>();
         Inspect(zip, [], packs, depth: 0);
         if (packs.Count == 0)
-            throw new InvalidDataException("No resource or behavior pack was found in this file (there is no manifest.json in it).");
+            throw new InvalidDataException(T("No resource or behavior pack was found in this file (there is no manifest.json in it)."));
         return packs;
     }
 
@@ -276,7 +276,7 @@ public static class AddonPacks
         using (var stream = entry.Open()) stream.CopyTo(buffer);
         buffer.Position = 0;
         try { return new ZipArchive(buffer, ZipArchiveMode.Read); }
-        catch (InvalidDataException ex) { throw new InvalidDataException($"{entry.FullName} inside the add-on isn't a valid pack file: {ex.Message}"); }
+        catch (InvalidDataException ex) { throw new InvalidDataException(T($"{entry.FullName} inside the add-on isn't a valid pack file: {ex.Message}")); }
     }
 
     /// <summary>
@@ -377,14 +377,14 @@ public static class AddonPacks
                     oldServerFolder, serverName, Path.Combine(serverPacks, $".{serverName}.importing"));
                 staged.Add(pack);
 
-                var extracting = $"Extracting {manifest.KindText.ToLowerInvariant()} \"{manifest.Name}\"";
+                var extracting = kind == PackKind.Resource ? T($"Extracting resource pack \"{manifest.Name}\"") : T($"Extracting behavior pack \"{manifest.Name}\"");
                 Advance(extracting, 0, null);
                 if (Directory.Exists(pack.WorldStaging)) Directory.Delete(pack.WorldStaging, recursive: true);
                 ExtractPack(zip, pick.Pack, pack.WorldStaging, (bytes, file) => Advance(extracting, bytes, file), cancel);
                 if (ReadManifest(pack.WorldStaging)?.Uuid != manifest.Uuid)
-                    throw new InvalidDataException($"\"{manifest.Name}\" could not be read back after extracting it.");
+                    throw new InvalidDataException(T($"\"{manifest.Name}\" could not be read back after extracting it."));
 
-                var copying = $"Copying \"{manifest.Name}\" to the server's {FolderName(kind)} folder";
+                var copying = T($"Copying \"{manifest.Name}\" to the server's {FolderName(kind)} folder");
                 Advance(copying, 0, null);
                 if (Directory.Exists(pack.ServerStaging)) Directory.Delete(pack.ServerStaging, recursive: true);
                 CopyFolder(pack.WorldStaging, pack.ServerStaging, (bytes, file) => Advance(copying, bytes, file), cancel);
@@ -597,7 +597,7 @@ public static class AddonPacks
                 cancel.ThrowIfCancellationRequested();
                 var destination = Path.GetFullPath(Path.Combine(target, relative.Replace('/', Path.DirectorySeparatorChar)));
                 if (!destination.StartsWith(fullTarget, StringComparison.OrdinalIgnoreCase))
-                    throw new InvalidDataException($"The add-on contains an unsafe path: {entry.FullName}");
+                    throw new InvalidDataException(T($"The add-on contains an unsafe path: {entry.FullName}"));
                 if (relative.EndsWith('/'))
                 {
                     Directory.CreateDirectory(destination);
@@ -698,7 +698,7 @@ public static class AddonPacks
         }
         catch (JsonException ex)
         {
-            throw new InvalidDataException($"{ListFileName(kind)} isn't valid JSON, so it was left as it is: {ex.Message}");
+            throw new InvalidDataException(T($"{ListFileName(kind)} isn't valid JSON, so it was left as it is: {ex.Message}"));
         }
         catch (InvalidDataException ex)
         {
@@ -742,10 +742,10 @@ public static class AddonPacks
                 case JsonTokenType.EndArray when inArray && reader.CurrentDepth == 0:
                     return entries;
                 default:
-                    throw new InvalidDataException(inArray ? "has an entry that isn't a pack." : "isn't a list of packs.");
+                    throw new InvalidDataException(inArray ? T("has an entry that isn't a pack.") : T("isn't a list of packs."));
             }
         }
-        throw new InvalidDataException("isn't a list of packs.");
+        throw new InvalidDataException(T("isn't a list of packs."));
     }
 
     /// <summary>

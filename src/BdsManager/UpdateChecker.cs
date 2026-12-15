@@ -28,7 +28,7 @@ public static partial class UpdateChecker
             var json = await http.GetStringAsync(LinksApiUrl, ct);
             var release = ParseLinksJson(json);
             if (release != null) return release;
-            apiProblem = "no Windows server link in the response";
+            apiProblem = T("no Windows server link in the response");
         }
         catch (Exception ex) when (ex is HttpRequestException or JsonException or TaskCanceledException && !ct.IsCancellationRequested)
         {
@@ -42,7 +42,7 @@ public static partial class UpdateChecker
             var html = await http.GetStringAsync(DownloadPageUrl, ct);
             var release = FromUrl(WindowsZipUrl().Match(html).Value);
             if (release != null) return release;
-            pageProblem = "no download link found on the page";
+            pageProblem = T("no download link found on the page");
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested)
         {
@@ -50,7 +50,7 @@ public static partial class UpdateChecker
         }
 
         throw new InvalidOperationException(
-            $"Could not find the latest server download.\nDownload API: {apiProblem}\nDownload page: {pageProblem}");
+            T($"Could not find the latest server download.\nDownload API: {apiProblem}\nDownload page: {pageProblem}"));
     }
 
     public static ServerRelease? ParseLinksJson(string json)

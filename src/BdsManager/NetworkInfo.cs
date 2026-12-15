@@ -14,18 +14,18 @@ public readonly record struct UdpPortRange(int Start, int End)
         var parts = (text ?? "").Replace(" ", "").Split('-');
         if (parts.Length is < 1 or > 2 || parts.Any(p => p.Length == 0))
         {
-            error = "Enter a UDP port range such as 19135-19140, or a single port.";
+            error = T("Enter a UDP port range such as 19135-19140, or a single port.");
             return false;
         }
         if (!int.TryParse(parts[0], out var start) || !int.TryParse(parts[^1], out var end) ||
             start is < 1 or > 65535 || end is < 1 or > 65535)
         {
-            error = "UDP ports must be numbers from 1 to 65535.";
+            error = T("UDP ports must be numbers from 1 to 65535.");
             return false;
         }
         if (end < start)
         {
-            error = "The first port of the range must not be higher than the last.";
+            error = T("The first port of the range must not be higher than the last.");
             return false;
         }
         range = new UdpPortRange(start, end);
@@ -171,7 +171,7 @@ public static class NetworkInfo
             {
                 var text = (await http.GetStringAsync(url, ct)).Trim();
                 if (UdpPortsSetting.ParseIp(text) is { } ip && UdpPortsSetting.IsIPv6(ip) == ipv6) return ip;
-                problems.Add($"{new Uri(url).Host}: unexpected answer");
+                problems.Add(T($"{new Uri(url).Host}: unexpected answer"));
             }
             catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested)
             {
@@ -179,8 +179,8 @@ public static class NetworkInfo
             }
         }
         throw new InvalidOperationException((ipv6
-            ? "No public IPv6 address found.\n\nYour internet provider may not offer IPv6. Choose IPv4 instead."
-            : "No public IPv4 address found.\n\nCheck your internet connection and try again."),
+            ? T("No public IPv6 address found.\n\nYour internet provider may not offer IPv6. Choose IPv4 instead.")
+            : T("No public IPv4 address found.\n\nCheck your internet connection and try again.")),
             new HttpRequestException(string.Join("; ", problems))); // the technical details, for the log
     }
 

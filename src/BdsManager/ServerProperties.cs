@@ -195,19 +195,19 @@ public static class WorldNames
     /// <summary>Returns why <paramref name="name"/> can't be used as a world folder name, or null if it can.</summary>
     public static string? Validate(string name)
     {
-        if (string.IsNullOrWhiteSpace(name)) return "Enter a world name.";
-        if (name != name.Trim()) return "The world name can't start or end with a space.";
-        if (name.EndsWith('.')) return "The world name can't end with a full stop.";
-        if (name.Length > 100) return "The world name is too long (100 characters at most).";
-        if (name.IndexOfAny(Invalid) >= 0) return "The world name can't contain any of these characters: \\ / : * ? \" < > |";
+        if (string.IsNullOrWhiteSpace(name)) return T("Enter a world name.");
+        if (name != name.Trim()) return T("The world name can't start or end with a space.");
+        if (name.EndsWith('.')) return T("The world name can't end with a full stop.");
+        if (name.Length > 100) return T("The world name is too long (100 characters at most).");
+        if (name.IndexOfAny(Invalid) >= 0) return T("The world name can't contain any of these characters: \\ / : * ? \" < > |");
         var reserved = new[] { "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
                                "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9" };
-        if (reserved.Contains(name.Split('.')[0], StringComparer.OrdinalIgnoreCase)) return $"\"{name}\" is a name Windows reserves.";
+        if (reserved.Contains(name.Split('.')[0], StringComparer.OrdinalIgnoreCase)) return T($"\"{name}\" is a name Windows reserves.");
         return null;
     }
 
     /// <summary>Returns why <paramref name="seed"/> can't be used, or null if it can. Blank means a random seed.</summary>
     public static string? ValidateSeed(string seed) =>
-        seed.IndexOfAny(['\r', '\n']) >= 0 ? "The seed must be on one line." :
-        seed.Length > 100 ? "The seed is too long (100 characters at most)." : null;
+        seed.IndexOfAny(['\r', '\n']) >= 0 ? T("The seed must be on one line.") :
+                seed.Length > 100 ? T("The seed is too long (100 characters at most).") : null;
 }

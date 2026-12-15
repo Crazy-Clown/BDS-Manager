@@ -19,18 +19,20 @@ public sealed partial class MainForm
     {
         var worlds = Path.Combine(folder, "worlds");
         var keeps = Directory.Exists(worlds) || ProtectedFiles.All.Any(f => File.Exists(Path.Combine(folder, f)))
-            ? "\n\nWorlds and settings files already in the folder are kept."
+            ? T("\n\nWorlds and settings files already in the folder are kept.")
             : "";
-        var setUp = new TaskDialogButton("Download and Set Up");
+        var setUp = new TaskDialogButton(T("Download and Set Up"));
         var otherButton = new TaskDialogButton(other);
         var page = new TaskDialogPage
         {
             Heading = heading,
-            Text = intro + "\n\n" +
-                   "Download the latest Bedrock Dedicated Server from minecraft.net and set it up here?\n\n" +
-                   "BDS Manager installs it, then starts it once in the background so it creates its settings and " +
-                   "permission files, and stops it again as soon as it has started. It also sets the Windows Firewall rules for this " +
-                   "folder's bedrock_server.exe (Windows asks for permission), so players can connect." + keeps,
+            Text = intro +
+                   T("\n\n" +
+                             "Download the latest Bedrock Dedicated Server from minecraft.net and set it up here?\n\n" +
+                             "BDS Manager installs it, then starts it once in the background so it creates its settings and " +
+                             "permission files, and stops it again as soon as it has started. It also sets the Windows Firewall rules for this " +
+                             "folder's bedrock_server.exe (Windows asks for permission), so players can connect.") +
+                   keeps,
             Icon = TaskDialogIcon.Information,
             Buttons = { setUp, otherButton, TaskDialogButton.Cancel },
             DefaultButton = setUp,
@@ -46,14 +48,14 @@ public sealed partial class MainForm
         ShowMainWindow();
         if (ServerDirectory is not { } dir)
         {
-            var choose = new TaskDialogButton("Choose Server Folder…");
+            var choose = new TaskDialogButton(T("Choose Server Folder…"));
             var page = new TaskDialogPage
             {
-                Heading = "Welcome to BDS Manager",
-                Text = "Choose the folder for your Bedrock Dedicated Server. If it doesn't have the server in it yet, " +
-                       "BDS Manager can download and set it up for you.",
+                Heading = T("Welcome to BDS Manager"),
+                Text = T("Choose the folder for your Bedrock Dedicated Server. If it doesn't have the server in it yet, " +
+                         "BDS Manager can download and set it up for you."),
                 Icon = TaskDialogIcon.Information,
-                Buttons = { choose, new TaskDialogButton("Later") },
+                Buttons = { choose, new TaskDialogButton(T("Later")) },
                 DefaultButton = choose,
                 AllowCancel = true,
             };
@@ -66,19 +68,19 @@ public sealed partial class MainForm
         if (string.IsNullOrEmpty(root) || !Directory.Exists(root))
         {
             Log($"The server folder {dir} is on a drive that isn't available.");
-            Info($"The server folder is on a drive that isn't available right now:\n{dir}\n\n" +
-                 "Connect the drive and restart BDS Manager, or click Browse… to choose another folder.");
+            Info(T($"The server folder is on a drive that isn't available right now:\n{dir}\n\n" +
+                   $"Connect the drive and restart BDS Manager, or click Browse… to choose another folder."));
             return;
         }
 
         var gone = !Directory.Exists(dir);
         Log(gone ? $"The server folder {dir} no longer exists." : $"There is no {ServerInstaller.ServerExe} in {dir}.");
         switch (AskToSetUp(dir,
-                    heading: gone ? "The server folder no longer exists" : "Bedrock Dedicated Server isn't installed",
+                    heading: gone ? T("The server folder no longer exists") : T("Bedrock Dedicated Server isn't installed"),
                     intro: gone
-                        ? $"This server folder was deleted or moved while BDS Manager was closed:\n{dir}"
-                        : $"There is no {ServerInstaller.ServerExe} in the server folder:\n{dir}",
-                    other: "Choose Another Folder…"))
+                        ? T($"This server folder was deleted or moved while BDS Manager was closed:\n{dir}")
+                        : T($"There is no {ServerInstaller.ServerExe} in the server folder:\n{dir}"),
+                    other: T("Choose Another Folder…")))
         {
             case SetupChoice.SetUp:
                 await SetUpServerAsync();
@@ -103,7 +105,7 @@ public sealed partial class MainForm
             Directory.CreateDirectory(dir);
             Log($"Setting up Bedrock Dedicated Server in {dir}…");
 
-            SetStatus("Checking minecraft.net for the latest version…", marquee: true);
+            SetStatus(T("Checking minecraft.net for the latest version…"), marquee: true);
             var release = await UpdateChecker.GetLatestAsync(Http);
             _latest = release;
             RefreshVersions();
@@ -117,12 +119,12 @@ public sealed partial class MainForm
             // The firewall rules follow the new bedrock_server.exe. Set before its first run, so Windows doesn't ask about it.
             await SetFirewallForNewServerAsync();
 
-            started = await RunServerOnceAsync("Creating the server's files");
+            started = await RunServerOnceAsync(T("Creating the server's files"));
         });
         if (installed == null) return;
 
         RefreshAll();
-        SetStatus($"Bedrock Dedicated Server {installed.VersionText} is set up.", percent: 100);
+        SetStatus(T($"Bedrock Dedicated Server {installed.VersionText} is set up."), percent: 100);
         await ShowSetupCompleteAsync(installed, started);
     }
 
@@ -137,18 +139,18 @@ public sealed partial class MainForm
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         }
 
-        var createWorld = new TaskDialogButton("Create New World…");
-        var start = new TaskDialogButton("Start Server");
+        var createWorld = new TaskDialogButton(T("Create New World…"));
+        var start = new TaskDialogButton(T("Start Server"));
         var page = new TaskDialogPage
         {
-            Heading = $"Bedrock Dedicated Server {release.VersionText} is installed and ready",
-            Text = $"The server is set up in:\n{dir}\n\n" +
+            Heading = T($"Bedrock Dedicated Server {release.VersionText} is installed and ready"),
+            Text = T($"The server is set up in:\n{dir}\n\n") +
                    (started
-                       ? "It was started once in the background to create its settings and permission files, then stopped." +
-                         (string.IsNullOrEmpty(level) ? "" : $" It also created the default world \"{level}\".")
-                       : "It couldn't be started in the background, so it will create its remaining files the first time it starts. " +
-                         "The Console page has the details.") +
-                   "\n\nCreate a new world with your own settings now? You can also do this later with New World… on the Worlds page.",
+                       ? T("It was started once in the background to create its settings and permission files, then stopped.") +
+                         (string.IsNullOrEmpty(level) ? "" : T($" It also created the default world \"{level}\"."))
+                       : T("It couldn't be started in the background, so it will create its remaining files the first time it starts. " +
+                           "The Console page has the details.")) +
+                   T("\n\nCreate a new world with your own settings now? You can also do this later with New World… on the Worlds page."),
             Icon = TaskDialogIcon.ShieldSuccessGreenBar,
             Buttons = { createWorld, start, TaskDialogButton.Close },
             DefaultButton = createWorld,
@@ -176,7 +178,7 @@ public sealed partial class MainForm
         bool started;
         try
         {
-            started = await RunServerOnceAsync($"Creating the world \"{name}\"");
+            started = await RunServerOnceAsync(T($"Creating the world \"{name}\""));
         }
         finally
         {
@@ -186,9 +188,9 @@ public sealed partial class MainForm
 
         var created = ServerDirectory is { } dir && Directory.Exists(Path.Combine(dir, "worlds", name));
         if (Ask((created
-                    ? $"The world \"{name}\" has been created with your settings."
-                    : $"\"{name}\" is set in {ServerProperties.FileName}; the server creates the world the first time it starts.") +
-                "\n\nStart the server now?") == DialogResult.Yes)
+                    ? T($"The world \"{name}\" has been created with your settings.")
+                    : T($"\"{name}\" is set in {ServerProperties.FileName}; the server creates the world the first time it starts.")) +
+                T("\n\nStart the server now?")) == DialogResult.Yes)
             StartServer();
         else if (!started)
             Log($"The server could not be started in the background; \"{name}\" will be created when you start it.");
@@ -218,7 +220,7 @@ public sealed partial class MainForm
         _server.Exited += OnExit;
         try
         {
-            SetStatus($"{purpose}: starting the server in the background…", marquee: true);
+            SetStatus(T($"{purpose}: starting the server in the background…"), marquee: true);
             try
             {
                 ResetServerProblems();
@@ -238,7 +240,7 @@ public sealed partial class MainForm
                 ? $"{purpose}: the server started successfully. Stopping it…"
                 : $"{purpose}: the server did not report a successful start within {FirstRunTimeout.TotalMinutes:N0} minutes.");
 
-            SetStatus($"{purpose}: stopping the server…", marquee: true);
+            SetStatus(T($"{purpose}: stopping the server…"), marquee: true);
             if (_server.IsRunning && !await _server.StopAsync(StopTimeout))
             {
                 _server.Kill();

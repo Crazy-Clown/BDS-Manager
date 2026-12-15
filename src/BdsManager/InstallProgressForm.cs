@@ -27,7 +27,7 @@ public sealed class InstallProgressForm : OreForm, IProgress<InstallProgress>
     {
         _mirror = mirror;
         SuspendLayout();
-        Text = $"Installing Bedrock Dedicated Server {version}";
+        Text = T($"Installing Bedrock Dedicated Server {version}");
         Icon = icon;
         _file.Height = TextRenderer.MeasureText("Ag", Font).Height + 6; // AutoEllipsis hides text that doesn't fit
         AutoScaleMode = AutoScaleMode.Dpi;
@@ -43,7 +43,7 @@ public sealed class InstallProgressForm : OreForm, IProgress<InstallProgress>
         var note = new Label
         {
             AutoSize = true,
-            Text = "Only files that changed are written. Your worlds and kept settings are not touched.",
+            Text = T("Only files that changed are written. Your worlds and kept settings are not touched."),
             ForeColor = Ore.Muted,
             MaximumSize = new Size(480, 0),
             Margin = new Padding(3, 0, 3, 8),
@@ -77,11 +77,11 @@ public sealed class InstallProgressForm : OreForm, IProgress<InstallProgress>
     private void Display(InstallProgress progress)
     {
         var number = (int)progress.Stage + 1;
-        _step.Text = $"Step {number} of {StepCount}: {progress.StageText}…";
+        _step.Text = T($"Step {number} of {StepCount}: {progress.StageText}…");
         _bar.Value = Math.Clamp(progress.Percent, 0, 100);
         _counter.Text = progress.Stage == InstallStage.Finishing || progress.Total == 0
             ? $"{progress.Percent}%"
-            : $"{progress.Done:N0} of {progress.Total:N0} files  ·  {progress.Percent}%";
+            : T($"{progress.Done:N0} of {progress.Total:N0} files  ·  {progress.Percent}%");
         _file.Text = progress.CurrentFile ?? "";
         _mirror?.Invoke(progress);
     }

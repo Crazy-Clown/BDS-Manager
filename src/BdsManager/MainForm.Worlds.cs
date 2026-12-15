@@ -12,11 +12,11 @@ public sealed partial class MainForm
         MinimumSize = new Size(0, 90),
     };
     private readonly Label _worldListNote = new() { AutoSize = true, ForeColor = Ore.Muted, Margin = new Padding(3, 4, 3, 3) };
-    private readonly OreButton _loadWorldButton = new() { Text = "Load World", AutoSize = true, Kind = ButtonKind.Primary }; // short texts, so it never grows wide
-    private readonly OreButton _refreshWorldsButton = new() { Text = "Refresh", AutoSize = true };
-    private readonly OreButton _openWorldFolderButton = new() { Text = "Open World Folder", AutoSize = true };
-    private readonly OreButton _editWorldButton = new() { Text = "Edit World…", AutoSize = true };
-    private readonly OreButton _deleteWorldButton = new() { Text = "Delete World…", AutoSize = true, Kind = ButtonKind.Destructive };
+    private readonly OreButton _loadWorldButton = new() { Text = T("Load World"), AutoSize = true, Kind = ButtonKind.Primary }; // short texts, so it never grows wide
+    private readonly OreButton _refreshWorldsButton = new() { Text = T("Refresh"), AutoSize = true };
+    private readonly OreButton _openWorldFolderButton = new() { Text = T("Open World Folder"), AutoSize = true };
+    private readonly OreButton _editWorldButton = new() { Text = T("Edit World…"), AutoSize = true };
+    private readonly OreButton _deleteWorldButton = new() { Text = T("Delete World…"), AutoSize = true, Kind = ButtonKind.Destructive };
     private Font? _boldListFont;
 
     // ───────────────────────────── Layout ─────────────────────────────
@@ -24,7 +24,7 @@ public sealed partial class MainForm
     /// <summary>The Worlds page: the active world on top, and the world list filling the rest of the page.</summary>
     private OrePage BuildWorldsTab()
     {
-        var page = new OrePage("Worlds", OreIcons.Worlds);
+        var page = new OrePage(T("Worlds"), OreIcons.Worlds);
         var grid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 4 };
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -34,7 +34,7 @@ public sealed partial class MainForm
         grid.RowStyles.Add(new RowStyle(SizeType.AutoSize));     // note
         grid.RowStyles.Add(new RowStyle(SizeType.AutoSize));     // buttons
 
-        var activeLabel = NameLabel("Active world:");
+        var activeLabel = NameLabel(T("Active world:"));
         activeLabel.Anchor = AnchorStyles.Left; // centred beside the Refresh button
         grid.Controls.Add(activeLabel, 0, 0);
         _worldValue.Anchor = AnchorStyles.Left;
@@ -43,11 +43,11 @@ public sealed partial class MainForm
         _refreshWorldsButton.Anchor = AnchorStyles.Right;
         grid.Controls.Add(_refreshWorldsButton, 2, 0);
 
-        _worldList.Columns.Add("World Name", 160);
-        _worldList.Columns.Add("Seed", 150);
-        _worldList.Columns.Add("Created", 150);
-        _worldList.Columns.Add("Last played", 150);
-        _worldList.Columns.Add("Last backup", 200);
+        _worldList.Columns.Add(T("World Name"), 160);
+        _worldList.Columns.Add(T("Seed"), 150);
+        _worldList.Columns.Add(T("Created"), 150);
+        _worldList.Columns.Add(T("Last played"), 150);
+        _worldList.Columns.Add(T("Last backup"), 200);
         var listFrame = new OreFrame(_worldList);
         grid.Controls.Add(listFrame, 0, 1);
         grid.SetColumnSpan(listFrame, 3);
@@ -79,7 +79,7 @@ public sealed partial class MainForm
         grid.Controls.Add(buttons, 0, 3);
         grid.SetColumnSpan(buttons, 3);
 
-        var group = Group("Worlds", grid);
+        var group = Group(T("Worlds"), grid);
         group.AutoSize = false; // fills the page
         page.Controls.Add(group);
 
@@ -117,16 +117,16 @@ public sealed partial class MainForm
 
     // ───────────────────────────── Right-click menus ─────────────────────────────
 
-    private readonly OreButton _backUpWorldButton = new() { Text = "Back Up World", AutoSize = true };
+    private readonly OreButton _backUpWorldButton = new() { Text = T("Back Up World"), AutoSize = true };
     private readonly ContextMenuStrip _worldMenu = new() { ShowItemToolTips = true }; // right-click on a world
     private readonly ContextMenuStrip _worldListMenu = new();  // right-click on the list's empty area
-    private readonly ToolStripMenuItem _menuLoadWorld = new("Load World");
-    private readonly ToolStripMenuItem _menuOpenFolder = new("Open World Folder");
-    private readonly ToolStripMenuItem _menuEditWorld = new("Edit World…");
-    private readonly ToolStripMenuItem _menuBackUpWorld = new("Back Up World");
-    private readonly ToolStripMenuItem _menuDeleteWorld = new("Delete World…");
-    private readonly ToolStripMenuItem _menuRefreshWorlds = new("Refresh");
-    private readonly ToolStripMenuItem _menuNewWorld = new("New World…");
+    private readonly ToolStripMenuItem _menuLoadWorld = new(T("Load World"));
+    private readonly ToolStripMenuItem _menuOpenFolder = new(T("Open World Folder"));
+    private readonly ToolStripMenuItem _menuEditWorld = new(T("Edit World…"));
+    private readonly ToolStripMenuItem _menuBackUpWorld = new(T("Back Up World"));
+    private readonly ToolStripMenuItem _menuDeleteWorld = new(T("Delete World…"));
+    private readonly ToolStripMenuItem _menuRefreshWorlds = new(T("Refresh"));
+    private readonly ToolStripMenuItem _menuNewWorld = new(T("New World…"));
 
     private void BuildWorldMenus()
     {
@@ -150,7 +150,7 @@ public sealed partial class MainForm
             _menuOpenFolder.Enabled = world.Exists;
             // Edit World changes server.properties, which holds the active world's settings.
             _menuEditWorld.Enabled = !_busy && world.Active;
-            _menuEditWorld.ToolTipText = world.Active ? null : "Only the active world can be edited. Load this world first.";
+            _menuEditWorld.ToolTipText = world.Active ? null : T("Only the active world can be edited. Load this world first.");
             _menuBackUpWorld.Enabled = !_busy && world.Exists;
             _menuDeleteWorld.Enabled = !_busy && world.Exists;
             _worldMenu.Show(_worldList, at);
@@ -183,7 +183,7 @@ public sealed partial class MainForm
         if (_busy || WorldsDirectory is not { } worldsDir) return;
         if (PropertiesPath is not { } propertiesPath || !File.Exists(propertiesPath))
         {
-            Info($"There is no {ServerProperties.FileName} in the server folder yet. Download and install the server first.");
+            Info(T($"There is no {ServerProperties.FileName} in the server folder yet. Download and install the server first."));
             return;
         }
 
@@ -191,12 +191,12 @@ public sealed partial class MainForm
         try { current = ServerProperties.Read(propertiesPath); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            Error($"Could not read {ServerProperties.FileName}.\n\n{ex.Message}");
+            Error(T($"Could not read {ServerProperties.FileName}.\n\n{ex.Message}"));
             return;
         }
         if (!current.TryGetValue(ServerProperties.LevelName, out var name) || name.Length == 0)
         {
-            Info("There is no active world to edit. Create one with New World… or load one with Load World.");
+            Info(T("There is no active world to edit. Create one with New World… or load one with Load World."));
             return;
         }
 
@@ -228,18 +228,20 @@ public sealed partial class MainForm
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                Error($"Could not update {ServerProperties.FileName}.\n\n{ex.Message}");
+                Error(T($"Could not update {ServerProperties.FileName}.\n\n{ex.Message}"));
                 return;
             }
         }
         await SyncPortsFromWorldDialogAsync(dialog, current, values);
 
         var summary = changes.Count == 0 ? "" :
-            "\n\n" + string.Join("\n", changes.Select(kv => $"    {kv.Key}={kv.Value}   (was {Was(kv.Key)})"));
+            "\n\n" + string.Join("\n", changes.Select(kv => T($"    {kv.Key}={kv.Value}   (was {Was(kv.Key)})")));
         if (_server.IsRunning)
         {
-            if (Ask($"The settings for \"{name}\" are saved to {ServerProperties.FileName}." + summary + "\n\n" +
-                    "The server is running, so they apply the next time it restarts. Restart the server now for the changes to take effect?")
+            if (Ask(T($"The settings for \"{name}\" are saved to {ServerProperties.FileName}.") +
+                    summary +
+                    T("\n\n" +
+                                                                                                           "The server is running, so they apply the next time it restarts. Restart the server now for the changes to take effect?"))
                 != DialogResult.Yes)
             {
                 Log($"Settings for \"{name}\" saved; they apply when the server next restarts.");
@@ -248,7 +250,7 @@ public sealed partial class MainForm
             SetBusy(true);
             try
             {
-                if (!await StopServerAsync("Restarting the server to apply the world settings")) return;
+                if (!await StopServerAsync(T("Restarting the server to apply the world settings"))) return;
             }
             finally
             {
@@ -258,8 +260,10 @@ public sealed partial class MainForm
         }
         else if (HasExternalServer())
         {
-            Info($"The settings for \"{name}\" are saved to {ServerProperties.FileName}." + summary + "\n\n" +
-                 "Your server is running outside BDS Manager, so they apply the next time it restarts. Restart it for the changes to take effect.");
+            Info(T($"The settings for \"{name}\" are saved to {ServerProperties.FileName}.") +
+                 summary +
+                 T("\n\n" +
+                                                                                                        "Your server is running outside BDS Manager, so they apply the next time it restarts. Restart it for the changes to take effect."));
         }
         else
         {
@@ -340,7 +344,7 @@ public sealed partial class MainForm
             if (row.Active)
             {
                 item.Font = _boldListFont;
-                item.Text += "  (active)";
+                item.Text += T("  (active)");
             }
             if (!row.Exists) item.ForeColor = Ore.Muted;
             _worldList.Items.Add(item);
@@ -349,15 +353,15 @@ public sealed partial class MainForm
         _worldList.FitColumns();
         _worldList.EndUpdate();
 
-        _worldListNote.Text = ServerDirectory == null ? "Choose the server folder first (Browse… on the Server page)." :
-            rows.Count == 0 ? "No worlds yet. Click New World… to create one, or start the server to create the default world." :
-            $"{worlds.Count} world(s) in {WorldsDirectory}. Select one and click Load World (or double-click it) to play it, or Open World Folder to see its files.";
+        _worldListNote.Text = ServerDirectory == null ? T("Choose the server folder first (Browse… on the Server page).") :
+                        rows.Count == 0 ? T("No worlds yet. Click New World… to create one, or start the server to create the default world.") :
+            T($"{worlds.Count} world(s) in {WorldsDirectory}. Select one and click Load World (or double-click it) to play it, or Open World Folder to see its files.");
         UpdateWorldButtons();
     }
 
     private string[] DescribeWorld(WorldRow row)
     {
-        if (!row.Exists) return [row.Name, SeedInProperties() is { Length: > 0 } seed ? seed : "Random", "Created on next start", "—", "—"];
+        if (!row.Exists) return [row.Name, SeedInProperties() is { Length: > 0 } seed ? seed : T("Random"), T("Created on next start"), "—", "—"];
 
         var folder = Path.Combine(WorldsDirectory!, row.Name);
         var created = Directory.GetCreationTime(folder);
@@ -368,10 +372,10 @@ public sealed partial class MainForm
 
         var backups = _backups.Where(b => b.World.Equals(row.Name, StringComparison.OrdinalIgnoreCase)).ToList();
         var backupText = backups.Count == 0
-            ? "No backups"
-            : $"{backups[0].Created:g}  ({backups.Count} backup{(backups.Count == 1 ? "" : "s")})";
+            ? T("No backups")
+            : backups.Count == 1 ? T($"{backups[0].Created:g}  (1 backup)") : T($"{backups[0].Created:g}  ({backups.Count} backups)");
 
-        return [row.Name, details?.Seed?.ToString(CultureInfo.InvariantCulture) ?? "—", created.ToString("g", CultureInfo.CurrentCulture), lastPlayed?.ToString("g", CultureInfo.CurrentCulture) ?? "Never", backupText];
+        return [row.Name, details?.Seed?.ToString(CultureInfo.InvariantCulture) ?? "—", created.ToString("g", CultureInfo.CurrentCulture), lastPlayed?.ToString("g", CultureInfo.CurrentCulture) ?? T("Never"), backupText];
     }
 
     /// <summary>level-seed in server.properties: the seed a world not created yet will get. Null or empty means random.</summary>
@@ -388,7 +392,7 @@ public sealed partial class MainForm
     {
         var selected = SelectedWorld;
         _loadWorldButton.Enabled = !_busy && selected is { Exists: true, Active: false };
-        _loadWorldButton.Text = selected is { Active: true } ? "Already Active" : "Load World";
+        _loadWorldButton.Text = selected is { Active: true } ? T("Already Active") : T("Load World");
         _refreshWorldsButton.Enabled = ServerDirectory != null;
         _openWorldFolderButton.Enabled = selected is { Exists: true };
         _deleteWorldButton.Enabled = !_busy && selected is { Exists: true };
@@ -409,19 +413,19 @@ public sealed partial class MainForm
         var backups = _backups.Count(b => b.World.Equals(world.Name, StringComparison.OrdinalIgnoreCase));
 
         // First confirmation
-        var backUpFirst = new TaskDialogVerificationCheckBox("Back up this world before deleting it") { Checked = true };
-        var next = new TaskDialogButton("Delete World…");
+        var backUpFirst = new TaskDialogVerificationCheckBox(T("Back up this world before deleting it")) { Checked = true };
+        var next = new TaskDialogButton(T("Delete World…"));
         var first = new TaskDialogPage
         {
-            Heading = $"Delete the world \"{world.Name}\"?",
-            Text = $"Created: {Directory.GetCreationTime(folder):g}\n" +
-                   $"Backups: {(backups == 0 ? "none" : backups.ToString(CultureInfo.CurrentCulture))}\n\n" +
-                   $"The \"{world.Name}\" folder is moved to the Recycle Bin. Its backups are kept." +
+            Heading = T($"Delete the world \"{world.Name}\"?"),
+            Text = T($"Created: {Directory.GetCreationTime(folder):g}\n" +
+                     $"Backups: {(backups == 0 ? T("none") : backups.ToString(CultureInfo.CurrentCulture))}\n\n" +
+                     $"The \"{world.Name}\" folder is moved to the Recycle Bin. Its backups are kept.") +
                    (world.Active
-                       ? $"\n\nThis is the active world. Unless you load another world, the server creates a new, empty world " +
-                         $"called \"{world.Name}\" the next time it starts."
+                       ? T($"\n\nThis is the active world. Unless you load another world, the server creates a new, empty world " +
+                           $"called \"{world.Name}\" the next time it starts.")
                        : "") +
-                   (mustStop ? "\n\nThe server is running this world and will be stopped safely first." : ""),
+                   (mustStop ? T("\n\nThe server is running this world and will be stopped safely first.") : ""),
             Icon = TaskDialogIcon.Warning,
             Verification = backUpFirst,
             Buttons = { next, TaskDialogButton.Cancel },
@@ -430,13 +434,13 @@ public sealed partial class MainForm
         if (Prompt.Show(this, first) != next) return;
 
         // Second confirmation, in case the first click was an accident
-        var delete = new TaskDialogButton("Yes, Delete It");
+        var delete = new TaskDialogButton(T("Yes, Delete It"));
         var second = new TaskDialogPage
         {
-            Heading = $"Are you sure you want to delete \"{world.Name}\"?",
+            Heading = T($"Are you sure you want to delete \"{world.Name}\"?"),
             Text = backUpFirst.Checked
-                ? "A backup is made first, then the world folder is moved to the Recycle Bin."
-                : "No backup will be made. The world folder is moved to the Recycle Bin, and is gone for good once the Recycle Bin is emptied.",
+                ? T("A backup is made first, then the world folder is moved to the Recycle Bin.")
+                : T("No backup will be made. The world folder is moved to the Recycle Bin, and is gone for good once the Recycle Bin is emptied."),
             Icon = TaskDialogIcon.ShieldWarningYellowBar,
             Buttons = { delete, TaskDialogButton.Cancel },
             DefaultButton = TaskDialogButton.Cancel,
@@ -448,7 +452,7 @@ public sealed partial class MainForm
         {
             if (mustStop)
             {
-                if (!await EnsureServerStoppedAsync(dir, "Deleting the active world"))
+                if (!await EnsureServerStoppedAsync(dir, T("Deleting the active world")))
                 {
                     Log($"Delete cancelled: the server is still running \"{world.Name}\".");
                     return;
@@ -468,7 +472,7 @@ public sealed partial class MainForm
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or OperationCanceledException)
         {
             Log($"Deleting \"{world.Name}\" failed: {ex.Message}");
-            Error($"\"{world.Name}\" could not be deleted.\n\n{ex.Message}");
+            Error(T($"\"{world.Name}\" could not be deleted.\n\n{ex.Message}"));
             return;
         }
         finally
@@ -479,8 +483,8 @@ public sealed partial class MainForm
         }
 
         if (world.Active)
-            Info($"\"{world.Name}\" was the active world. Select another world and click Load World, " +
-                 "or start the server to create a new, empty one with the same name.");
+            Info(T($"\"{world.Name}\" was the active world. Select another world and click Load World, " +
+                   $"or start the server to create a new, empty one with the same name."));
     }
 
     /// <summary>Opens the selected world's folder in File Explorer.</summary>
@@ -490,7 +494,7 @@ public sealed partial class MainForm
         var folder = Path.Combine(worlds, world.Name);
         if (!Directory.Exists(folder))
         {
-            Info($"The folder for \"{world.Name}\" no longer exists.");
+            Info(T($"The folder for \"{world.Name}\" no longer exists."));
             RefreshWorldList();
             return;
         }
@@ -502,30 +506,30 @@ public sealed partial class MainForm
         if (_busy) return;
         if (ServerDirectory is not { } dir || PropertiesPath is not { } propertiesPath || !File.Exists(propertiesPath))
         {
-            Info($"There is no {ServerProperties.FileName} in the server folder yet. Download and install the server first.");
+            Info(T($"There is no {ServerProperties.FileName} in the server folder yet. Download and install the server first."));
             return;
         }
         if (SelectedWorld is not { Exists: true } selected)
         {
-            Info("Select a world in the list first.");
+            Info(T("Select a world in the list first."));
             return;
         }
         var target = selected.Name;
         if (string.Equals(ActiveWorldName(), target, StringComparison.OrdinalIgnoreCase))
         {
-            Info($"\"{target}\" is already the active world.");
+            Info(T($"\"{target}\" is already the active world."));
             return;
         }
 
         if (_server.IsRunning || HasExternalServer())
         {
-            if (Ask($"The server is running. Stop it now so you can switch to \"{target}\"?\n\n" +
-                    "The current world is saved as the server stops.") != DialogResult.Yes)
+            if (Ask(T($"The server is running. Stop it now so you can switch to \"{target}\"?\n\n" +
+                      $"The current world is saved as the server stops.")) != DialogResult.Yes)
                 return;
             SetBusy(true);
             try
             {
-                if (!await EnsureServerStoppedAsync(dir, $"Switching to \"{target}\""))
+                if (!await EnsureServerStoppedAsync(dir, T($"Switching to \"{target}\"")))
                 {
                     Log("World switch cancelled: the server is still running.");
                     return;
@@ -549,13 +553,14 @@ public sealed partial class MainForm
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            Error($"Could not update {ServerProperties.FileName}.\n\n{ex.Message}");
+            Error(T($"Could not update {ServerProperties.FileName}.\n\n{ex.Message}"));
             return;
         }
         RefreshWorld();
 
-        if (Ask($"\"{target}\" is now the active world" + (seed == null ? "." : $" (seed {seedText}).") +
-                "\n\nStart the server with this world now?") == DialogResult.Yes)
+        if (Ask(T($"\"{target}\" is now the active world") +
+                (seed == null ? "." : T($" (seed {seedText}).")) +
+                T("\n\nStart the server with this world now?")) == DialogResult.Yes)
             StartServer();
     }
 

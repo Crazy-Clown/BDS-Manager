@@ -37,7 +37,19 @@ public sealed record DurationSetting(int Value, DurationUnit Unit)
     /// <summary>"90 minutes", "1 hour", "7 days".</summary>
     public override string ToString()
     {
-        var unit = Unit.ToString().ToLowerInvariant();
-        return $"{Value} {(Value == 1 ? unit.TrimEnd('s') : unit)}";
+        return Unit switch
+        {
+            DurationUnit.Days => Value == 1 ? T("1 day") : T($"{Value} days"),
+            DurationUnit.Hours => Value == 1 ? T("1 hour") : T($"{Value} hours"),
+            _ => Value == 1 ? T("1 minute") : T($"{Value} minutes"),
+        };
     }
+
+    /// <summary>A unit as shown in the drop-down.</summary>
+    public static string UnitName(DurationUnit unit) => unit switch
+    {
+        DurationUnit.Days => T("days"),
+        DurationUnit.Hours => T("hours"),
+        _ => T("minutes"),
+    };
 }

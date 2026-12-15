@@ -38,6 +38,10 @@ internal sealed class OreButton : Button
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public bool Shield { get; init; }
 
+    /// <summary>A pixel picture beside the text (see OreIcons).</summary>
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public string[]? Picture { get; init; }
+
     private int U(int units) => LogicalToDeviceUnits(units);
 
     private Font TextFont => Text.Any(char.IsDigit) ? Ore.Number : Font; // version numbers stay easy to read
@@ -45,7 +49,7 @@ internal sealed class OreButton : Button
     public override Size GetPreferredSize(Size proposedSize)
     {
         var text = TextRenderer.MeasureText(Text.Length == 0 ? " " : Text, TextFont, Size.Empty, TextFormatFlags.HidePrefix);
-        return new Size(Math.Max(MinimumSize.Width, text.Width + U(Shield ? 50 : 24)), Math.Max(MinimumSize.Height, text.Height + U(16)));
+        return new Size(Math.Max(MinimumSize.Width, text.Width + U(Shield || Picture != null ? 50 : 24)), Math.Max(MinimumSize.Height, text.Height + U(16)));
     }
 
     protected override void OnPaint(PaintEventArgs e)
@@ -75,6 +79,16 @@ internal sealed class OreButton : Button
             var size = U(16);
             g.DrawIcon(SystemIcons.Shield, new Rectangle(face.X + U(8), face.Y + (face.Height - size) / 2, size, size));
             face = new Rectangle(face.X + U(24), face.Y, face.Width - U(24), face.Height);
+        }
+        if (Picture != null)
+        {
+            var dot = Math.Max(1, (int)Math.Round(U(OreIcons.Size) / (double)OreIcons.Size));
+            var size = OreIcons.Size * dot;
+            Ore.Pixels(g, Picture, OreIcons.Colour, new Point(face.X + U(8), face.Y + (face.Height - size) / 2), dot);
+            // The text is centred on the whole button if there is room beside the picture, or else in what is left.
+            var taken = U(8) + size + U(4);
+            if (TextRenderer.MeasureText(Text, TextFont, Size.Empty, flags).Width > face.Width - 2 * taken)
+                face = new Rectangle(face.X + taken, face.Y, face.Width - taken, face.Height);
         }
         if (Hero && Enabled)
             Ore.DrawText(g, Text, Font, face with { X = face.X + U(2), Y = face.Y + U(2) }, skin.Lip, flags);
@@ -241,7 +255,7 @@ internal sealed class OreChoice : TableLayoutPanel
         foreach (var value in values)
         {
             ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f / values.Length));
-            _options.Add(new Option { Text = char.ToUpperInvariant(value[0]) + value[1..], Dock = DockStyle.Fill, Margin = Padding.Empty });
+            _options.Add(new Option { Text = Lang.Value(value), Dock = DockStyle.Fill, Margin = Padding.Empty });
             Controls.Add(_options[^1]);
         }
         SelectedIndex = 0;

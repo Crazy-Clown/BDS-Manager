@@ -36,7 +36,7 @@ public static partial class ServerProblems
             DateTimeStyles.None, out var t) ? t : now;
         var message = m.Groups["message"].Value.Trim();
         return new ServerProblem(time, m.Groups["level"].Value.Equals("ERROR", StringComparison.OrdinalIgnoreCase),
-            message.Length > 0 ? message : "(no message)", line.Trim());
+            message.Length > 0 ? message : T("(no message)"), line.Trim());
     }
 }
 
@@ -73,7 +73,7 @@ public sealed class ServerWarningsForm : OreForm
         SuspendLayout();
         AutoScaleDimensions = new SizeF(96F, 96F);
         AutoScaleMode = AutoScaleMode.Dpi;
-        Text = "Server warnings and errors";
+        Text = T("Server warnings and errors");
         Icon = icon;
         MinimizeBox = MaximizeBox = true;
         ShowInTaskbar = true;
@@ -85,7 +85,7 @@ public sealed class ServerWarningsForm : OreForm
         {
             AutoSize = true,
             ForeColor = Ore.Muted,
-            Text = "They are also in the activity and server console, and in today's log file.",
+            Text = T("They are also in the activity and server console, and in today's log file."),
             Margin = new Padding(3, 0, 3, 8),
         };
         var header = new FlowLayoutPanel
@@ -99,16 +99,16 @@ public sealed class ServerWarningsForm : OreForm
         };
         header.Controls.AddRange([_heading, note]);
 
-        _list.Columns.Add("Time", 90);
-        _list.Columns.Add("Level", 70);
-        _list.Columns.Add("Message", 560);
+        _list.Columns.Add(T("Time"), 90);
+        _list.Columns.Add(T("Level"), 70);
+        _list.Columns.Add(T("Message"), 560);
         var listPanel = new Panel { Dock = DockStyle.Fill, Padding = new Padding(12, 0, 12, 0) };
         listPanel.Controls.Add(new OreFrame(_list));
 
-        var copy = new OreButton { Text = "Copy", AutoSize = true };
-        var openFolder = new OreButton { Text = "Open Log Folder", AutoSize = true };
-        var ignoreButton = new OreButton { Text = "Ignore Until Restart", AutoSize = true };
-        var close = new OreButton { Text = "Close", AutoSize = true, MinimumSize = new Size(100, 0), Kind = ButtonKind.Primary };
+        var copy = new OreButton { Text = T("Copy"), AutoSize = true };
+        var openFolder = new OreButton { Text = T("Open Log Folder"), AutoSize = true };
+        var ignoreButton = new OreButton { Text = T("Ignore Until Restart"), AutoSize = true };
+        var close = new OreButton { Text = T("Close"), AutoSize = true, MinimumSize = new Size(100, 0), Kind = ButtonKind.Primary };
         copy.Click += (_, _) => CopyToClipboard();
         openFolder.Click += (_, _) => OpenLogFolder();
         ignoreButton.Click += (_, _) => { _ignore(); Hide(); };
@@ -168,10 +168,12 @@ public sealed class ServerWarningsForm : OreForm
     {
         var warnings = _problems.Count(p => !p.IsError);
         var errors = _problems.Count - warnings;
-        var parts = new List<string>();
-        if (warnings > 0) parts.Add($"{warnings} warning{(warnings == 1 ? "" : "s")}");
-        if (errors > 0) parts.Add($"{errors} error{(errors == 1 ? "" : "s")}");
-        _heading.Text = parts.Count == 0 ? "The server hasn't reported any warnings or errors." : $"The server reported {string.Join(" and ", parts)}.";
+        var warningText = warnings == 1 ? T("1 warning") : T($"{warnings} warnings");
+        var errorText = errors == 1 ? T("1 error") : T($"{errors} errors");
+        _heading.Text = _problems.Count == 0 ? T("The server hasn't reported any warnings or errors.")
+            : errors == 0 ? T($"The server reported {warningText}.")
+            : warnings == 0 ? T($"The server reported {errorText}.")
+            : T($"The server reported {warningText} and {errorText}.");
     }
 
     private void CopyToClipboard()

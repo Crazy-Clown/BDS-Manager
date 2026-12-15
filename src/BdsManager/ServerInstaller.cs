@@ -26,9 +26,9 @@ public readonly record struct InstallProgress(InstallStage Stage, int Done, int 
 
     public string StageText => Stage switch
     {
-        InstallStage.Checking => "Checking the package",
-        InstallStage.Installing => "Installing changed files",
-        _ => "Finishing up",
+        InstallStage.Checking => T("Checking the package"),
+        InstallStage.Installing => T("Installing changed files"),
+        _ => T("Finishing up"),
     };
 }
 
@@ -59,7 +59,7 @@ public static class ServerInstaller
         // Stage 1: read and hash every entry, so a damaged or unsafe package is caught before the server folder is touched.
         log?.Report("Checking the package…");
         if (!entries.Any(e => FileHashStore.Normalize(e.FullName).Equals(ServerExe, StringComparison.OrdinalIgnoreCase)))
-            throw new InvalidDataException($"The package does not contain {ServerExe}. Nothing was changed.");
+            throw new InvalidDataException(T($"The package does not contain {ServerExe}. Nothing was changed."));
 
         var package = new List<PackageFile>();
         var worldEntries = new List<string>();
@@ -77,7 +77,7 @@ public static class ServerInstaller
 
             var destination = Path.GetFullPath(Path.Combine(serverDir, relative));
             if (!destination.StartsWith(serverDir + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException($"Unsafe path in package: {relative}. Nothing was changed.");
+                throw new InvalidDataException(T($"Unsafe path in package: {relative}. Nothing was changed."));
 
             using var stream = entry.Open();
             package.Add(new PackageFile(entry, relative, destination, FileHashStore.HashStream(stream)));

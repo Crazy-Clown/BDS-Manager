@@ -25,14 +25,14 @@ public sealed partial class MainForm
 
     private readonly OreCheckBox _autoInstallBox = new()
     {
-        Text = "Install them once nobody has been online for",
+        Text = T("Install them once nobody has been online for"),
         AutoSize = true,
         Switch = true,
         Anchor = AnchorStyles.Left,
         Margin = new Padding(23, 3, 3, 3), // under "Check for updates automatically", as part of it
     };
-    private readonly OreNumberBox _quietTimeValue = DurationValueBox("Time without players before installing");
-    private readonly OreComboBox _quietTimeUnit = DurationUnitBox("Unit for the time without players");
+    private readonly OreNumberBox _quietTimeValue = DurationValueBox(T("Time without players before installing"));
+    private readonly OreComboBox _quietTimeUnit = DurationUnitBox(T("Unit for the time without players"));
     private readonly PlayerActivity _players = new(DateTime.Now);
     private readonly System.Windows.Forms.Timer _autoInstallTimer = new() { Interval = 60_000 };
     private ServerRelease? _autoInstallTarget;  // an update waiting for a quiet server
@@ -79,7 +79,7 @@ public sealed partial class MainForm
             Anchor = AnchorStyles.Left,
             AccessibleName = accessibleName,
         };
-        box.Items.AddRange([.. Enum.GetNames<DurationUnit>().Select(name => name.ToLowerInvariant())]);
+        box.Items.AddRange([.. Enum.GetValues<DurationUnit>().Select(DurationSetting.UnitName)]);
         return box;
     }
 
@@ -267,13 +267,13 @@ public sealed partial class MainForm
             {
                 SetPending(release, zipPath);
                 Log($"Automatic install postponed. Version {release.VersionText} is downloaded and waits until nobody has been online for {_settings.AutoInstallQuietTime}.");
-                SetStatus("Idle");
+                SetStatus(T("Idle"));
                 return;
             }
 
             if (_server.IsRunning)
             {
-                SetStatus("Stopping the server for the update…", marquee: true);
+                SetStatus(T("Stopping the server for the update…"), marquee: true);
                 Log("Stopping the server for the update (saving worlds)…");
                 if (!await _server.StopAsync(AutoInstallStopTimeout))
                 {
@@ -288,8 +288,8 @@ public sealed partial class MainForm
             _autoInstallTarget = null;
             Log($"Automatic update complete: {installedVersion} → {release.VersionText}." +
                 (stopped ? " Starting the server again." : ""));
-            _tray.ShowBalloonTip(5000, "Bedrock server updated",
-                $"Updated to {release.VersionText} automatically while no players were online.", ToolTipIcon.Info);
+            _tray.ShowBalloonTip(5000, T("Bedrock server updated"),
+                T($"Updated to {release.VersionText} automatically while no players were online."), ToolTipIcon.Info);
         }
         catch (Exception ex)
         {
@@ -298,7 +298,7 @@ public sealed partial class MainForm
                     ? "Any files already replaced were restored from the backup, and your worlds were not touched."
                     : "Your server folder was not changed.") +
                 " BDS Manager tries again in 30 minutes.");
-            SetStatus("Automatic update failed.");
+            SetStatus(T("Automatic update failed."));
             _autoInstallNotBefore = DateTime.Now + AutoInstallRetryDelay;
         }
         finally

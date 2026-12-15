@@ -90,16 +90,16 @@ public static class SystemSummary
         try
         {
             using var key = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion");
-            var name = key?.GetValue("ProductName") as string ?? "Windows";
+            var name = key?.GetValue("ProductName") as string ?? T("Windows");
             // Windows 11 still reports "Windows 10" in ProductName; build 22000 and later is Windows 11.
             if (build >= 22000) name = name.Replace("Windows 10", "Windows 11");
             var release = key?.GetValue("DisplayVersion") as string;
             var revision = key?.GetValue("UBR") is int ubr ? $".{ubr}" : "";
-            return $"{name}{(string.IsNullOrEmpty(release) ? "" : " " + release)} (build {build}{revision})";
+            return T($"{name}{(string.IsNullOrEmpty(release) ? "" : " " + release)} (build {build}{revision})");
         }
         catch (Exception ex) when (ex is System.Security.SecurityException or IOException or UnauthorizedAccessException)
         {
-            return $"Windows (build {build})";
+            return T($"Windows (build {build})");
         }
     }
 
@@ -112,7 +112,7 @@ public static class SystemSummary
             name = (key?.GetValue("ProcessorNameString") as string)?.Trim();
         }
         catch (Exception ex) when (ex is System.Security.SecurityException or IOException or UnauthorizedAccessException) { }
-        return $"{name ?? "Unknown processor"} ({Environment.ProcessorCount} logical processors)";
+        return T($"{name ?? T("Unknown processor")} ({Environment.ProcessorCount} logical processors)");
     }
 
     /// <summary>Total and available physical memory in bytes, or null if Windows doesn't say.</summary>
@@ -131,10 +131,10 @@ public static class SystemSummary
 
     public static string FormatBytes(long bytes) => bytes switch
     {
-        < 1024 => $"{bytes} bytes",
-        < 1024 * 1024 => $"{bytes / 1024.0:N0} KB",
-        < 1024L * 1024 * 1024 => $"{bytes / (1024.0 * 1024):N1} MB",
-        _ => $"{bytes / (1024.0 * 1024 * 1024):N1} GB",
+        < 1024 => T($"{bytes} bytes"),
+        < 1024 * 1024 => T($"{bytes / 1024.0:N0} KB"),
+        < 1024L * 1024 * 1024 => T($"{bytes / (1024.0 * 1024):N1} MB"),
+        _ => T($"{bytes / (1024.0 * 1024 * 1024):N1} GB"),
     };
 
     /// <summary>"45 s", "12 min", "3 h 5 min", "2 days 4 h".</summary>
@@ -142,10 +142,10 @@ public static class SystemSummary
     {
         if (span < TimeSpan.Zero) span = TimeSpan.Zero;
         if (span.TotalMinutes < 1) return $"{(int)span.TotalSeconds} s";
-        if (span.TotalHours < 1) return $"{(int)span.TotalMinutes} min";
-        if (span.TotalDays < 1) return $"{(int)span.TotalHours} h {span.Minutes} min";
+        if (span.TotalHours < 1) return T($"{(int)span.TotalMinutes} min");
+        if (span.TotalDays < 1) return T($"{(int)span.TotalHours} h {span.Minutes} min");
         var days = (int)span.TotalDays;
-        return $"{days} {(days == 1 ? "day" : "days")} {span.Hours} h";
+        return days == 1 ? T($"1 day {span.Hours} h") : T($"{days} days {span.Hours} h");
     }
 
     [StructLayout(LayoutKind.Sequential)]

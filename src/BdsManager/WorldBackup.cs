@@ -185,7 +185,7 @@ public static partial class WorldBackup
         console.OutputReceived += OnLine;
         try
         {
-            if (!console.SendCommand("save hold")) throw new InvalidOperationException("The server is not running.");
+            if (!console.SendCommand("save hold")) throw new InvalidOperationException(T("The server is not running."));
             held = true;
             heldSince = DateTime.UtcNow;
             var files = await WaitForFileListAsync(console, lines.Reader, timeout, ct);
@@ -289,7 +289,7 @@ public static partial class WorldBackup
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
-            throw new TimeoutException($"The server did not finish preparing the backup within {timeout.TotalSeconds:N0} seconds.");
+            throw new TimeoutException(T($"The server did not finish preparing the backup within {timeout.TotalSeconds:N0} seconds."));
         }
     }
 
@@ -301,10 +301,10 @@ public static partial class WorldBackup
         {
             var colon = part.LastIndexOf(':');
             if (colon <= 0 || !long.TryParse(part[(colon + 1)..], NumberStyles.None, CultureInfo.InvariantCulture, out var length))
-                throw new InvalidDataException($"Unexpected entry in the server's backup file list: \"{part}\"");
+                throw new InvalidDataException(T($"Unexpected entry in the server's backup file list: \"{part}\""));
             files.Add(new BackupFile(part[..colon], length));
         }
-        if (files.Count == 0) throw new InvalidDataException("The server reported no files to back up.");
+        if (files.Count == 0) throw new InvalidDataException(T("The server reported no files to back up."));
         return files;
     }
 
@@ -331,12 +331,12 @@ public static partial class WorldBackup
         var worldRoot = Path.Combine(job.BackupsRoot, world);
         var worldDir = Path.Combine(worldsDir, world);
         if (job.Files == null && !Directory.Exists(worldDir))
-            throw new DirectoryNotFoundException($"The world folder \"{world}\" does not exist yet.");
+            throw new DirectoryNotFoundException(T($"The world folder \"{world}\" does not exist yet."));
         Directory.CreateDirectory(worldRoot);
         CleanUpLeftovers(job);
 
         // 1. The files, with their times.
-        progress?.Report(new BackupProgress("Listing the world's files", 0, 0, null));
+        progress?.Report(new BackupProgress(T("Listing the world's files"), 0, 0, null));
         List<(BackupFile File, long Modified)> files;
         var fromWorld = new HashSet<string>(StringComparer.OrdinalIgnoreCase); // read straight from the world folder, never staged
         if (job.Files is { } listed)
@@ -401,7 +401,7 @@ public static partial class WorldBackup
             var changed = 0;
             long changedBytes = 0, done = 0;
             var total = toRead.Sum(t => t.File.Length);
-            var step = type == BackupType.Full ? "Compressing the world" : "Comparing and compressing changed files";
+            var step = type == BackupType.Full ? T("Compressing the world") : T("Comparing and compressing changed files");
             var manifest = new BackupManifest
             {
                 Type = type, World = world, Created = DateTime.Now, Archive = name, Parent = parent?.Archive,
@@ -477,7 +477,7 @@ public static partial class WorldBackup
             }
 
             // 6. Prune, keeping anything a kept backup still needs.
-            progress?.Report(new BackupProgress("Finishing", 1, 1, null));
+            progress?.Report(new BackupProgress(T("Finishing"), 1, 1, null));
             Prune(worldRoot, world, job.Keep);
             return new BackupResult(archive, files.Count, files.Sum(f => f.File.Length), new FileInfo(archive).Length, TimeSpan.Zero)
             {
@@ -544,7 +544,7 @@ public static partial class WorldBackup
         foreach (var file in files)
         {
             ct.ThrowIfCancellationRequested();
-            progress?.Report(new BackupProgress("Copying world files (saving is paused)", done, total, file.RelativePath));
+            progress?.Report(new BackupProgress(T("Copying world files (saving is paused)"), done, total, file.RelativePath));
             var source = WorldFilePath(worldsDirectory, worldName, file);
             var target = Path.Combine(staging, file.RelativePath.Replace('/', Path.DirectorySeparatorChar));
             Directory.CreateDirectory(Path.GetDirectoryName(target)!);
@@ -561,15 +561,15 @@ public static partial class WorldBackup
         long done = 0;
         var total = own.Sum(f => f.Length);
         using var zip = ZipFile.OpenRead(zipPath);
-        if (zip.GetEntry(ManifestEntry) == null) throw new IOException("The new backup is incomplete (no manifest).");
+        if (zip.GetEntry(ManifestEntry) == null) throw new IOException(T("The new backup is incomplete (no manifest)."));
         foreach (var file in own)
         {
             ct.ThrowIfCancellationRequested();
-            progress?.Report(new BackupProgress("Checking the new backup", done, total, file.Path));
-            var entry = zip.GetEntry(file.Path) ?? throw new IOException($"The new backup is missing {file.Path}.");
+            progress?.Report(new BackupProgress(T("Checking the new backup"), done, total, file.Path));
+            var entry = zip.GetEntry(file.Path) ?? throw new IOException(T($"The new backup is missing {file.Path}."));
             using var input = entry.Open();
             if (!HashBytes(input, file.Length, ct).Equals(file.Sha256, StringComparison.OrdinalIgnoreCase))
-                throw new IOException($"The new backup didn't read back correctly ({file.Path}). It was not kept.");
+                throw new IOException(T($"The new backup didn't read back correctly ({file.Path}). It was not kept."));
             done += file.Length;
         }
     }
@@ -632,7 +632,7 @@ public static partial class WorldBackup
         var worldDir = Path.Combine(Path.GetFullPath(worldsDirectory), worldName) + Path.DirectorySeparatorChar;
         var source = Path.GetFullPath(Path.Combine(worldsDirectory, file.RelativePath.Replace('/', Path.DirectorySeparatorChar)));
         if (!source.StartsWith(worldDir, StringComparison.OrdinalIgnoreCase))
-            throw new InvalidDataException($"The server listed a file outside the world folder: {file.RelativePath}");
+            throw new InvalidDataException(T($"The server listed a file outside the world folder: {file.RelativePath}"));
         return source;
     }
 
@@ -644,7 +644,7 @@ public static partial class WorldBackup
         if (input.Length < length)
         {
             input.Dispose();
-            throw new IOException($"{Path.GetFileName(source)} is shorter than the server reported ({input.Length:N0} < {length:N0} bytes).");
+            throw new IOException(T($"{Path.GetFileName(source)} is shorter than the server reported ({input.Length:N0} < {length:N0} bytes)."));
         }
         return input;
     }
@@ -920,7 +920,7 @@ public static partial class WorldBackup
             else CopyDirectory(Directory.Exists(Path.Combine(backup.Path, backup.World)) ? Path.Combine(backup.Path, backup.World) : backup.Path, temp);
 
             if (!File.Exists(Path.Combine(temp, "level.dat")) && !Directory.Exists(Path.Combine(temp, "db")))
-                throw new InvalidDataException("The backup doesn't contain a world (no level.dat or db folder). Nothing was changed.");
+                throw new InvalidDataException(T("The backup doesn't contain a world (no level.dat or db folder). Nothing was changed."));
 
             string? safety = null;
             if (Directory.Exists(target) && Directory.EnumerateFileSystemEntries(target).Any())
@@ -977,13 +977,12 @@ public static partial class WorldBackup
     /// </summary>
     private static void ExtractFromChain(WorldBackupInfo backup, string destination)
     {
-        var manifest = TryReadManifest(backup.Path) ?? throw new InvalidDataException("The backup's manifest can't be read. Nothing was changed.");
+        var manifest = TryReadManifest(backup.Path) ?? throw new InvalidDataException(T("The backup's manifest can't be read. Nothing was changed."));
         var folder = Path.GetDirectoryName(backup.Path)!;
         var missing = MissingArchives(folder, manifest);
         if (missing.Count > 0)
-            throw new InvalidDataException("This backup can't be restored because backups it is built on are missing: " +
-                                           string.Join(", ", missing) + ". Nothing was changed.");
-        if (manifest.Files.Count == 0) throw new InvalidDataException("The backup is empty. Nothing was changed.");
+            throw new InvalidDataException(T($"This backup can't be restored because backups it is built on are missing: {string.Join(", ", missing)}. Nothing was changed."));
+        if (manifest.Files.Count == 0) throw new InvalidDataException(T("The backup is empty. Nothing was changed."));
 
         var root = Path.GetFullPath(destination) + Path.DirectorySeparatorChar;
         var zips = new Dictionary<string, ZipArchive>(StringComparer.OrdinalIgnoreCase);
@@ -994,12 +993,12 @@ public static partial class WorldBackup
                 if (!zips.TryGetValue(file.Source, out var zip))
                     zips[file.Source] = zip = ZipFile.OpenRead(Path.Combine(folder, file.Source));
                 var entry = zip.GetEntry(file.Path)
-                            ?? throw new InvalidDataException($"{file.Source} is missing {file.Path}. Nothing was changed.");
+                            ?? throw new InvalidDataException(T($"{file.Source} is missing {file.Path}. Nothing was changed."));
                 var parts = file.Path.Split('/', StringSplitOptions.RemoveEmptyEntries);
-                if (parts.Length < 2) throw new InvalidDataException($"Unexpected path in backup: {file.Path}. Nothing was changed.");
+                if (parts.Length < 2) throw new InvalidDataException(T($"Unexpected path in backup: {file.Path}. Nothing was changed."));
                 var target = Path.GetFullPath(Path.Combine(root, Path.Combine(parts[1..])));
                 if (!target.StartsWith(root, StringComparison.OrdinalIgnoreCase))
-                    throw new InvalidDataException($"Unsafe path in backup: {file.Path}. Nothing was changed.");
+                    throw new InvalidDataException(T($"Unsafe path in backup: {file.Path}. Nothing was changed."));
                 Directory.CreateDirectory(Path.GetDirectoryName(target)!);
 
                 string hash;
@@ -1007,7 +1006,7 @@ public static partial class WorldBackup
                 using (var output = new FileStream(target, FileMode.CreateNew, FileAccess.Write))
                     hash = CopyAndHash(input, output, file.Length, CancellationToken.None);
                 if (!hash.Equals(file.Sha256, StringComparison.OrdinalIgnoreCase))
-                    throw new InvalidDataException($"{file.Path} in {file.Source} is damaged (its hash doesn't match). Nothing was changed.");
+                    throw new InvalidDataException(T($"{file.Path} in {file.Source} is damaged (its hash doesn't match). Nothing was changed."));
                 File.SetLastWriteTimeUtc(target, new DateTime(file.Modified, DateTimeKind.Utc));
             }
         }
@@ -1031,12 +1030,12 @@ public static partial class WorldBackup
             if (parts[0].Equals(ConfigFolder, StringComparison.OrdinalIgnoreCase)) continue; // settings files, handled separately
             var target = Path.GetFullPath(Path.Combine(root, Path.Combine(parts[1..])));
             if (!target.StartsWith(root, StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException($"Unsafe path in backup: {entry.FullName}. Nothing was changed.");
+                throw new InvalidDataException(T($"Unsafe path in backup: {entry.FullName}. Nothing was changed."));
             Directory.CreateDirectory(Path.GetDirectoryName(target)!);
             entry.ExtractToFile(target, overwrite: false);
             count++;
         }
-        if (count == 0) throw new InvalidDataException("The backup is empty. Nothing was changed.");
+        if (count == 0) throw new InvalidDataException(T("The backup is empty. Nothing was changed."));
     }
 
     private static void CopyDirectory(string source, string destination)

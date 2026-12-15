@@ -57,10 +57,10 @@ public static partial class PlayerLists
     /// <summary>Checks a gamertag typed by the user. Returns a problem to show, or null if it's fine.</summary>
     public static string? ValidateGamertag(string name, IEnumerable<AllowlistEntry> existing)
     {
-        if (name.Length == 0) return "Type the player's Xbox gamertag.";
-        if (name.Length > 32) return "That's too long for a gamertag.";
-        if (name.Any(c => char.IsControl(c) || c is '"' or '\\' or ',')) return "A gamertag can't contain quotes, commas or backslashes.";
-        if (existing.Any(e => e.Name.Equals(name, StringComparison.OrdinalIgnoreCase))) return $"{name} is already on the allowlist.";
+        if (name.Length == 0) return T("Type the player's Xbox gamertag.");
+        if (name.Length > 32) return T("That's too long for a gamertag.");
+        if (name.Any(c => char.IsControl(c) || c is '"' or '\\' or ',')) return T("A gamertag can't contain quotes, commas or backslashes.");
+        if (existing.Any(e => e.Name.Equals(name, StringComparison.OrdinalIgnoreCase))) return T($"{name} is already on the allowlist.");
         return null;
     }
 
@@ -126,11 +126,11 @@ public static partial class PlayerLists
         try
         {
             return JsonNode.Parse(text, documentOptions: new JsonDocumentOptions { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip }) as JsonArray
-                   ?? throw new InvalidDataException($"{Path.GetFileName(path)} should contain a list ([ … ]).");
+                   ?? throw new InvalidDataException(T($"{Path.GetFileName(path)} should contain a list ([ … ])."));
         }
         catch (JsonException ex)
         {
-            throw new InvalidDataException($"{Path.GetFileName(path)} isn't valid JSON: {ex.Message}", ex);
+            throw new InvalidDataException(T($"{Path.GetFileName(path)} isn't valid JSON: {ex.Message}"), ex);
         }
     }
 

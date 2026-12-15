@@ -101,8 +101,8 @@ internal sealed class OreNumberBox : Control
     {
         BorderStyle = BorderStyle.None, BackColor = Ore.Page, ForeColor = Ore.Text, Font = Ore.Body, TextAlign = HorizontalAlignment.Center,
     };
-    private readonly OreButton _less = new() { Text = "-", TabStop = false, Margin = Padding.Empty, AccessibleName = "Decrease" };
-    private readonly OreButton _more = new() { Text = "+", TabStop = false, Margin = Padding.Empty, AccessibleName = "Increase" };
+    private readonly OreButton _less = new() { Text = "-", TabStop = false, Margin = Padding.Empty, AccessibleName = T("Decrease") };
+    private readonly OreButton _more = new() { Text = "+", TabStop = false, Margin = Padding.Empty, AccessibleName = T("Increase") };
     private readonly System.Windows.Forms.Timer _repeat = new();
     private decimal _value, _minimum, _maximum = 100;
     private int _direction;
@@ -170,7 +170,7 @@ internal sealed class OreNumberBox : Control
         get { Commit(); return _value; }
         set
         {
-            if (value < Minimum || value > Maximum) throw new ArgumentOutOfRangeException(nameof(value), value, $"Must be {Minimum} to {Maximum}.");
+            if (value < Minimum || value > Maximum) throw new ArgumentOutOfRangeException(nameof(value), value, T($"Must be {Minimum} to {Maximum}."));
             var changed = value != _value;
             _value = value;
             var text = value.ToString("0", CultureInfo.CurrentCulture);

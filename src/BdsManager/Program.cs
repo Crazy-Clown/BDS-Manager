@@ -21,6 +21,7 @@ internal static class Program
         {
             ApplicationConfiguration.Initialize();
             Ore.Start();
+            Lang.Use(AppSettings.Load().Language);
             AppUpdate.Finish(args);
             return;
         }
@@ -28,7 +29,8 @@ internal static class Program
         using var singleInstance = new Mutex(initiallyOwned: true, @"Local\BDS-Manager-SingleInstance", out var isFirst);
         if (!isFirst)
         {
-            MessageBox.Show("BDS Manager is already running. Look for its icon in the notification area of the taskbar.",
+            Lang.Use(AppSettings.Load().Language);
+            MessageBox.Show(T("BDS Manager is already running. Look for its icon in the notification area of the taskbar."),
                 "BDS Manager", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
@@ -36,15 +38,16 @@ internal static class Program
         if (Mutex.TryOpenExisting(@"Local\BDS-Updater-SingleInstance", out var previousVersion))
         {
             previousVersion.Dispose();
-            MessageBox.Show("BDS-Updater, the previous version of BDS Manager, is still running.\n\n" +
-                            "Quit it first (right-click its icon in the notification area and choose Exit), then start BDS Manager again. " +
-                            "BDS Manager carries on with the same settings when it's in the same folder.",
+            MessageBox.Show(T("BDS-Updater, the previous version of BDS Manager, is still running.\n\n" +
+                              "Quit it first (right-click its icon in the notification area and choose Exit), then start BDS Manager again. " +
+                              "BDS Manager carries on with the same settings when it's in the same folder."),
                 "BDS Manager", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
 
         ApplicationConfiguration.Initialize();
         Ore.Start(); // before any window is created
+        Lang.Start();
         var startMinimized = args.Any(a => a.Equals("--minimized", StringComparison.OrdinalIgnoreCase));
         if (Environment.ProcessPath is { } exe) _ = Task.Run(() => AppUpdate.CleanUpAsync(exe));
         Application.Run(new MainForm(startMinimized, updated: args.Contains(AppUpdate.UpdatedArgument),

@@ -37,11 +37,11 @@ public static class Downloader
                     progress?.Report(new DownloadProgress(read, total));
                 }
                 if (total.HasValue && read != total.Value)
-                    throw new IOException($"Download ended early ({read:N0} of {total.Value:N0} bytes).");
+                    throw new IOException(T($"Download ended early ({read:N0} of {total.Value:N0} bytes)."));
             }
 
             if (!IsServerPackage(partial))
-                throw new InvalidDataException("The downloaded file is not a Bedrock Dedicated Server package.");
+                throw new InvalidDataException(T("The downloaded file is not a Bedrock Dedicated Server package."));
 
             File.Move(partial, destination, overwrite: true);
         }

@@ -6,22 +6,21 @@ namespace BdsManager;
 public sealed partial class MainForm
 {
     private static readonly TimeSpan BackupPrepareTimeout = TimeSpan.FromMinutes(2);
-    private const string AllWorlds = "All worlds";
 
     private readonly OreTextBox _backupFolderBox = new() { ReadOnly = true, TabStop = false };
-    private readonly OreButton _changeBackupFolderButton = new() { Text = "Change…", AutoSize = true };
-    private readonly OreButton _openBackupFolderButton = new() { Text = "Open", AutoSize = true };
-    private readonly OreButton _backupNowButton = new() { Text = "Back Up Now", AutoSize = true, Kind = ButtonKind.Primary };
+    private readonly OreButton _changeBackupFolderButton = new() { Text = T("Change…"), AutoSize = true };
+    private readonly OreButton _openBackupFolderButton = new() { Text = T("Open"), AutoSize = true };
+    private readonly OreButton _backupNowButton = new() { Text = T("Back Up Now"), AutoSize = true, Kind = ButtonKind.Primary };
     private readonly Label _lastBackupLabel = ValueLabel();
-    private readonly OreCheckBox _autoBackupBox = new() { Text = "Back up automatically every", AutoSize = true, Switch = true };
+    private readonly OreCheckBox _autoBackupBox = new() { Text = T("Back up automatically every"), AutoSize = true, Switch = true };
     private readonly OreNumberBox _autoBackupMinutes = new() { Minimum = 5, Maximum = 1440, Increment = 5, Width = 120 };
     private readonly OreNumberBox _keepBackups = new() { Minimum = 1, Maximum = 999, Width = 120 };
-    private readonly OreRadioButton _incrementalRadio = new() { Text = "Incremental: only files that changed", AutoSize = true };
-    private readonly OreRadioButton _fullRadio = new() { Text = "Full backup every time", AutoSize = true };
+    private readonly OreRadioButton _incrementalRadio = new() { Text = T("Incremental: only files that changed"), AutoSize = true };
+    private readonly OreRadioButton _fullRadio = new() { Text = T("Full backup every time"), AutoSize = true };
     private readonly System.Windows.Forms.Timer _backupTimer = new();
 
     private readonly OreComboBox _backupWorldFilter = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 220 };
-    private readonly OreButton _refreshBackupsButton = new() { Text = "Refresh", AutoSize = true };
+    private readonly OreButton _refreshBackupsButton = new() { Text = T("Refresh"), AutoSize = true };
     private readonly OreListView _backupList = new()
     {
         MultiSelect = true, // Ctrl+click and Shift+click select several backups, to delete them together
@@ -37,9 +36,9 @@ public sealed partial class MainForm
         ForeColor = Ore.Muted,
         Margin = new Padding(8, 3, 3, 3),
     };
-    private readonly OreButton _restoreBackupButton = new() { Text = "Restore World…", AutoSize = true };
-    private readonly OreButton _showBackupButton = new() { Text = "Show in Folder", AutoSize = true };
-    private readonly OreButton _deleteBackupButton = new() { Text = "Delete Backup…", AutoSize = true, Kind = ButtonKind.Destructive };
+    private readonly OreButton _restoreBackupButton = new() { Text = T("Restore World…"), AutoSize = true };
+    private readonly OreButton _showBackupButton = new() { Text = T("Show in Folder"), AutoSize = true };
+    private readonly OreButton _deleteBackupButton = new() { Text = T("Delete Backup…"), AutoSize = true, Kind = ButtonKind.Destructive };
     private IReadOnlyList<WorldBackupInfo> _backups = [];
     private OreSection? _backupListGroup;
     private Control? _backupFilterRow;
@@ -58,7 +57,7 @@ public sealed partial class MainForm
         folderRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         folderRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         folderRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        var saveTo = NameLabel("Save backups in:");
+        var saveTo = NameLabel(T("Save backups in:"));
         saveTo.Anchor = AnchorStyles.Left;
         folderRow.Controls.Add(saveTo, 0, 0);
         _backupFolderBox.Anchor = AnchorStyles.Left | AnchorStyles.Right;
@@ -68,17 +67,17 @@ public sealed partial class MainForm
         grid.Controls.Add(folderRow);
 
         grid.Controls.Add(Row(_backupNowButton, _lastBackupLabel));
-        grid.Controls.Add(Row(_autoBackupBox, _autoBackupMinutes, NameLabel("minutes while the server is running")));
-        grid.Controls.Add(Row(NameLabel("Keep the newest"), _keepBackups, NameLabel("backups of each world")));
-        grid.Controls.Add(Row(NameLabel("Backup type:"), _incrementalRadio, _fullRadio));
+        grid.Controls.Add(Row(_autoBackupBox, _autoBackupMinutes, NameLabel(T("minutes while the server is running"))));
+        grid.Controls.Add(Row(NameLabel(T("Keep the newest")), _keepBackups, NameLabel(T("backups of each world"))));
+        grid.Controls.Add(Row(NameLabel(T("Backup type:")), _incrementalRadio, _fullRadio));
         grid.Controls.Add(new Label
         {
             AutoSize = true,
             ForeColor = Ore.Muted,
             MaximumSize = new Size(820, 0),
             Margin = new Padding(3, 6, 3, 3),
-            Text = "A world's first backup is a full ZIP, the locked master; incremental backups then store only the files that " +
-                   "changed. Backups include the server's settings files, and are taken live while BDS Manager runs the server.",
+            Text = T("A world's first backup is a full ZIP, the locked master; incremental backups then store only the files that " +
+                     "changed. Backups include the server's settings files, and are taken live while BDS Manager runs the server."),
         });
 
         _autoBackupMinutes.Value = Math.Clamp(_settings.AutoBackupMinutes, 5, 1440);
@@ -104,13 +103,13 @@ public sealed partial class MainForm
             SaveSettings();
         };
         _backupTimer.Tick += async (_, _) => await BackUpNowAsync(scheduled: true);
-        return Group("Backup settings", grid);
+        return Group(T("Backup settings"), grid);
     }
 
     /// <summary>The Backups page: settings at the top, and the backup list filling the rest of the page.</summary>
     private OrePage BuildBackupsTab()
     {
-        var page = new OrePage("Backups", OreIcons.Backups);
+        var page = new OrePage(T("Backups"), OreIcons.Backups);
         var stack = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2 };
         stack.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         stack.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -153,17 +152,17 @@ public sealed partial class MainForm
         grid.RowStyles.Add(new RowStyle(SizeType.AutoSize));     // Delete, Show in Folder and the count
 
         // Restore World sits beside Refresh at the top, where it stays in view however tall the window is.
-        var show = NameLabel("Show:");
+        var show = NameLabel(T("Show:"));
         _restoreBackupButton.Margin = new Padding(12, 3, 3, 3);
         var top = Row(show, _backupWorldFilter, _restoreBackupButton, _refreshBackupsButton);
         grid.Controls.Add(top);
         _backupFilterRow = top;
 
-        _backupList.Columns.Add("World", 150);
-        _backupList.Columns.Add("Backed up", 200);
-        _backupList.Columns.Add("Type", 150);
-        _backupList.Columns.Add("Size", 80, HorizontalAlignment.Right);
-        _backupList.Columns.Add("Note", 230);
+        _backupList.Columns.Add(T("World"), 150);
+        _backupList.Columns.Add(T("Backed up"), 200);
+        _backupList.Columns.Add(T("Type"), 150);
+        _backupList.Columns.Add(T("Size"), 80, HorizontalAlignment.Right);
+        _backupList.Columns.Add(T("Note"), 230);
         _backupList.ContextMenuStrip = BuildBackupMenu();
         grid.Controls.Add(new OreFrame(_backupList));
 
@@ -194,7 +193,7 @@ public sealed partial class MainForm
             }
         };
         _deleteBackupButton.Click += (_, _) => DeleteSelectedBackups();
-        var group = Group("Saved backups", grid);
+        var group = Group(T("Saved backups"), grid);
         group.AutoSize = false; // fills the rest of the page
         _backupListGroup = group;
         return group;
@@ -211,7 +210,7 @@ public sealed partial class MainForm
     private void RefreshBackupUi()
     {
         _backupFolderBox.Text = BackupRoot;
-        _lastBackupLabel.Text = _settings.LastBackup is { } last ? $"Last backup: {last:g}" : "No backups yet";
+        _lastBackupLabel.Text = _settings.LastBackup is { } last ? T($"Last backup: {last:g}") : T("No backups yet");
         _backupNowButton.Enabled = _changeBackupFolderButton.Enabled = !_busy && ServerDirectory != null;
         _openBackupFolderButton.Enabled = BackupRoot != null;
         _refreshBackupsButton.Enabled = BackupRoot != null;
@@ -222,7 +221,7 @@ public sealed partial class MainForm
     {
         using var dialog = new FolderBrowserDialog
         {
-            Description = $"Choose where to keep backups. A \"{WorldBackup.FolderName}\" folder is created inside it.",
+            Description = T($"Choose where to keep backups. A \"{WorldBackup.FolderName}\" folder is created inside it."),
             UseDescriptionForTitle = true,
             ShowNewFolderButton = true,
             SelectedPath = BackupLocation,
@@ -321,12 +320,12 @@ public sealed partial class MainForm
         if (_busy)
         {
             if (scheduled) Log("Scheduled backup skipped: another task is in progress.");
-            else Info("Please wait for the current task to finish.");
+            else Info(T("Please wait for the current task to finish."));
             return;
         }
         if (ServerDirectory is null || BackupRoot is not { } root || WorldsDirectory is not { } worldsDir)
         {
-            Info("Choose the server folder first (Browse… on the Server page).");
+            Info(T("Choose the server folder first (Browse… on the Server page)."));
             return;
         }
         var active = ActiveWorldName();
@@ -335,17 +334,17 @@ public sealed partial class MainForm
         {
             if (!scheduled)
                 Info(worldName == null
-                    ? "The active world hasn't been created yet. Start the server once, then back it up."
-                    : $"\"{worldName}\" hasn't been created yet. Start the server with it once, then back it up.");
+                    ? T("The active world hasn't been created yet. Start the server once, then back it up.")
+                    : T($"\"{worldName}\" hasn't been created yet. Start the server with it once, then back it up."));
             return;
         }
 
         var running = isActive && _server.IsRunning; // only the active world is in use by the server
         if (isActive && !running && HasExternalServer())
         {
-            Info("Your server is running outside BDS Manager, so BDS Manager can't read the server's replies to its " +
-                 "backup commands.\n\nTo back up live, stop the server and start it from BDS Manager (Start Server). " +
-                 "Or stop the server and back it up while it's stopped.");
+            Info(T("Your server is running outside BDS Manager, so BDS Manager can't read the server's replies to its " +
+                   "backup commands.\n\nTo back up live, stop the server and start it from BDS Manager (Start Server). " +
+                   "Or stop the server and back it up while it's stopped."));
             return;
         }
 
@@ -354,16 +353,16 @@ public sealed partial class MainForm
         var hasFull = HasFullBackup(root, world);
         if (!scheduled && hasFull)
         {
-            var incrementalChoice = new TaskDialogRadioButton("Incremental: save only the files that changed since the last backup")
+            var incrementalChoice = new TaskDialogRadioButton(T("Incremental: save only the files that changed since the last backup"))
                 { Checked = incremental };
-            var fullChoice = new TaskDialogRadioButton("Full: save the whole world as a new locked master backup") { Checked = !incremental };
-            var backUp = new TaskDialogButton("Back Up");
+            var fullChoice = new TaskDialogRadioButton(T("Full: save the whole world as a new locked master backup")) { Checked = !incremental };
+            var backUp = new TaskDialogButton(T("Back Up"));
             var page = new TaskDialogPage
             {
-                Heading = $"Back up \"{world}\"",
-                Text = "A full backup of this world already exists. An incremental backup is quicker and smaller, and can " +
-                       "still be restored on its own: BDS Manager rebuilds it from the full backup and checks every file.\n\n" +
-                       "The server's settings files are saved with every backup.",
+                Heading = T($"Back up \"{world}\""),
+                Text = T("A full backup of this world already exists. An incremental backup is quicker and smaller, and can " +
+                         "still be restored on its own: BDS Manager rebuilds it from the full backup and checks every file.\n\n" +
+                         "The server's settings files are saved with every backup."),
                 Icon = TaskDialogIcon.Information,
                 RadioButtons = { incrementalChoice, fullChoice },
                 Buttons = { backUp, TaskDialogButton.Cancel },
@@ -388,10 +387,10 @@ public sealed partial class MainForm
         }
         else
         {
-            var note = !hasFull ? "This is the world's first backup, so it is a full backup: the locked master that later incremental backups build on."
-                : incremental ? "Incremental backup: only the files that changed since the last backup are saved."
-                : "Full backup: the whole world is saved as a new locked master.";
-            if (running) note += " Saving is paused only while the world files are copied; players stay online.";
+            var note = !hasFull ? T("This is the world's first backup, so it is a full backup: the locked master that later incremental backups build on.")
+                : incremental ? T("Incremental backup: only the files that changed since the last backup are saved.")
+                : T("Full backup: the whole world is saved as a new locked master.");
+            if (running) note += T(" Saving is paused only while the world files are copied; players stay online.");
             window = new BackupProgressForm(world, note, _appIcon, cancel.Cancel, mirror: null);
             window.Show(this);
             progress = window;
@@ -429,8 +428,8 @@ public sealed partial class MainForm
                 SaveSettings();
             }
             var what = result.Type == BackupType.Full
-                ? "Full backup (locked master)"
-                : $"Incremental backup ({result.ChangedFiles} changed file(s), {FormatSize(result.ChangedBytes)})";
+                ? T("Full backup (locked master)")
+                : T($"Incremental backup ({result.ChangedFiles} changed file(s), {FormatSize(result.ChangedBytes)})");
             Log($"{(scheduled ? "Scheduled: " : "")}{what} of \"{world}\" saved to {result.ArchivePath}: " +
                 $"world {result.FileCount} files, {FormatSize(result.BytesBackedUp)}; ZIP {FormatSize(result.ArchiveSize)}" +
                 (running ? $"; saving was paused for {result.HoldTime.TotalSeconds:N1} s." : ".") +
@@ -445,9 +444,9 @@ public sealed partial class MainForm
         {
             Log($"Backup failed: {ex.Message}");
             if (scheduled)
-                _tray.ShowBalloonTip(5000, "World backup failed", ex.Message, ToolTipIcon.Warning);
+                _tray.ShowBalloonTip(5000, T("World backup failed"), ex.Message, ToolTipIcon.Warning);
             else
-                Error("The backup did not complete.\n\n" + ex.Message);
+                Error(T($"The backup did not complete.\n\n" + $"{ex.Message}"));
         }
         finally
         {
@@ -474,10 +473,10 @@ public sealed partial class MainForm
 
     private static string TypeText(WorldBackupInfo backup) => backup.Type switch
     {
-        BackupType.Full => "Full (locked master)",
-        BackupType.Incremental => "Incremental",
-        BackupType.Legacy => "Full (older format)",
-        _ => "Folder (older format)",
+        BackupType.Full => T("Full (locked master)"),
+        BackupType.Incremental => T("Incremental"),
+        BackupType.Legacy => T("Full (older format)"),
+        _ => T("Folder (older format)"),
     };
 
     // ───────────────────────────── Backup list ─────────────────────────────
@@ -494,10 +493,10 @@ public sealed partial class MainForm
             Log($"Couldn't read the backups folder: {ex.Message}");
         }
 
-        var selected = _backupWorldFilter.SelectedItem as string;
+        var selected = _backupWorldFilter.SelectedIndex <= 0 ? null : _backupWorldFilter.SelectedItem as string;
         _backupWorldFilter.BeginUpdate();
         _backupWorldFilter.Items.Clear();
-        _backupWorldFilter.Items.Add(AllWorlds);
+        _backupWorldFilter.Items.Add(T("All worlds"));
         foreach (var world in _backups.Select(b => b.World).Distinct(StringComparer.OrdinalIgnoreCase)
                      .Order(StringComparer.CurrentCultureIgnoreCase))
             _backupWorldFilter.Items.Add(world);
@@ -511,14 +510,14 @@ public sealed partial class MainForm
     private void FillBackupList()
     {
         var keepPaths = SelectedBackups.Select(b => b.Path).ToHashSet(StringComparer.OrdinalIgnoreCase); // keep the selection
-        var filter = _backupWorldFilter.SelectedItem as string;
-        var shown = _backups.Where(b => filter is null or AllWorlds || b.World.Equals(filter, StringComparison.OrdinalIgnoreCase));
+        var filter = _backupWorldFilter.SelectedIndex <= 0 ? null : _backupWorldFilter.SelectedItem as string; // the first is "All worlds"
+        var shown = _backups.Where(b => filter is null || b.World.Equals(filter, StringComparison.OrdinalIgnoreCase));
 
         _backupList.BeginUpdate();
         _backupList.Items.Clear();
         foreach (var backup in shown)
         {
-            var note = backup.Note == WorldBackup.BeforeRestoreNote ? "Saved automatically before a restore" : "";
+            var note = backup.Note == WorldBackup.BeforeRestoreNote ? T("Saved automatically before a restore") : "";
             var item = new ListViewItem([backup.World, backup.Created.ToString("yyyy-MM-dd  h:mm:ss tt"), TypeText(backup),
                 FormatSize(backup.Size), note])
             {
@@ -531,8 +530,8 @@ public sealed partial class MainForm
         _backupList.EndUpdate();
 
         _backupListEmpty.Text = _backups.Count == 0
-            ? "No backups yet. Use Back Up Now, or turn on automatic backups."
-            : $"{_backupList.Items.Count} backup(s) shown. Double-click one to restore it; Ctrl+click or Shift+click to select several.";
+            ? T("No backups yet. Use Back Up Now, or turn on automatic backups.")
+            : T($"{_backupList.Items.Count} backup(s) shown. Double-click one to restore it; Ctrl+click or Shift+click to select several.");
         UpdateBackupButtons();
     }
 
@@ -540,12 +539,12 @@ public sealed partial class MainForm
     private ContextMenuStrip BuildBackupMenu()
     {
         var menu = new ContextMenuStrip();
-        var restore = new ToolStripMenuItem("Restore World…", null, async (_, _) => await RestoreSelectedBackupAsync())
+        var restore = new ToolStripMenuItem(T("Restore World…"), null, async (_, _) => await RestoreSelectedBackupAsync())
         {
             Font = new Font(menu.Font, FontStyle.Bold),
         };
-        var show = new ToolStripMenuItem("Show in Folder", null, (_, _) => ShowSelectedBackup());
-        var delete = new ToolStripMenuItem("Delete Backup…", null, (_, _) => DeleteSelectedBackups());
+        var show = new ToolStripMenuItem(T("Show in Folder"), null, (_, _) => ShowSelectedBackup());
+        var delete = new ToolStripMenuItem(T("Delete Backup…"), null, (_, _) => DeleteSelectedBackups());
         menu.Items.AddRange([restore, show, new ToolStripSeparator(), delete]);
         menu.Opening += (_, e) =>
         {
@@ -580,7 +579,7 @@ public sealed partial class MainForm
         _restoreBackupButton.Enabled = count == 1 && !_busy && ServerDirectory != null;
         _showBackupButton.Enabled = count == 1;
         _deleteBackupButton.Enabled = count > 0 && !_busy;
-        _deleteBackupButton.Text = count > 1 ? $"Delete {count} Backups…" : "Delete Backup…";
+        _deleteBackupButton.Text = count > 1 ? T($"Delete {count} Backups…") : T("Delete Backup…");
         _backupWorldFilter.Enabled = !_busy;
     }
 
@@ -592,10 +591,10 @@ public sealed partial class MainForm
 
     private static string FormatSize(long bytes) => bytes switch
     {
-        >= 1L << 30 => $"{bytes / (double)(1L << 30):N2} GB",
-        >= 1L << 20 => $"{bytes / (double)(1L << 20):N1} MB",
-        >= 1L << 10 => $"{bytes / 1024.0:N0} KB",
-        _ => $"{bytes} bytes",
+        >= 1L << 30 => T($"{bytes / (double)(1L << 30):N2} GB"),
+        >= 1L << 20 => T($"{bytes / (double)(1L << 20):N1} MB"),
+        >= 1L << 10 => T($"{bytes / 1024.0:N0} KB"),
+        _ => T($"{bytes} bytes"),
     };
 
     // ───────────────────────────── Restoring ─────────────────────────────
@@ -606,7 +605,7 @@ public sealed partial class MainForm
         if (ServerDirectory is not { } dir || WorldsDirectory is not { } worldsDir || BackupRoot is not { } root) return;
         if (!(backup.IsZip ? File.Exists(backup.Path) : Directory.Exists(backup.Path)))
         {
-            Error("That backup no longer exists.");
+            Error(T("That backup no longer exists."));
             RefreshBackupList();
             return;
         }
@@ -615,8 +614,9 @@ public sealed partial class MainForm
         var missing = WorldBackup.MissingArchives(backup);
         if (missing.Count > 0)
         {
-            Error("This backup can't be restored because backups it is built on are missing:\n\n" +
-                  string.Join("\n", missing.Select(m => "    " + m)) + "\n\nNothing was changed.");
+            Error(T("This backup can't be restored because backups it is built on are missing:\n\n") +
+                  string.Join("\n", missing.Select(m => "    " + m)) +
+                  T("\n\nNothing was changed."));
             return;
         }
         var (chainBase, chainCount) = WorldBackup.ChainOf(backup);
@@ -625,7 +625,7 @@ public sealed partial class MainForm
         try { configFiles = WorldBackup.ConfigFilesIn(backup); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
         {
-            Error($"That backup can't be read.\n\n{ex.Message}");
+            Error(T($"That backup can't be read.\n\n{ex.Message}"));
             return;
         }
 
@@ -633,16 +633,17 @@ public sealed partial class MainForm
         var replaceConfig = false;
         if (configFiles.Count > 0)
         {
-            var keep = new TaskDialogRadioButton("Keep the settings files that are in the server folder now") { Checked = true };
-            var replace = new TaskDialogRadioButton("Replace them with the ones saved in this backup");
-            var next = new TaskDialogButton("Continue…");
+            var keep = new TaskDialogRadioButton(T("Keep the settings files that are in the server folder now")) { Checked = true };
+            var replace = new TaskDialogRadioButton(T("Replace them with the ones saved in this backup"));
+            var next = new TaskDialogButton(T("Continue…"));
             var choice = new TaskDialogPage
             {
-                Heading = "Restore the server's settings files too?",
-                Text = $"This backup also saved the server's settings files as they were on {backup.Created:g}:\n\n" +
-                       string.Join("\n", configFiles.Select(f => "    " + f)) + "\n\n" +
-                       "Replacing them brings back that day's server settings, allowlist and permissions. " +
-                       "Your current files are backed up first.",
+                Heading = T("Restore the server's settings files too?"),
+                Text = T($"This backup also saved the server's settings files as they were on {backup.Created:g}:\n\n") +
+                       string.Join("\n", configFiles.Select(f => "    " + f)) +
+                       T("\n\n" +
+                                                                                  "Replacing them brings back that day's server settings, allowlist and permissions. " +
+                                                                                  "Your current files are backed up first."),
                 Icon = TaskDialogIcon.Information,
                 RadioButtons = { keep, replace },
                 Buttons = { next, TaskDialogButton.Cancel },
@@ -660,32 +661,32 @@ public sealed partial class MainForm
 
         // Step 2: confirm exactly what will happen before anything changes.
         var details =
-            $"World: {backup.World}\n" +
-            $"Backup from: {backup.Created:dddd, MMMM d, yyyy 'at' h:mm:ss tt}\n" +
-            $"Type: {TypeText(backup)}\n" +
-            $"Size: {FormatSize(backup.Size)}\n\n" +
+            T($"World: {backup.World}\n" +
+              $"Backup from: {Lang.LongDate(backup.Created)}\n" +
+              $"Type: {TypeText(backup)}\n" +
+              $"Size: {FormatSize(backup.Size)}\n\n") +
             (chainBase != null
-                ? $"This incremental backup is rebuilt from the full backup {chainBase} plus {chainCount} incremental backup(s), " +
-                  "and every file is checked against its saved hash before your world is touched.\n\n"
+                ? T($"This incremental backup is rebuilt from the full backup {chainBase} plus {chainCount} incremental backup(s), " +
+                    $"and every file is checked against its saved hash before your world is touched.\n\n")
                 : "") +
             (worldExists
-                ? $"The \"{backup.World}\" folder in worlds will be replaced with this backup. Anything that happened in " +
-                  "the world after this backup was taken will be undone.\n\n" +
-                  "The world as it is now is saved first as a \"before restore\" backup, so you can go back to it."
-                : $"\"{backup.World}\" will be recreated in the worlds folder from this backup.") +
+                ? T($"The \"{backup.World}\" folder in worlds will be replaced with this backup. Anything that happened in " +
+                    $"the world after this backup was taken will be undone.\n\n" +
+                    $"The world as it is now is saved first as a \"before restore\" backup, so you can go back to it.")
+                : T($"\"{backup.World}\" will be recreated in the worlds folder from this backup.")) +
             (configFiles.Count == 0 ? "" :
-                replaceConfig
-                    ? $"\n\nSettings files: replaced with the ones from the backup ({string.Join(", ", configFiles)}). " +
-                      "Your current ones are backed up first." +
+                                replaceConfig
+                    ? T($"\n\nSettings files: replaced with the ones from the backup ({string.Join(", ", configFiles)}). " +
+                        $"Your current ones are backed up first.") +
                       (restoredLevel != null && !restoredLevel.Equals(ActiveWorldName(), StringComparison.OrdinalIgnoreCase)
-                          ? $" The restored server.properties makes \"{restoredLevel}\" the active world." : "")
-                    : "\n\nSettings files: the ones in the server folder now are kept.") +
-            (mustStop ? "\n\nThe server is running and has to be stopped first. You'll be asked before it is stopped." : "");
+                          ? T($" The restored server.properties makes \"{restoredLevel}\" the active world.") : "")
+                    : T("\n\nSettings files: the ones in the server folder now are kept.")) +
+            (mustStop ? T("\n\nThe server is running and has to be stopped first. You'll be asked before it is stopped.") : "");
 
-        var restoreButton = new TaskDialogButton("Restore");
+        var restoreButton = new TaskDialogButton(T("Restore"));
         var page = new TaskDialogPage
         {
-            Heading = $"Restore \"{backup.World}\" from this backup?",
+            Heading = T($"Restore \"{backup.World}\" from this backup?"),
             Text = details,
             Icon = TaskDialogIcon.Warning,
             Buttons = { restoreButton, TaskDialogButton.Cancel },
@@ -697,15 +698,15 @@ public sealed partial class MainForm
         // own question in EnsureServerStoppedAsync).
         if (mustStop && _server.IsRunning)
         {
-            var stopButton = new TaskDialogButton("Stop Server and Restore");
+            var stopButton = new TaskDialogButton(T("Stop Server and Restore"));
             var stopPage = new TaskDialogPage
             {
-                Heading = "Stop the server to restore?",
+                Heading = T("Stop the server to restore?"),
                 Text = (isActive
-                           ? $"The server is running \"{backup.World}\", so it has to stop before the world can be replaced."
-                           : "The server's settings files are being replaced, so the server has to stop first.") +
-                       "\n\nIt is stopped safely: the world is saved, then the server closes. Players on the server are " +
-                       "disconnected.\n\nWhen the restore has finished you'll be asked whether to start it again.",
+                           ? T($"The server is running \"{backup.World}\", so it has to stop before the world can be replaced.")
+                           : T("The server's settings files are being replaced, so the server has to stop first.")) +
+                       T("\n\nIt is stopped safely: the world is saved, then the server closes. Players on the server are " +
+                         "disconnected.\n\nWhen the restore has finished you'll be asked whether to start it again."),
                 Icon = TaskDialogIcon.Warning,
                 Buttons = { stopButton, TaskDialogButton.Cancel },
                 DefaultButton = TaskDialogButton.Cancel,
@@ -724,7 +725,7 @@ public sealed partial class MainForm
         {
             if (mustStop)
             {
-                if (!await EnsureServerStoppedAsync(dir, "Restoring the backup"))
+                if (!await EnsureServerStoppedAsync(dir, T("Restoring the backup")))
                 {
                     Log("Restore cancelled: the server is still running.");
                     return;
@@ -750,13 +751,14 @@ public sealed partial class MainForm
             // The server was stopped for nothing: offer it back, since the world is as it was.
             if (stopped)
             {
-                if (Ask("The restore did not complete. The world folder was left as it was.\n\n" + ex.Message +
-                        "\n\nStart the server again now?", MessageBoxIcon.Warning) == DialogResult.Yes)
+                if (Ask(T($"The restore did not complete. The world folder was left as it was.\n\n" +
+                          $"{ex.Message}" +
+                          $"\n\nStart the server again now?"), MessageBoxIcon.Warning) == DialogResult.Yes)
                     StartServer();
             }
             else
             {
-                Error("The restore did not complete. The world folder was left as it was.\n\n" + ex.Message);
+                Error(T($"The restore did not complete. The world folder was left as it was.\n\n" + $"{ex.Message}"));
             }
             return;
         }
@@ -771,18 +773,19 @@ public sealed partial class MainForm
 
         // Step 4: done. Offer to start the server when it runs the restored world (or its restored settings).
         var activeNow = string.Equals(ActiveWorldName(), backup.World, StringComparison.OrdinalIgnoreCase);
-        var restoredText = $"\"{backup.World}\" has been restored" +
-                           (result.ConfigFilesRestored.Count > 0 ? ", with its settings files" : "") + ".";
+        var restoredText = T($"\"{backup.World}\" has been restored") +
+                           (result.ConfigFilesRestored.Count > 0 ? T(", with its settings files") : "") +
+                           ".";
         var canStart = !_server.IsRunning && !HasExternalServer() && File.Exists(Path.Combine(dir, ServerInstaller.ServerExe));
         if (canStart && (stopped || activeNow || result.ConfigFilesRestored.Count > 0))
         {
-            if (Ask(restoredText + (stopped ? "\n\nStart the server again now?" : "\n\nStart the server now?")) == DialogResult.Yes)
+            if (Ask(restoredText + (stopped ? T("\n\nStart the server again now?") : T("\n\nStart the server now?"))) == DialogResult.Yes)
                 StartServer();
         }
         else
         {
             Info(restoredText +
-                 (activeNow ? "" : "\n\nIt isn't the active world. To play it, select it on the Worlds page and click Load World."));
+                 (activeNow ? "" : T("\n\nIt isn't the active world. To play it, select it on the Worlds page and click Load World.")));
         }
     }
 
@@ -815,52 +818,53 @@ public sealed partial class MainForm
         try { plan = WorldBackup.PlanDeletion(selected); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            Error($"The backups couldn't be read, so nothing was deleted.\n\n{ex.Message}");
+            Error(T($"The backups couldn't be read, so nothing was deleted.\n\n{ex.Message}"));
             return;
         }
         var all = plan.All;
 
         static string Line(WorldBackupInfo b) => $"    {b.World}, {b.Created:g}, {TypeText(b)}, {FormatSize(b.Size)}";
         static string List(IReadOnlyList<WorldBackupInfo> items, int max = 8) =>
-            string.Join("\n", items.Take(max).Select(Line)) + (items.Count > max ? $"\n    …and {items.Count - max} more" : "");
+            string.Join("\n", items.Take(max).Select(Line)) + (items.Count > max ? T($"\n    …and {items.Count - max} more") : "");
 
         var text = new System.Text.StringBuilder();
         if (selected.Count == 1)
         {
             var only = selected[0];
-            text.Append($"World: {only.World}\nBackup from: {only.Created:dddd, MMMM d, yyyy 'at' h:mm:ss tt}\n" +
-                        $"Type: {TypeText(only)}\nSize: {FormatSize(only.Size)}\n\n");
+            text.Append(T($"World: {only.World}\nBackup from: {Lang.LongDate(only.Created)}\n" +
+                          $"Type: {TypeText(only)}\nSize: {FormatSize(only.Size)}\n\n"));
         }
         else
         {
-            text.Append($"Selected ({selected.Count}):\n{List(selected)}\n\n");
+            text.Append(T($"Selected ({selected.Count}):\n{List(selected)}\n\n"));
         }
 
         // Deleting a full backup purges its incremental backups: say so plainly, for each one.
         foreach (var (full, incrementals) in plan.FullChains)
         {
-            text.Append($"The full backup from {full.Created:g} (\"{full.World}\") is the locked master of its backup chain. " +
-                        $"Its {incrementals.Count} incremental backup(s) are rebuilt from it and can't be restored without it, " +
-                        $"so they will also be deleted:\n{List(incrementals)}\n\n");
+            text.Append(T($"The full backup from {full.Created:g} (\"{full.World}\") is the locked master of its backup chain. " +
+                          $"Its {incrementals.Count} incremental backup(s) are rebuilt from it and can't be restored without it, " +
+                          $"so they will also be deleted:\n{List(incrementals)}\n\n"));
         }
         var otherDependents = plan.AlsoDeleted
             .Where(d => !plan.FullChains.Any(c => c.Incrementals.Any(i => i.Path.Equals(d.Path, StringComparison.OrdinalIgnoreCase))))
             .ToList();
         if (otherDependents.Count > 0)
-            text.Append($"Later incremental backups built on the selected ones can't be restored without them, so they will also be deleted:\n" +
-                        $"{List(otherDependents)}\n\n");
+            text.Append(T($"Later incremental backups built on the selected ones can't be restored without them, so they will also be deleted:\n" +
+                          $"{List(otherDependents)}\n\n"));
 
-        text.Append((all.Count == 1 ? "The backup is" : $"All {all.Count} backups ({FormatSize(all.Sum(b => b.Size))}) are") +
-                    " moved to the Recycle Bin, so you can still get them back from there. The worlds themselves aren't touched.");
+        text.Append(all.Count == 1
+            ? T("The backup is moved to the Recycle Bin, so you can still get it back from there. The world itself isn't touched.")
+            : T($"All {all.Count} backups ({FormatSize(all.Sum(b => b.Size))}) are moved to the Recycle Bin, so you can still get them back from there. The worlds themselves aren't touched."));
 
-        var delete = new TaskDialogButton(all.Count == 1 ? "Delete Backup" : $"Delete {all.Count} Backups");
+        var delete = new TaskDialogButton(all.Count == 1 ? T("Delete Backup") : T($"Delete {all.Count} Backups"));
         var page = new TaskDialogPage
         {
             Heading = plan.FullChains.Count > 0
                 ? (selected.Count == 1
-                    ? $"Delete this full backup and its {plan.FullChains[0].Incrementals.Count} incremental backup(s)?"
-                    : $"Delete {all.Count} backups, including the incremental backups of the full backups?")
-                : all.Count == 1 ? "Delete this backup?" : $"Delete {all.Count} backups?",
+                    ? T($"Delete this full backup and its {plan.FullChains[0].Incrementals.Count} incremental backup(s)?")
+                    : T($"Delete {all.Count} backups, including the incremental backups of the full backups?"))
+                : all.Count == 1 ? T("Delete this backup?") : T($"Delete {all.Count} backups?"),
             Text = text.ToString(),
             Icon = TaskDialogIcon.Warning,
             Buttons = { delete, TaskDialogButton.Cancel },
@@ -883,7 +887,7 @@ public sealed partial class MainForm
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or OperationCanceledException)
         {
-            Error((deleted == 0 ? "The backup could not be deleted." : $"{deleted} of {all.Count} backups were deleted, then deleting stopped.") +
+            Error((deleted == 0 ? T("The backup could not be deleted.") : T($"{deleted} of {all.Count} backups were deleted, then deleting stopped.")) +
                   $"\n\n{ex.Message}");
         }
         RefreshBackupList();

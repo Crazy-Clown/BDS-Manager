@@ -80,14 +80,14 @@ public static class FirewallRules
         try
         {
             using var process = Process.Start(psi);
-            if (process == null) return new FirewallResult(FirewallOutcome.Failed, "PowerShell could not be started.");
+            if (process == null) return new FirewallResult(FirewallOutcome.Failed, T("PowerShell could not be started."));
             if (!await ServerController.WaitForExitAsync(process, Timeout))
-                return new FirewallResult(FirewallOutcome.Failed, "Updating the firewall rules took too long.");
+                return new FirewallResult(FirewallOutcome.Failed, T("Updating the firewall rules took too long."));
             if (process.ExitCode == 0) return new FirewallResult(FirewallOutcome.Updated);
 
             var error = File.Exists(errorFile) ? (await File.ReadAllTextAsync(errorFile)).Trim() : null;
             return new FirewallResult(FirewallOutcome.Failed,
-                string.IsNullOrEmpty(error) ? $"PowerShell exited with code {process.ExitCode}." : error);
+                string.IsNullOrEmpty(error) ? T($"PowerShell exited with code {process.ExitCode}.") : error);
         }
         catch (Win32Exception ex) when (ex.NativeErrorCode == 1223) // ERROR_CANCELLED: the permission prompt was declined
         {
@@ -210,7 +210,7 @@ public static class FirewallRules
     public static FirewallCheck Check(IReadOnlyList<FirewallRuleInfo> rules, string programPath, int tcpPort, UdpPortRange? udpPorts)
     {
         if (rules.Count == 0)
-            return new FirewallCheck(FirewallState.NotFound, "No firewall rules found for the server.");
+            return new FirewallCheck(FirewallState.NotFound, T("No firewall rules found for the server."));
 
         bool ForThisServer(FirewallRuleInfo r) =>
             string.IsNullOrEmpty(r.Program) || r.Program.Equals("Any", StringComparison.OrdinalIgnoreCase) ||
@@ -227,20 +227,20 @@ public static class FirewallRules
         if (blocked.Count > 0)
         {
             var names = string.Join(", ", active.Where(r => !r.Allow).Select(r => $"\"{r.Name}\"").Distinct());
-            return new FirewallCheck(FirewallState.Blocked, $"Blocked by {names}: players can't connect. Remove or turn off that rule in Windows Defender Firewall.");
+            return new FirewallCheck(FirewallState.Blocked, T($"Blocked by {names}: players can't connect. Remove or turn off that rule in Windows Defender Firewall."));
         }
 
         var missing = wanted.Where(w => !active.Any(r => r.Allow && Is(r, w.Protocol) && Covers(r.LocalPort, w.Port))).ToList();
-        var portsText = $"TCP {tcpPort}" + (udpPorts is { } u2 ? $" and UDP {u2}" : "");
+        var portsText = T($"TCP {tcpPort}") + (udpPorts is { } u2 ? T($" and UDP {u2}") : "");
         if (missing.Count == 0)
-            return new FirewallCheck(FirewallState.Allowed, $"Allowed: {portsText}.");
+            return new FirewallCheck(FirewallState.Allowed, T($"Allowed: {portsText}."));
 
         if (active.Count == 0)
             return new FirewallCheck(FirewallState.Incomplete,
-                rules.Any(r => !r.Enabled) ? "Rules found, but they are turned off." : "Rules found, but none are for this server.");
+                rules.Any(r => !r.Enabled) ? T("Rules found, but they are turned off.") : T("Rules found, but none are for this server."));
         var missingText = string.Join(", ", missing.GroupBy(m => m.Protocol).Select(g =>
-            g.Key + " " + (g.Count() == 1 ? $"{g.First().Port}" : $"{g.Min(m => m.Port)}-{g.Max(m => m.Port)} (some ports)")));
-        return new FirewallCheck(FirewallState.Incomplete, $"Not allowed: {missingText}. Use Update Firewall Rules on the Public Access page.");
+            g.Key + " " + (g.Count() == 1 ? $"{g.First().Port}" : T($"{g.Min(m => m.Port)}-{g.Max(m => m.Port)} (some ports)"))));
+        return new FirewallCheck(FirewallState.Incomplete, T($"Not allowed: {missingText}. Use Update Firewall Rules on the Public Access page."));
     }
 
     private static bool SamePath(string a, string b)
