@@ -209,7 +209,7 @@ internal sealed class PlayersPanel : TableLayoutPanel
         try
         {
             if (PathOf(ServerProperties.FileName) is { } path && File.Exists(path) &&
-                ServerProperties.Read(path).TryGetValue("default-player-permission-level", out var value) && value.Length > 0)
+                ServerProperties.Read(path).TryGetValue(NewWorldDialog.DefaultPermission, out var value) && value.Length > 0)
                 return value.ToLowerInvariant();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }

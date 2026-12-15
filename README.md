@@ -212,6 +212,8 @@ Changes are saved to the file straight away, and the previous file is backed up 
 | Server | Server name | `server-name` | any text without `;` |
 | | Max players | `max-players` | 1 or more (default 10) |
 | | Allow list | `allow-list` | on: only players in `allowlist.json` can join |
+| | Default Player Permission | `default-player-permission-level` | visitor, member (default), operator: for players without a permission of their own |
+| | Force texture packs | `texturepack-required` | on: players must use the world's texture packs to join (default off) |
 | Gameplay | Game mode | `gamemode` | survival, creative, adventure |
 | | Force game mode | `force-gamemode` | on: always use the game mode above |
 | | Difficulty | `difficulty` | peaceful, easy, normal, hard |

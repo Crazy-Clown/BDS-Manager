@@ -14,6 +14,8 @@ public sealed class NewWorldDialog : Form
     public const string AllowCheats = "allow-cheats";
     public const string MaxPlayers = "max-players";
     public const string AllowList = "allow-list";
+    public const string DefaultPermission = "default-player-permission-level";
+    public const string ForceTexturePacks = "texturepack-required";
     public const string ViewDistance = "view-distance";
     public const string TickDistance = "tick-distance";
 
@@ -28,6 +30,8 @@ public sealed class NewWorldDialog : Form
     private readonly TextBox _serverNameBox = new() { Width = 280 };
     private readonly NumericUpDown _maxPlayers = new() { Minimum = 1, Maximum = 1000, Width = 90 };
     private readonly CheckBox _allowList = new() { Text = "Only players in allowlist.json can join", AutoSize = true };
+    private readonly ComboBox _defaultPermission = Choice(PlayerLists.Visitor, PlayerLists.Member, PlayerLists.Operator);
+    private readonly CheckBox _forceTexturePacks = new() { Text = "Players must use the world's texture packs", AutoSize = true };
     // Gameplay
     private readonly ComboBox _gameMode = Choice("survival", "creative", "adventure");
     private readonly CheckBox _forceGameMode = new() { Text = "Always use the game mode above", AutoSize = true };
@@ -65,6 +69,8 @@ public sealed class NewWorldDialog : Form
         [AllowCheats] = Bool(_allowCheats.Checked),
         [MaxPlayers] = ((int)_maxPlayers.Value).ToString(),
         [AllowList] = Bool(_allowList.Checked),
+        [DefaultPermission] = (string)_defaultPermission.SelectedItem!,
+        [ForceTexturePacks] = Bool(_forceTexturePacks.Checked),
         [ServerProperties.ServerPort] = ((int)_serverPort.Value).ToString(),
         [ViewDistance] = ((int)_viewDistance.Value).ToString(),
         [TickDistance] = ((int)_tickDistance.Value).ToString(),
@@ -114,6 +120,9 @@ public sealed class NewWorldDialog : Form
         _allowCheats.Checked = IsTrue(Get(current, AllowCheats, "false"));
         _maxPlayers.Value = Clamp(Get(current, MaxPlayers, "10"), _maxPlayers, 10);
         _allowList.Checked = IsTrue(Get(current, AllowList, "false"));
+        Select(_defaultPermission, PlayerLists.Member); // the server's default, kept if the file has anything else
+        Select(_defaultPermission, Get(current, DefaultPermission, PlayerLists.Member));
+        _forceTexturePacks.Checked = IsTrue(Get(current, ForceTexturePacks, "false"));
         _serverPort.Value = Clamp(Get(current, ServerProperties.ServerPort, "19132"), _serverPort, 19132);
         _viewDistance.Value = Clamp(Get(current, ViewDistance, "32"), _viewDistance, 32);
         _tickDistance.Value = Clamp(Get(current, TickDistance, "4"), _tickDistance, 4);
@@ -171,6 +180,12 @@ public sealed class NewWorldDialog : Form
             "More players need more memory and bandwidth.");
         AddSetting(server, "Allow list", _allowList,
             "allow-list. On: only players listed in allowlist.json can join. Off: anyone can join. On or off.");
+        AddSetting(server, "Default Player Permission", _defaultPermission,
+            "default-player-permission-level. What players can do unless they have their own permission on the Permissions tab: " +
+            "Visitor (look around only), Member (play normally; default) or Operator (full control, including commands).");
+        AddSetting(server, "Force texture packs", _forceTexturePacks,
+            "texturepack-required. On: players must accept the world's texture (resource) packs to join. " +
+            "Off: players can choose not to use them. On or off; default off.");
 
         var gameplay = Section(sections, "Gameplay");
         AddSetting(gameplay, "Game mode", _gameMode,

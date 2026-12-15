@@ -220,7 +220,7 @@ public sealed partial class MainForm
         SetAbout("Difficulty", Title(Prop("difficulty")));
         SetAbout("Cheats", Prop("allow-cheats", "false") == "true" ? "Allowed" : "Off");
         SetAbout("Max players", Prop("max-players"));
-        SetAbout("Default permission", Title(Prop("default-player-permission-level")));
+        SetAbout("Default permission", Title(Prop(NewWorldDialog.DefaultPermission)));
         SetAbout("View distance", $"{Prop("view-distance")} chunks (tick distance: {Prop(NewWorldDialog.TickDistance, "4")} chunks)");
         int? listed = null, operators = null;
         if (dir != null)
