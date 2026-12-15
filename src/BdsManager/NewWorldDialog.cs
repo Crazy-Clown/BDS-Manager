@@ -202,7 +202,7 @@ public sealed class NewWorldDialog : Form
             "Optional. Only if your router maps to different ports on this PC; it must have the same number of ports " +
             "as the UDP ports. Leave blank to use the same range.");
 
-        var scroller = new Panel { Dock = DockStyle.Fill, AutoScroll = true };
+        var scroller = new LiveScrollPanel { Dock = DockStyle.Fill };
         scroller.Controls.Add(sections);
 
         var ok = new Button { Text = editing ? "Save Changes" : "Create World", AutoSize = true, Padding = new Padding(10, 2, 10, 2) };

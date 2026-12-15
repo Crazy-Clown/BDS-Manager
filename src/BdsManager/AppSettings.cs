@@ -86,7 +86,7 @@ public sealed class AppSettings
     /// <summary>
     /// "Keep the public IP up to date automatically" on the Public Access tab: when on, the public IP is looked up each
     /// time BDS Manager starts and every 24 hours, and server-public-ip is updated silently if it changed.
-    /// Off by default; when off, the public IP is never looked up automatically.
+    /// Off by default; when off, server-public-ip is never changed automatically (the About tab still looks the IP up to show it).
     /// </summary>
     public bool AutoUpdatePublicIp { get; set; }
 

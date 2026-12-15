@@ -23,6 +23,9 @@ public sealed partial class MainForm
     private string? _aboutPublicIp;
     private DateTime _aboutPublicIpAt;
     private bool _aboutSlowRunning;
+    private bool _aboutSlowAgain; // asked for while already running: run once more afterwards
+    private bool _aboutForceIp;   // ... including the public IP (Refresh)
+    private (string Exe, int Tcp, string? Udp)? _aboutFirewallFor; // what the Firewall row shown was checked against
     private (string Folder, long Size)? _aboutWorldSize;
 
     private TabPage BuildAboutTab()
@@ -134,10 +137,27 @@ public sealed partial class MainForm
 
     // ───────────────────────────── Quick facts (read straight away) ─────────────────────────────
 
-    /// <summary>Refreshes the facts that are quick to read. Does nothing while another tab is shown.</summary>
-    private void RefreshAbout()
+    /// <summary>
+    /// Fills the tab in the background just after BDS Manager starts, so everything is there when it is first opened.
+    /// Opening the tab still refreshes it.
+    /// </summary>
+    private void PreloadAbout()
     {
-        if (!AboutShown) return;
+        var timer = new System.Windows.Forms.Timer { Interval = 300 }; // once the window is on screen
+        timer.Tick += async (_, _) =>
+        {
+            timer.Stop();
+            timer.Dispose();
+            RefreshAbout(evenIfHidden: true);
+            await RefreshAboutSlowAsync(forcePublicIp: false, evenIfHidden: true);
+        };
+        timer.Start();
+    }
+
+    /// <summary>Refreshes the facts that are quick to read. Does nothing while another tab is shown, unless asked to.</summary>
+    private void RefreshAbout(bool evenIfHidden = false)
+    {
+        if (!AboutShown && !evenIfHidden) return;
 
         // BDS Manager
         SetAbout("Version", Application.ProductVersion.Split('+')[0]);
@@ -284,10 +304,16 @@ public sealed partial class MainForm
 
     // ───────────────────────────── Slower facts (read in the background) ─────────────────────────────
 
-    /// <summary>Public IP, firewall rules, world size and backups. The public IP is looked up again after 10 minutes, or on Refresh.</summary>
-    private async Task RefreshAboutSlowAsync(bool forcePublicIp)
+    /// <summary>Public IP, firewall rules, world size and backups. The public IP is looked up again after 10 minutes, or on Refresh. What is shown stays until the new answer arrives.</summary>
+    private async Task RefreshAboutSlowAsync(bool forcePublicIp, bool evenIfHidden = false)
     {
-        if (!AboutShown || _aboutSlowRunning) return;
+        if (!AboutShown && !evenIfHidden) return;
+        if (_aboutSlowRunning)
+        {
+            _aboutSlowAgain = true;
+            _aboutForceIp |= forcePublicIp;
+            return;
+        }
         _aboutSlowRunning = true;
         try
         {
@@ -300,10 +326,12 @@ public sealed partial class MainForm
             var udpOk = TryGetFirewallUdpPorts(out var udp, out _);
 
             var needIp = forcePublicIp || _aboutPublicIp == null || DateTime.Now - _aboutPublicIpAt > AboutPublicIpMaxAge;
-            if (needIp) SetAbout("Public IP", "Finding…", SystemColors.GrayText);
-            SetAbout("Firewall", "Checking…", SystemColors.GrayText);
+            if (_aboutPublicIp == null || forcePublicIp) SetAbout("Public IP", "Finding…", SystemColors.GrayText);
+            (string, int, string?)? firewallFor = exe != null ? (exe, tcpPort, udpOk ? udp?.ToString() : "invalid") : null;
+            if (_aboutFirewallFor != firewallFor || forcePublicIp) SetAbout("Firewall", "Checking…", SystemColors.GrayText);
 
-            var ipTask = needIp ? NetworkInfo.GetPublicIpAsync(Http, _settings.PublicIpV6) : null;
+            var ipv6 = _settings.PublicIpV6;
+            var ipTask = needIp ? NetworkInfo.GetPublicIpAsync(Http, ipv6) : null;
             var firewallTask = exe != null ? FirewallRules.QueryAsync(exe) : Task.FromResult<IReadOnlyList<FirewallRuleInfo>?>(null);
             var filesTask = Task.Run(() =>
             {
@@ -339,8 +367,12 @@ public sealed partial class MainForm
             {
                 try
                 {
-                    _aboutPublicIp = (await ipTask).ToString();
-                    _aboutPublicIpAt = DateTime.Now;
+                    var found = (await ipTask).ToString();
+                    if (ipv6 == _settings.PublicIpV6) // otherwise IPv4/IPv6 was switched meanwhile: look it up again next time
+                    {
+                        _aboutPublicIp = found;
+                        _aboutPublicIpAt = DateTime.Now;
+                    }
                 }
                 catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException or TaskCanceledException)
                 {
@@ -351,6 +383,7 @@ public sealed partial class MainForm
             UpdateAboutConnect(ReadPropertiesForAbout(), NetworkInfo.GetLocalIPv4()?.ToString());
 
             var rules = await firewallTask;
+            _aboutFirewallFor = rules != null ? firewallFor : null;
             if (exe == null)
             {
                 SetAbout("Firewall", "—");
@@ -380,6 +413,10 @@ public sealed partial class MainForm
         {
             _aboutSlowRunning = false;
         }
+        if (!_aboutSlowAgain) return;
+        var forceIp = _aboutForceIp;
+        _aboutSlowAgain = _aboutForceIp = false;
+        await RefreshAboutSlowAsync(forceIp);
     }
 
     private string? WorldFolderShown() =>

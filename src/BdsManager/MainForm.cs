@@ -136,6 +136,7 @@ public sealed partial class MainForm : Form
             if (_settings.CheckForUpdatesOnStartup) await CheckForUpdatesAsync(userInitiated: false, atStartup: true);
         };
         startupCheck.Start();
+        PreloadAbout();
         _checkTimer.Interval = (int)AutoCheckTimerTick.TotalMilliseconds;
         _checkTimer.Tick += async (_, _) =>
         {
@@ -1481,7 +1482,7 @@ public sealed partial class MainForm : Form
 
     private static TabPage TabWith(string title, params Control[] groups)
     {
-        var page = new TabPage(title) { AutoScroll = true, Padding = new Padding(6), UseVisualStyleBackColor = true };
+        var page = new LiveScrollTabPage(title) { Padding = new Padding(6), UseVisualStyleBackColor = true };
         var stack = new TableLayoutPanel
         {
             ColumnCount = 1,

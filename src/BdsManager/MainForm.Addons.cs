@@ -89,7 +89,7 @@ public sealed partial class MainForm
     /// <summary>The Addons tab: import at the top, then the resource packs and behavior packs of the active world.</summary>
     private TabPage BuildAddonsTab()
     {
-        var page = new TabPage("Addons") { Padding = new Padding(6), UseVisualStyleBackColor = true, AutoScroll = true };
+        var page = new LiveScrollTabPage("Addons") { Padding = new Padding(6), UseVisualStyleBackColor = true };
         var stack = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3 };
         stack.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         stack.RowStyles.Add(new RowStyle(SizeType.AutoSize));

@@ -146,7 +146,7 @@ If the local ports differ, both ranges are written (`server-udp-ports=21200-2122
   - Both kinds go in `server-public-ip`, which holds one address. With an IPv6 address there, players who only have IPv4 may not be able to join, so IPv4 suits most servers.
   - Switching doesn't change `server.properties` by itself; click **Apply to server.properties**. If automatic updates are on, the next check writes the kind you chose.
   - An IPv6 address belongs to one PC, so detect it on the PC that runs the server. Allow the ports in the router's IPv6 firewall instead of forwarding them. Windows may use a temporary IPv6 address that changes regularly; if so, type in the PC's permanent one and leave automatic updates off.
-- **Keep the public IP up to date automatically** (off by default): when ticked, BDS Manager looks up your public IP each time it starts and every 24 hours while it runs. If the IP has changed, it updates `server-public-ip` silently (uncommenting the line if needed), without asking. When unticked, the public IP is never looked up automatically.
+- **Keep the public IP up to date automatically** (off by default): when ticked, BDS Manager looks up your public IP each time it starts and every 24 hours while it runs. If the IP has changed, it updates `server-public-ip` silently (uncommenting the line if needed), without asking. When unticked, `server-public-ip` is never changed automatically. (BDS Manager still looks up the IP once when it starts, only to show it on the **About** tab.)
   - Only the IP is changed. The UDP port ranges are kept exactly as they are written, `server-port` is never touched, and no firewall rules are changed.
   - Before each change, the previous `server.properties` is copied to `Data\public-ip-backups\<timestamp>`. That folder is separate from the install backups, so these copies never push an install backup out, and they are never deleted or overwritten. World backups are not touched.
   - If the server is running, it picks up the new address the next time it starts; the log says so.
@@ -312,7 +312,7 @@ The server loads packs when it starts. If it's running, changes take effect the 
 
 ### About
 
-The **About** tab is an overview of the whole setup, refreshed whenever you open the tab (and every few seconds while it's open):
+The **About** tab is an overview of the whole setup. It's filled in the background just after BDS Manager starts, so it's ready when you open it, and refreshed whenever you open the tab (and every few seconds while it's open):
 
 - **BDS Manager:** its version, where it's running from, its `Data` folder, whether update checks are automatic, and whether it's running as administrator.
 - **Bedrock Dedicated Server:** the server folder, the installed server version (and whether an update is available), whether the server is running and for how long, the server name, its ports, and the backups (how many, their total size, the newest, and whether automatic backups are on).
@@ -373,6 +373,7 @@ Run `BDS-Manager.exe --minimized` to start it in the tray, for example from your
 | `src/BdsManager/MainForm.Addons.cs` | The Addons tab: importing packs, load order and removing packs |
 | `src/BdsManager/AddonPacks.cs` | Reads pack manifests, extracts `.mcaddon` / `.mcpack` files, and reads and writes `world_resource_packs.json` / `world_behavior_packs.json` |
 | `src/BdsManager/MainForm.About.cs` | The About tab: overview of BDS Manager, the server, the world, the network and this PC |
+| `src/BdsManager/LiveScroll.cs` | Scrolling areas that move while the scroll bar is dragged, also over Remote Desktop |
 | `src/BdsManager/AboutInfo.cs` | Opens a file in a text editor, and reads facts about this PC for the About tab |
 | `src/BdsManager/Prompt.cs` | Questions and messages, opened in the middle of the app |
 | `src/BdsManager/RecycleBin.cs` | Sends deleted worlds and backups to the Recycle Bin |

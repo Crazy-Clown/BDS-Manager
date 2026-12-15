@@ -113,7 +113,7 @@ public sealed partial class MainForm
     /// <summary>The Backups tab: settings at the top, and the backup list filling the rest of the tab.</summary>
     private TabPage BuildBackupsTab()
     {
-        var page = new TabPage("Backups") { Padding = new Padding(6), UseVisualStyleBackColor = true, AutoScroll = true };
+        var page = new LiveScrollTabPage("Backups") { Padding = new Padding(6), UseVisualStyleBackColor = true };
         var stack = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2 };
         stack.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         stack.RowStyles.Add(new RowStyle(SizeType.AutoSize));
