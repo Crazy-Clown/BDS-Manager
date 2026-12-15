@@ -4,6 +4,64 @@ A Windows tray app for running a Minecraft Bedrock Dedicated Server (BDS): it ke
 
 > **Formerly BDS-Updater.** Version 2.0 renamed the app to BDS Manager. To upgrade, quit BDS-Updater (tray icon → Exit), put `BDS-Manager.exe` in the same folder as `BDS-Updater.exe`, and start it: it uses the same `Data` folder, so your settings, server folder and backups carry on. Your Windows Firewall rules are recognised and replaced the next time they are updated. Delete `BDS-Updater.exe` once BDS Manager is running. BDS Manager won't start while BDS-Updater is still running, so the two never control the same server.
 
+## Screenshots
+
+Shown in dark mode, with a made-up server, players and addresses. Dark mode is optional: tick **Dark mode** at the top right.
+
+**Server**
+
+The server at a glance: installed and latest versions, who is online, uptime and the world that is loaded, with buttons to start and stop it. **Bedrock Server Updater** checks minecraft.net and installs new server versions, automatically if you like. **Overwrite during update** chooses which settings files an update may replace; left unticked, your changes are kept.
+
+<img src="docs/screenshots/server.png" alt="BDS Manager: Server" width="700">
+
+**Console**
+
+The server's live console together with BDS Manager's own activity log. Type server commands at the bottom and click **Send**. **Open Logs** opens the daily log files, kept for 30 days.
+
+<img src="docs/screenshots/console.png" alt="BDS Manager: Console" width="700">
+
+**Worlds**
+
+Every world on the server, with its seed, when it was created and last played, and its latest backup. Load a different world, create, edit, back up or delete one, or open its folder.
+
+<img src="docs/screenshots/worlds.png" alt="BDS Manager: Worlds" width="700">
+
+**New World and Edit World**
+
+The main `server.properties` settings in one form, each with a short explanation and its allowed values: server name, max players, allow list, default permission, texture packs, game mode, difficulty, view and tick distance, ports and more.
+
+<img src="docs/screenshots/edit-world.png" alt="BDS Manager: New World and Edit World" width="700">
+
+**Permissions**
+
+Turn players into operators, members or visitors, see who is online and who is on the allowlist, and kick players. **Show Allowlist** opens the list of who may join.
+
+<img src="docs/screenshots/permissions.png" alt="BDS Manager: Permissions" width="700">
+
+**Addons**
+
+Import `.mcaddon`, `.mcpack` and `.zip` add-ons into the active world. Put resource and behavior packs in the order they should load, turn them on or off, or remove them.
+
+<img src="docs/screenshots/addons.png" alt="BDS Manager: Addons" width="700">
+
+**Public Access**
+
+Everything needed to let friends join over the internet: detect your public IP (IPv4 or IPv6), set the ports, update the Windows Firewall rules, and see exactly what to forward on your router.
+
+<img src="docs/screenshots/public-access.png" alt="BDS Manager: Public Access" width="700">
+
+**Backups**
+
+Back up worlds by hand or on a schedule, even while the server is running. Incremental backups store only what changed since the last one. Restore any saved backup from the list.
+
+<img src="docs/screenshots/backups.png" alt="BDS Manager: Backups" width="700">
+
+**About**
+
+An overview of BDS Manager, the server, the loaded world, the network and the PC, with quick links to the folders you need. BDS Manager's own updates are here too: it checks GitHub and can update itself.
+
+<img src="docs/screenshots/about.png" alt="BDS Manager: About" width="700">
+
 ## What it does
 
 - **Keeps its own data next to the exe.** Settings, downloads, install backups, file hashes and (by default) world backups are kept in a `Data` folder beside `BDS-Manager.exe`, so the app and its data can be moved or copied together. Paths such as `Data\downloads` below are inside that folder.
