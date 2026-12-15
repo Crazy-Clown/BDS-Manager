@@ -108,6 +108,31 @@ public sealed class LangTests : IDisposable
         Assert.Equal("Start Server", Lang.T("Start Server"));
     }
 
+    [Theory]
+    [InlineData("de-DE", "german")]
+    [InlineData("de-AT", "german")]
+    [InlineData("fr-CA", "french")]
+    [InlineData("es-MX", "spanish")]
+    [InlineData("en-US", "english")]
+    [InlineData("pt-BR", "brazilian")]   // a file for that very country
+    [InlineData("pt-PT", "portuguese")]  // a file for the language in general
+    [InlineData("zh-CN", "chinese")]     // a file for another country, rather than English
+    [InlineData("ja-JP", "english")]     // no such language
+    [InlineData("", "english")]
+    public void The_language_of_Windows_is_found(string windows, string expected)
+    {
+        Lang.Choice[] own = [new("brazilian", "Português (Brasil)", "pt-BR"), new("portuguese", "Português", "pt"), new("chinese", "中文", "zh-TW"), new("odd", "Odd")];
+        Assert.Equal(expected, Lang.ForWindows([.. own, .. Lang.Choices()], System.Globalization.CultureInfo.GetCultureInfo(windows)).File);
+    }
+
+    [Fact]
+    public void Without_a_chosen_language_that_of_Windows_is_used()
+    {
+        Assert.Equal("", new AppSettings().Language);
+        Assert.Null(Lang.Use(""));
+        Assert.Equal(Lang.ForWindows().File, Lang.Current);
+    }
+
     [Fact]
     public void A_text_with_an_unknown_placeholder_is_not_used()
     {

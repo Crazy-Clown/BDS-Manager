@@ -246,15 +246,29 @@ internal sealed class OreComboBox : ComboBox
 
     private int U(int units) => LogicalToDeviceUnits(units);
 
+    // The choice when the list was opened. While it is open, SelectedIndex follows the mouse, and the tick must not.
+    private int _chosen = -1;
+
+    protected override void OnDropDown(EventArgs e) { _chosen = SelectedIndex; base.OnDropDown(e); }
+
     private void ScaleItems()
     {
         if (IsHandleCreated && ItemHeight != U(RowUnits)) ItemHeight = U(RowUnits);
         PlaceEdit();
     }
 
-    protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); ScaleItems(); }
+    protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); ScaleItems(); RemoveListBorder(); }
     protected override void OnDpiChangedAfterParent(EventArgs e) { base.OnDpiChangedAfterParent(e); ScaleItems(); }
     protected override void OnResize(EventArgs e) { base.OnResize(e); PlaceEdit(); }
+
+    /// <summary>Takes away the line around the open list, which Windows draws in its accent colour (blue).</summary>
+    private void RemoveListBorder()
+    {
+        const int style = -16, border = 0x00800000;
+        var info = new ComboBoxInfo { Size = Marshal.SizeOf<ComboBoxInfo>() };
+        if (GetComboBoxInfo(Handle, ref info) && info.List != 0) _ = SetWindowLong(info.List, style, GetWindowLong(info.List, style) & ~border);
+    }
+
     protected override void OnFontChanged(EventArgs e) { base.OnFontChanged(e); PlaceEdit(); }
 
     /// <summary>The text of a box that can be typed in, centred inside the drawn frame.</summary>
@@ -267,7 +281,8 @@ internal sealed class OreComboBox : ComboBox
         _editFont = Font.ToHfont();
         _ = SendMessage(info.Item, 0x0030, _editFont, 1); // WM_SETFONT: the text box inside starts with Windows' own font
         if (old != 0) _ = DeleteObject(old);
-        MoveWindow(info.Item, U(10), (Height - FontHeight) / 2, Math.Max(0, Width - U(44)), FontHeight, true);
+        var height = FontHeight + U(4); // room for the whole cursor, or bits of it stay behind when it blinks
+        MoveWindow(info.Item, U(10), (Height - height) / 2, Math.Max(0, Width - U(44)), height, true);
     }
 
     /// <summary>Gives the typed text its colours: Windows Forms leaves that out for a control that paints itself.</summary>
@@ -303,7 +318,7 @@ internal sealed class OreComboBox : ComboBox
         var r = ClientRectangle;
         Ore.Fill(g, Ore.Page, r);
         Ore.Frame(g, Ore.PageLight, Rectangle.Inflate(r, -t, -t), t);
-        Ore.Frame(g, (Focused || DroppedDown) && Enabled ? Color.White : Ore.Outline, r, t);
+        Ore.Frame(g, Focused && ShowFocusCues && Enabled ? Color.White : Ore.Outline, r, t); // white for the keyboard only
         Ore.Glyph(g, Ore.Chevron, Enabled ? Ore.Text : Ore.Faint, new Rectangle(r.Right - U(32), r.Y, U(28), r.Height), Math.Max(1, U(3) / 2));
         if (DropDownStyle != ComboBoxStyle.DropDownList || SelectedIndex < 0) return;
         Ore.DrawText(g, GetItemText(SelectedItem) ?? "", Font, new Rectangle(r.X + U(8), r.Y, r.Width - U(40), r.Height), Enabled ? Ore.Text : Ore.Faint,
@@ -312,11 +327,11 @@ internal sealed class OreComboBox : ComboBox
 
     protected override void OnDrawItem(DrawItemEventArgs e)
     {
-        if (e.Index < 0) return;
+        if (e.Index < 0 || (e.State & DrawItemState.ComboBoxEdit) != 0) return; // the box itself is drawn in OnPaint
         var r = e.Bounds;
         Ore.Fill(e.Graphics, (e.State & DrawItemState.Selected) != 0 ? Ore.HeaderLip : Ore.ListItem, r);
         Ore.Fill(e.Graphics, Ore.HeaderLip, r.X, r.Bottom - 1, r.Width, 1);
-        if (e.Index == SelectedIndex)
+        if (e.Index == _chosen)
             Ore.Glyph(e.Graphics, Ore.Tick, Ore.Text, new Rectangle(r.Right - U(26), r.Y, U(22), r.Height), Math.Max(1, U(3) / 2));
         Ore.DrawText(e.Graphics, GetItemText(Items[e.Index]) ?? "", Font, new Rectangle(r.X + U(8), r.Y, r.Width - U(36), r.Height), Ore.Text,
             TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
@@ -342,6 +357,8 @@ internal sealed class OreComboBox : ComboBox
     [DllImport("user32.dll", EntryPoint = "SendMessageW")] private static extern nint SendMessage(nint window, int message, nint wParam, nint lParam);
     [DllImport("gdi32.dll")] private static extern nint CreateSolidBrush(int colour);
     [DllImport("user32.dll")] private static extern bool GetComboBoxInfo(nint combo, ref ComboBoxInfo info);
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongW")] private static extern int GetWindowLong(nint window, int index);
+    [DllImport("user32.dll", EntryPoint = "SetWindowLongW")] private static extern int SetWindowLong(nint window, int index, int value);
     [DllImport("user32.dll")] private static extern bool MoveWindow(nint window, int x, int y, int width, int height, bool repaint);
 }
 

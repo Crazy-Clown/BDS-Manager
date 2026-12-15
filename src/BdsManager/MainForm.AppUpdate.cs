@@ -102,13 +102,28 @@ public sealed partial class MainForm
         _appUpdateButton.MinimumSize = _appNotesButton.MinimumSize = new Size(0, _appCheckButton.Height);
         _appUpdateButton.Visible = _appNotesButton.Visible = _appUpdateNotice.Visible = available;
         _appUpdateButton.Enabled = !_appUpdateInstalling;
-        _appCheckButton.Enabled = !_appUpdateChecking && !_appUpdateInstalling;
+        _appCheckButton.Enabled = _trayAppUpdate.Enabled = !_appUpdateChecking && !_appUpdateInstalling;
     }
 
     /// <summary>At start-up and every minute after: checks GitHub if automatic updates are on and 24 hours have passed.</summary>
     private async Task AutoCheckAppUpdateAsync()
     {
         if (_settings.CheckForAppUpdates && DateTime.Now >= _nextAppUpdateCheck) await CheckAppUpdateAsync();
+    }
+
+    /// <summary>The tray menu's check: opens the window and says what was found, or offers the update.</summary>
+    private async Task CheckAppUpdateFromTrayAsync()
+    {
+        if (_appUpdateChecking || _appUpdateInstalling) return;
+        ShowMainWindow();
+        await CheckAppUpdateAsync();
+        if (_appUpdateFailed) Error(T("Couldn't check GitHub (no internet connection?)"));
+        else if (_appUpdate == null) Info(T($"You have the latest version of BDS Manager, {AppUpdate.Current}."));
+        else
+        {
+            ShowAppUpdate();
+            await InstallAppUpdateAsync(); // asks first
+        }
     }
 
     /// <summary>Looks for a newer BDS Manager. Never opens a window: the notice and the About page show the result.</summary>

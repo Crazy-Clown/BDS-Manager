@@ -22,8 +22,8 @@ public static partial class Lang
     private const string ResourcePrefix = "BdsManager.languages.";
     private const string OfficialFolder = "official";
 
-    /// <summary>A language file: its file name without .json, and the language's own name for itself.</summary>
-    public sealed record Choice(string File, string Name);
+    /// <summary>A language file: its file name without .json, the language's own name for itself, and its code ("de").</summary>
+    public sealed record Choice(string File, string Name, string? Culture = null);
 
     /// <summary>One English text as the code has it ("{0} of {1}"), with its key and its placeholders' names.</summary>
     private sealed record Source(string Key, string Text, string[] Names);
@@ -332,18 +332,39 @@ public static partial class Lang
     {
         var found = new Dictionary<string, Choice>(StringComparer.OrdinalIgnoreCase);
         foreach (var file in Official)
-            found[file] = new Choice(file, NameOf(Parse(ReadOfficial(file)!)!, file));
+        {
+            var root = Parse(ReadOfficial(file)!)!;
+            found[file] = new Choice(file, NameOf(root, file), Text(root, "culture"));
+        }
         try
         {
             foreach (var path in Directory.Exists(Folder) ? Directory.GetFiles(Folder, "*.json") : [])
             {
                 var file = Path.GetFileNameWithoutExtension(path);
-                try { if (Parse(File.ReadAllText(path)) is { } root && root["texts"] is JsonObject) found[file] = new Choice(file, NameOf(root, file)); }
+                try { if (Parse(File.ReadAllText(path)) is { } root && root["texts"] is JsonObject) found[file] = new Choice(file, NameOf(root, file), Text(root, "culture")); }
                 catch (JsonException) { } // not a language file, or damaged: the official one stays listed
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         return [.. found.Values.OrderBy(c => c.File.Equals(English, StringComparison.OrdinalIgnoreCase) ? 0 : 1).ThenBy(c => c.Name, StringComparer.CurrentCultureIgnoreCase)];
+    }
+
+    /// <summary>The language Windows is shown in, as it was when BDS Manager started.</summary>
+    private static readonly CultureInfo WindowsLanguage = CultureInfo.CurrentUICulture;
+
+    /// <summary>The choice that goes with the language of Windows; English if there is none.</summary>
+    public static Choice ForWindows() => ForWindows(Choices(), WindowsLanguage);
+
+    /// <summary>"pt-BR" is matched first as it is and then as "pt", with a file for "pt" before one for another country.</summary>
+    internal static Choice ForWindows(IReadOnlyList<Choice> choices, CultureInfo windows)
+    {
+        static bool Same(string? a, string b) => string.Equals(a?.Replace('_', '-'), b, StringComparison.OrdinalIgnoreCase);
+        for (var culture = windows; culture.Name.Length > 0; culture = culture.Parent) // pt-BR, then pt
+            if (choices.FirstOrDefault(c => Same(c.Culture, culture.Name)) is { } match) return match;
+        var language = windows.TwoLetterISOLanguageName;
+        return choices.FirstOrDefault(c => Same(c.Culture?.Split('-', '_')[0], language))
+            ?? choices.FirstOrDefault(c => Same(c.File, English))
+            ?? new Choice(English, "English", "en");
     }
 
     /// <summary>Copies the official files to the languages folder. Returns what went wrong, for the log.</summary>
@@ -362,11 +383,12 @@ public static partial class Lang
 
     /// <summary>
     /// Switches to a language. The file in the languages folder is used, or the official one if that is missing or can't
-    /// be read; English if there is neither. Returns what went wrong, for the log; null if all is well.
+    /// be read; English if there is neither. Empty: the language of Windows. Returns what went wrong, for the log; null if
+    /// all is well.
     /// </summary>
     public static string? Use(string? file)
     {
-        file = string.IsNullOrWhiteSpace(file) ? English : file;
+        file = string.IsNullOrWhiteSpace(file) ? ForWindows().File : file;
         string? problem = null;
         if (file.AsSpan().IndexOfAny(Path.GetInvalidFileNameChars()) < 0)
         {

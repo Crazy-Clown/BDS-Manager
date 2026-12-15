@@ -78,7 +78,8 @@ public sealed partial class MainForm : OreForm
     private readonly OreButton _openLogsButton = new() { Text = T("Open Logs"), AutoSize = true, Margin = new Padding(8, 3, 3, 3) };
 
     // Tray menu items whose state changes
-    private readonly ToolStripMenuItem _trayUpdate = new(T("Check for Updates"));
+    private readonly ToolStripMenuItem _trayUpdate = new(T("Check for Server Updates"));
+    private readonly ToolStripMenuItem _trayAppUpdate = new(T("Check for BDS Manager Updates"));
     private readonly ToolStripMenuItem _trayInstallPending = new() { Visible = false };
     private readonly ToolStripMenuItem _trayStart = new(T("Start Server"));
     private readonly ToolStripMenuItem _trayStop = new(T("Stop Server"));
@@ -325,6 +326,8 @@ public sealed partial class MainForm : OreForm
         menu.Items.Add(_trayUpdate);
         _trayInstallPending.Click += async (_, _) => await InstallPendingAsync();
         menu.Items.Add(_trayInstallPending);
+        _trayAppUpdate.Click += async (_, _) => await CheckAppUpdateFromTrayAsync();
+        menu.Items.Add(_trayAppUpdate);
         menu.Items.Add(new ToolStripSeparator());
         _trayStart.Click += (_, _) => StartServer();
         _trayStop.Click += async (_, _) => await StopServerAsync();

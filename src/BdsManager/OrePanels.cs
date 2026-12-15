@@ -119,8 +119,16 @@ internal sealed class OreListView : ListView
 
     protected override void WndProc(ref Message m)
     {
-        const int wmPaint = 0x000F, wmPrintClient = 0x0318, wmReflectNotify = 0x204E, hotTrack = -121;
-        if (m.Msg == wmReflectNotify && Marshal.ReadInt32(m.LParam, 2 * nint.Size) == hotTrack)
+        const int wmPaint = 0x000F, wmPrintClient = 0x0318, wmReflectNotify = 0x204E, hotTrack = -121, customDraw = -12;
+        const int beforeRow = 0x10001, skipDefault = 4;
+        var notice = m.Msg == wmReflectNotify ? Marshal.ReadInt32(m.LParam, 2 * nint.Size) : 0;
+        if (notice == customDraw && View == View.Details && Marshal.ReadInt32(m.LParam, 3 * nint.Size) == beforeRow)
+        {
+            base.WndProc(ref m);    // OnDrawItem draws the row
+            m.Result = skipDefault; // and Windows adds nothing, such as a blue tint on the selected row
+            return;
+        }
+        if (notice == hotTrack)
         {
             m.Result = 1; // no blue tint on the row under the mouse
             return;
@@ -155,25 +163,31 @@ internal sealed class OreListView : ListView
         Ore.DrawText(e.Graphics, e.Header?.Text ?? "", Ore.Label, Inset(r), Ore.Text, Flags(e.Header));
     }
 
-    protected override void OnDrawItem(DrawListViewItemEventArgs e) =>
-        Ore.Fill(e.Graphics, e.Item.Selected ? Ore.GreenSkin.Face : e.ItemIndex % 2 == 0 ? Ore.Page : Ore.Row, e.Bounds);
-
-    protected override void OnDrawSubItem(DrawListViewSubItemEventArgs e)
+    /// <summary>
+    /// Draws the whole row, text and all. When the mouse moves onto a row, Windows can ask for the row without then asking
+    /// for its cells, so drawing the text in OnDrawSubItem would leave the row empty.
+    /// </summary>
+    protected override void OnDrawItem(DrawListViewItemEventArgs e)
     {
-        if (e.Item is not { } item || e.SubItem is not { } cell) return;
-        var r = e.Bounds;
-        if (e.ColumnIndex == 0)
+        var item = e.Item;
+        Ore.Fill(e.Graphics, item.Selected ? Ore.GreenSkin.Face : e.ItemIndex % 2 == 0 ? Ore.Page : Ore.Row, e.Bounds);
+        var x = e.Bounds.X;
+        for (var i = 0; i < Columns.Count; i++)
         {
-            r.Width = Columns[0].Width; // Windows gives the whole row for the first column
-            if (CheckBoxes)
+            var r = new Rectangle(x, e.Bounds.Y, Columns[i].Width, e.Bounds.Height);
+            x = r.Right;
+            if (i == 0 && CheckBoxes)
             {
                 var size = U(16);
                 OreCheckBox.PaintBox(e.Graphics, new Rectangle(r.X + U(3), r.Y + (r.Height - size) / 2, size, size), item.Checked, Enabled, false, U(1));
                 r = new Rectangle(r.X + U(18), r.Y, r.Width - U(18), r.Height);
             }
+            if (i < item.SubItems.Count)
+                Ore.DrawText(e.Graphics, item.SubItems[i].Text, item.Font, Inset(r), item.Selected ? Color.White : item.ForeColor, Flags(Columns[i]));
         }
-        Ore.DrawText(e.Graphics, cell.Text, item.Font, Inset(r), item.Selected ? Color.White : item.ForeColor, Flags(e.Header));
     }
+
+    protected override void OnDrawSubItem(DrawListViewSubItemEventArgs e) { } // already drawn with the row
 
     private Rectangle Inset(Rectangle r) => new(r.X + U(6), r.Y, Math.Max(0, r.Width - U(10)), r.Height);
 

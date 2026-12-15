@@ -62,11 +62,12 @@ public sealed partial class MainForm
         while (true)
         {
             var choices = Lang.Choices();
+            var automatic = string.IsNullOrWhiteSpace(_settings.Language);
             var buttons = choices.Select(c => new TaskDialogRadioButton(c.Name)
             {
-                Checked = c.File.Equals(Lang.Current, StringComparison.OrdinalIgnoreCase),
-            }).ToList();
-            if (buttons.Count > 0 && !buttons.Any(b => b.Checked)) buttons[0].Checked = true;
+                Checked = !automatic && c.File.Equals(Lang.Current, StringComparison.OrdinalIgnoreCase),
+            }).Prepend(new TaskDialogRadioButton(T($"Same as Windows ({Lang.ForWindows().Name})")) { Checked = automatic }).ToList();
+            if (!buttons.Any(b => b.Checked)) buttons[0].Checked = true;
             var use = new TaskDialogButton(T("Use This Language"));
             var folder = new TaskDialogButton(T("Open Languages Folder"));
             var page = new TaskDialogPage
@@ -90,17 +91,20 @@ public sealed partial class MainForm
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception) { Error(ex.Message); }
                 continue; // a file added there is listed when the question comes back
             }
-            if (answer == use && buttons.FindIndex(b => b.Checked) is >= 0 and var chosen) SwitchLanguage(choices[chosen].File);
+            if (answer == use && buttons.FindIndex(b => b.Checked) is >= 0 and var chosen) SwitchLanguage(chosen == 0 ? "" : choices[chosen - 1].File);
             return;
         }
     }
 
-    /// <summary>Changes the language straight away, in every window that is open. The same language again re-reads its file.</summary>
+    /// <summary>
+    /// Changes the language straight away, in every window that is open; empty for the language of Windows. The same
+    /// language again re-reads its file.
+    /// </summary>
     private void SwitchLanguage(string file)
     {
         var to = new Lang.Switcher();
         if (Lang.Use(file) is { } problem) Log(problem);
-        _settings.Language = Lang.Current;
+        _settings.Language = file.Length == 0 ? "" : Lang.Current;
         SaveSettings();
 
         LangForms.Switch(to, this, [_tray.ContextMenuStrip!, _worldMenu, _worldListMenu]);

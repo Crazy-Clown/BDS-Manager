@@ -47,11 +47,11 @@ Turn players into operators, members or visitors, see who is online and who is o
 
 <img src="docs/screenshots/permissions.png" alt="BDS Manager: Permissions" width="700">
 
-**Addons**
+**Add-ons**
 
 Import `.mcaddon`, `.mcpack` and `.zip` add-ons into the active world. Put resource and behavior packs in the order they should load, turn them on or off, or remove them.
 
-<img src="docs/screenshots/addons.png" alt="BDS Manager: Addons" width="700">
+<img src="docs/screenshots/addons.png" alt="BDS Manager: Add-ons" width="700">
 
 **Public Access**
 
@@ -90,7 +90,7 @@ BDS Manager in English, German, French or Spanish, switched straight away with t
   - BDS Manager needs to be able to write to the folder it runs from. If it can't, it says so and nothing changes.
 - **Reads the installed version from `bedrock_server.exe`** in your server folder (its file version), so the Server page shows the right version whether or not the server is running. If the exe is missing, it says "Not installed".
 - **Shows what the server is doing.** In the Status box on the Server page, **World** (under **Server:**) is the world the running server loaded (from its "Level Name" line) with its seed from `level.dat`; when the server is stopped it shows the world it loads next. **Players** lists who is on, counted live from the console (for a server BDS Manager runs). **Uptime** is how long the server process has been running, and since when. The big button at the top left of the window, on every page, starts the server (green **START**) or stops it (red **STOP**). **Stop Server and Quit**, at the bottom left, always asks first. If players are online, the question lists who will be disconnected, and **Cancel** is the default. If you go ahead, it saves the world, stops the server and closes BDS Manager completely, instead of leaving it in the tray. If the server isn't running, it asks before quitting. Anyone who joins while the question is open is asked about separately.
-- **Checks minecraft.net** for the latest Windows server build when you click **Check for Updates** (the big button in the **Bedrock Server Updater** section of the Server page, or in the tray menu). While a newer version is known, the big button says **Update Available** instead. If you're already up to date, it says so (including when the server is running) and offers **Reinstall Anyway** to download and install the same version again, for example to repair the server's files.
+- **Checks minecraft.net** for the latest Windows server build when you click **Check for Updates** (the big button in the **Bedrock Server Updater** section of the Server page, or **Check for Server Updates** in the tray menu). While a newer version is known, the big button says **Update Available** instead. If you're already up to date, it says so (including when the server is running) and offers **Reinstall Anyway** to download and install the same version again, for example to repair the server's files.
 - **Checks automatically, if you want it to.** Tick **Check for updates at start-up, and every**, under **Check for Updates** in the Bedrock Server Updater section (on by default), and BDS Manager checks each time it starts and then at the interval you choose beside it: a number and **minutes**, **hours** or **days** (24 hours unless you change it; at least 5 minutes). Untick it to check only when you click **Check for Updates**. When a newer version is found, it asks whether to update now. **Update Now** downloads it, stops the server safely and installs it, and you still confirm which settings files to keep first. If BDS Manager is in the tray, a notification appears instead; click it to be asked. However often it checks, it asks about the same version at most once every 24 hours while it's running.
 - **Installs updates by itself, if you want it to.** Tick **Install them once nobody has been online for** (under the automatic check option; off by default) and choose how long, in **minutes**, **hours** or **days** (90 minutes unless you change it). An update found by the automatic checks is then installed without any questions once the server has had nobody on it for that long:
   - BDS Manager follows players joining and leaving in the server console. The time counts from when the last player left, or from when BDS Manager started (it can't know who was on before that), so a long wait starts again whenever BDS Manager is restarted.
@@ -131,12 +131,13 @@ BDS Manager offers to set up a server in three situations, always asking first:
    - **Start Server** starts the server.
    - **Close** closes the message.
 
-The list on the left of the window has eight pages: **Server** (status, updates, files to keep), **Console** (the activity log and server console), **Worlds** (world list, loading, editing and new worlds), **Permissions** (allowlist, player permissions and kicking), **Addons** (resource and behavior packs), **Public Access** (making the server reachable online), **Backups** (backup settings, saved backups, restoring) and **About** (an overview of everything at a glance). The server's status, the **START** / **STOP** button and **Stop Server and Quit** stay beside the list whichever page is open. Ctrl+Tab and Ctrl+Shift+Tab go to the next and previous page. The **Console** page uses the whole area for the activity log and server console: type a server command at the bottom and click **Send**. By default the console shows white text on a black background, so it's easier to read. Untick **Dark console** (beside **Send**) for black text on white; the choice is remembered. **Open Logs** opens the `Data\logs` folder, where the console is saved each day (see [Log files and server warnings](#log-files-and-server-warnings)).
+The list on the left of the window has eight pages: **Server** (status, updates, files to keep), **Console** (the activity log and server console), **Worlds** (world list, loading, editing and new worlds), **Permissions** (allowlist, player permissions and kicking), **Add-ons** (resource and behavior packs), **Public Access** (making the server reachable online), **Backups** (backup settings, saved backups, restoring) and **About** (an overview of everything at a glance). The server's status, the **START** / **STOP** button and **Stop Server and Quit** stay beside the list whichever page is open. Ctrl+Tab and Ctrl+Shift+Tab go to the next and previous page. The **Console** page uses the whole area for the activity log and server console: type a server command at the bottom and click **Send**. By default the console shows white text on a black background, so it's easier to read. Untick **Dark console** (beside **Send**) for black text on white; the choice is remembered. **Open Logs** opens the `Data\logs` folder, where the console is saved each day (see [Log files and server warnings](#log-files-and-server-warnings)).
 
 ### Language
 
 BDS Manager is available in **English**, **Deutsch**, **Français** and **Español**. Click the button with the speech bubbles at the bottom of the list on the left; it shows the language in use. The window changes straight away, without a restart.
 
+- The first time it starts, BDS Manager uses the display language of Windows if it has that language, and English if not. That is the choice **Same as Windows** in the Language window; a language you choose yourself is always kept.
 - The console, the log files, and the names of settings such as `level-name` stay in English.
 - Each language is a file in `Data\languages`: `english.json`, `german.json`, `french.json` and `spanish.json`. You can change any text in them. Choose the language again to see your changes. Your changes are kept when an update of BDS Manager brings new texts. (The `official` folder in there is BDS Manager's own copy, used to tell your changes apart.)
 - **To add a language**, copy `english.json` to a new name such as `italian.json`, change `"language"` to the language's own name and `"culture"` to its code (`it`), and translate the texts on the right. It is then in the list. Keep the parts in braces, such as `{count}`, as they are; they may be moved within the sentence. A text that is missing, or that has a wrong name in braces, is shown in English.
@@ -312,7 +313,7 @@ Changes are saved to the file straight away, and the previous file is backed up 
 
 After you confirm the changed settings, BDS Manager writes them to `server.properties`, keeping a backup of the file first. The ports stay in step with the Public Access page: whatever you enter here appears there, and the reverse. If a port changed, the Windows Firewall notice opens so the rules can be updated. Bedrock creates the world the next time the server starts, so the app offers to start or restart the server.
 
-BDS Manager also creates the new world's folder with empty `world_behavior_packs.json` and `world_resource_packs.json` files (`[]`). So if you don't start the world straight away, you can already import and order add-ons for it on the Addons page. The server then creates the world in that folder and keeps the pack lists, loading the packs from the first start.
+BDS Manager also creates the new world's folder with empty `world_behavior_packs.json` and `world_resource_packs.json` files (`[]`). So if you don't start the world straight away, you can already import and order add-ons for it on the Add-ons page. The server then creates the world in that folder and keeps the pack lists, loading the packs from the first start.
 
 Your previous world isn't deleted: set `level-name` back to its name to play it again. Names of worlds that already exist in `worlds` are refused, so an existing world can't be picked up by mistake. A folder that only holds the pack lists of a new world that was never started can be reused.
 
@@ -325,7 +326,7 @@ Your previous world isn't deleted: set `level-name` back to its name to play it 
 
 When you click **Save Changes**, the changed settings are written to `server.properties` straight away, keeping a backup of the file first. The ports stay in step with the Public Access page and the firewall, as for a new world. If the server is running, it only reads the settings when it restarts. BDS Manager lists what changed and asks whether to restart the server now for the changes to take effect. For a server started outside BDS Manager, you're told to restart it yourself.
 
-Closing the window keeps BDS Manager running in the notification area. To quit, right-click the tray icon and choose **Exit**.
+Closing the window keeps BDS Manager running in the notification area. Right-click its icon there to open the window, **Check for Server Updates**, **Check for BDS Manager Updates**, or start and stop the server. To quit, right-click the tray icon and choose **Exit**.
 
 ### Log files and server warnings
 
@@ -342,9 +343,9 @@ The list starts empty each time the server starts. The warning the server prints
 
 If `bedrock_server.exe` is already running from your server folder, BDS Manager offers to type `stop` into that server's console window. If that doesn't work (for example, the server runs as administrator or as a service), it asks before force-closing the server. You can also cancel and stop the server yourself.
 
-### Addons
+### Add-ons
 
-The **Addons** page imports resource packs and behavior packs into the active world and sets the order they load in.
+The **Add-ons** page imports resource packs and behavior packs into the active world and sets the order they load in.
 
 **To import**, click **Browse…**, choose one `.mcaddon`, `.mcpack` or `.zip` file, and check what it contains (shown under the file name). Then click **Import** and confirm:
 
@@ -469,7 +470,7 @@ Run `BDS-Manager.exe --minimized` to start it in the tray, for example from your
 | `src/BdsManager/Languages` | The official language files, one `.json` per language |
 | `src/BdsManager/DurationSetting.cs` | A number of minutes, hours or days, as chosen in the Bedrock Server Updater section |
 | `src/BdsManager/PlayerActivity.cs` | Follows players joining and leaving, and reads the server's `list` reply |
-| `src/BdsManager/MainForm.Addons.cs` | The Addons page: importing packs, load order and removing packs |
+| `src/BdsManager/MainForm.Addons.cs` | The Add-ons page: importing packs, load order and removing packs |
 | `src/BdsManager/AddonPacks.cs` | Reads pack manifests, extracts `.mcaddon` / `.mcpack` files, and reads and writes `world_resource_packs.json` / `world_behavior_packs.json` |
 | `src/BdsManager/MainForm.About.cs` | The About page: overview of BDS Manager, the server, the world, the network and this PC |
 | `src/BdsManager/LiveScroll.cs` | Scrolling areas that move while the scroll bar is dragged, also over Remote Desktop |

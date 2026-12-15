@@ -2,7 +2,7 @@ using System.Globalization;
 
 namespace BdsManager;
 
-// Addons page: importing resource and behavior packs (.mcaddon, .mcpack or .zip) into the active world, and setting the
+// Add-ons page: importing resource and behavior packs (.mcaddon, .mcpack or .zip) into the active world, and setting the
 // order they load in.
 public sealed partial class MainForm
 {
@@ -81,10 +81,10 @@ public sealed partial class MainForm
 
     // ───────────────────────────── Layout ─────────────────────────────
 
-    /// <summary>The Addons page: import at the top, then the resource packs and behavior packs of the active world.</summary>
+    /// <summary>The Add-ons page: import at the top, then the resource packs and behavior packs of the active world.</summary>
     private OrePage BuildAddonsTab()
     {
-        var page = new OrePage(T("Addons"), OreIcons.Addons);
+        var page = new OrePage(T("Add-ons"), OreIcons.Addons);
         var stack = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3 };
         stack.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         stack.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -549,7 +549,7 @@ public sealed partial class MainForm
                 ? T($"This resource pack is already in the world, using {(current != null ? SubpackName(manifest, current) : T("no subpack"))}. " +
                     $"Choose another subpack for the server to send to players, or keep the current one.")
                 : T("This resource pack comes in several versions (subpacks). Choose the one the server sends to players. " +
-                    "To change it later, right-click the pack on the Addons page and choose Change Subpack."),
+                    "To change it later, right-click the pack on the Add-ons page and choose Change Subpack."),
             Icon = TaskDialogIcon.Information,
             Buttons = { ok, keep },
             DefaultButton = ok,

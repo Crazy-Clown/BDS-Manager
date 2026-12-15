@@ -14,6 +14,27 @@ public sealed class OreTests
         Assert.Equal("Jersey 10", Ore.Hero.FontFamily.Name);
     }
 
+    /// <summary>Windows can ask for a row without asking for its cells, and the text must still be there.</summary>
+    [Fact]
+    public void A_list_row_is_drawn_with_the_text_of_every_column() => OnUiThread(() =>
+    {
+        using var list = new OreListView { Width = 600, Height = 200 };
+        list.Columns.Add("Name", 150);
+        list.Columns.Add("XUID", 200);
+        list.Columns.Add("Limit", 200);
+        list.Items.Add(new ListViewItem(["Alex", "2535400000000001", "Yes"]));
+        using var picture = new System.Drawing.Bitmap(550, 30);
+        using var g = System.Drawing.Graphics.FromImage(picture);
+        var row = new System.Drawing.Rectangle(0, 0, 550, 30);
+        typeof(OreListView).GetMethod("OnDrawItem", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(list, [new DrawListViewItemEventArgs(g, list.Items[0], row, 0, ListViewItemStates.Default)]);
+        g.Flush();
+        bool TextBetween(int from, int to) => Enumerable.Range(from, to - from).Any(x => Enumerable.Range(0, 30).Any(y => picture.GetPixel(x, y).GetBrightness() > 0.6));
+        Assert.True(TextBetween(0, 150));
+        Assert.True(TextBetween(150, 350));
+        Assert.True(TextBetween(350, 550));
+    });
+
     [Theory]
     [InlineData("20", 20)]
     [InlineData("2", 4)]     // below the minimum
