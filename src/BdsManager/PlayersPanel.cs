@@ -219,7 +219,7 @@ internal sealed class PlayersPanel : TableLayoutPanel
     private void ShowStatus(string text, bool error = false)
     {
         _status.Text = text;
-        _status.ForeColor = error ? Color.Firebrick : SystemColors.ControlText;
+        _status.ForeColor = error ? Theme.Red : SystemColors.ControlText;
     }
 
     private void UpdateButtons()

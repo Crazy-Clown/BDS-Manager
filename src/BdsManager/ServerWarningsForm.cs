@@ -153,7 +153,7 @@ public sealed class ServerWarningsForm : Form
         {
             ToolTipText = problem.Line,
         };
-        if (problem.IsError) item.ForeColor = Color.Firebrick;
+        if (problem.IsError) item.ForeColor = Theme.Red;
         _list.Items.Add(item);
         item.EnsureVisible();
         _list.Columns[2].Width = -2; // fill the rest, or fit the longest message

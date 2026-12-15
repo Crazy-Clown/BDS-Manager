@@ -24,7 +24,9 @@ public static class ServerProperties
 
     /// <summary>
     /// Returns <paramref name="content"/> with the given keys set. A key that is only present as a commented-out
-    /// placeholder ("# server-udp-ports=") is uncommented in place; keys not present at all are appended.
+    /// placeholder ("# server-udp-ports=") or with a value ("#server-public-ip=203.0.113.10") is uncommented in place; keys
+    /// not present at all are appended. If a key is set on more than one line, the extra lines are commented out, so the
+    /// server can't read an old value as well.
     /// </summary>
     public static string Apply(string content, IReadOnlyDictionary<string, string> values)
     {
@@ -36,18 +38,101 @@ public static class ServerProperties
         var remaining = new Dictionary<string, string>(values, StringComparer.OrdinalIgnoreCase);
         for (var i = 0; i < lines.Count; i++)
         {
-            if (TryParse(lines[i], out var key, out _) && remaining.Remove(key, out var value))
-                lines[i] = $"{key}={value}";
+            if (!TryParse(lines[i], out var key, out _) || !values.TryGetValue(key, out var value)) continue;
+            lines[i] = remaining.Remove(key) ? $"{key}={value}" : "#" + lines[i];
         }
         foreach (var (key, value) in values)
         {
             if (!remaining.ContainsKey(key)) continue;
             var placeholder = lines.FindIndex(l => IsPlaceholder(l, key));
+            if (placeholder < 0) placeholder = lines.FindIndex(l => IsCommentedOut(l, key));
             if (placeholder >= 0) lines[placeholder] = $"{key}={value}";
             else lines.Add($"{key}={value}");
         }
 
         return string.Join(newline, lines) + (endsWithNewline || lines.Count > 0 ? newline : "");
+    }
+
+    /// <summary>
+    /// Puts the settings in <paramref name="mine"/> into <paramref name="newVersion"/>, the file shipped with a new
+    /// server version. Null if either has no settings at all, because then there is nothing sensible to merge.
+    /// </summary>
+    public static PropertiesMerge? Merge(string mine, string newVersion)
+    {
+        // Every line of the user's, by setting: a setting on several lines keeps them all.
+        var myLines = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+        var myOrder = new List<string>();
+        foreach (var line in SplitLines(mine))
+        {
+            if (!TryParse(line, out var key, out _)) continue;
+            if (!myLines.TryGetValue(key, out var lines))
+            {
+                myLines[key] = lines = [];
+                myOrder.Add(key);
+            }
+            lines.Add(line);
+        }
+        var template = SplitLines(newVersion);
+        if (myLines.Count == 0 || !template.Any(l => TryParse(l, out _, out _))) return null;
+
+        var added = new List<string>();
+        var different = new List<string>();
+        var placed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var merged = new List<string>();
+        var active = template.Select(l => TryParse(l, out var key, out _) ? key : null).OfType<string>()
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        // Settings the new file only has commented out ("# server-public-ip=") go where that line is.
+        var placeholders = new Dictionary<int, string>();
+        foreach (var key in myOrder.Where(k => !active.Contains(k)))
+        {
+            var at = template.FindIndex(l => IsPlaceholder(l, key));
+            if (at < 0) at = template.FindIndex(l => IsCommentedOut(l, key));
+            if (at >= 0) placeholders.TryAdd(at, key);
+        }
+
+        for (var i = 0; i < template.Count; i++)
+        {
+            if (placeholders.TryGetValue(i, out var commented))
+            {
+                merged.AddRange(myLines[commented]);
+                placed.Add(commented);
+            }
+            else if (!TryParse(template[i], out var key, out var value))
+            {
+                merged.Add(template[i]);
+            }
+            else if (!myLines.TryGetValue(key, out var lines))
+            {
+                merged.Add(template[i]);
+                added.Add($"{key}={value.Trim()}");
+            }
+            else if (placed.Add(key))
+            {
+                merged.AddRange(lines);
+                TryParse(lines[^1], out _, out var myValue);
+                if (myValue.Trim() != value.Trim())
+                    different.Add($"{key}={myValue.Trim()} (default {(value.Trim().Length == 0 ? "blank" : value.Trim())})");
+            }
+        }
+
+        var leftOver = myOrder.Where(k => !placed.Contains(k)).ToList();
+        if (leftOver.Count > 0)
+        {
+            if (merged.Count > 0 && merged[^1].Length > 0) merged.Add("");
+            merged.Add(PropertiesMerge.KeptHeading);
+            merged.AddRange(leftOver.SelectMany(k => myLines[k]));
+        }
+
+        var newline = newVersion.Contains("\r\n") ? "\r\n" : "\n";
+        return new PropertiesMerge(string.Join(newline, merged) + newline, added, leftOver, different);
+    }
+
+    /// <summary>The lines of a file, without line endings and without an empty last line for a final line break.</summary>
+    private static List<string> SplitLines(string content)
+    {
+        var lines = content.Split('\n').Select(l => l.TrimEnd('\r')).ToList();
+        if (lines[^1].Length == 0) lines.RemoveAt(lines.Count - 1);
+        return lines;
     }
 
     /// <summary>
@@ -76,6 +161,18 @@ public static class ServerProperties
         if (!trimmed.StartsWith('#')) return false;
         var body = trimmed.TrimStart('#').Trim();
         return body.Equals(key + "=", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// A setting someone commented out, e.g. "#server-public-ip=203.0.113.10". The examples in the shipped comments are
+    /// indented further, or have an explanation after the value.
+    /// </summary>
+    private static bool IsCommentedOut(string line, string key)
+    {
+        if (!line.StartsWith('#')) return false;
+        var body = line[1..];
+        if (body.StartsWith(' ')) body = body[1..];
+        return body.StartsWith(key + "=", StringComparison.OrdinalIgnoreCase) && !body.TrimEnd().Contains(' ');
     }
 
     private static bool TryParse(string line, out string key, out string value)

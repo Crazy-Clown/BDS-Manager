@@ -35,26 +35,64 @@ public readonly record struct UdpPortRange(int Start, int End)
 }
 
 /// <summary>
-/// The server-udp-ports value this utility writes: the public IPv4 address, the public UDP port range, then the
-/// local UDP port range, separated by colons, e.g. "203.0.113.10:19135-19155:19135-19155".
-/// server-public-ip is deliberately never written.
+/// The public address and UDP ports in server.properties: the IP in server-public-ip, and only ports in
+/// server-udp-ports ("19135-19155", or "public:local" when the router maps to different ports). Servers before
+/// 1.26.70 took the IP in front of the ports ("203.0.113.10:19135-19155:19135-19155"); that is still read, and
+/// moved to server-public-ip when the ports or the IP are next written. The server refuses to start if both are
+/// set to different addresses.
 /// </summary>
 public static class UdpPortsSetting
 {
-    public static string Format(IPAddress publicIp, UdpPortRange publicPorts, UdpPortRange localPorts) =>
-        $"{publicIp}:{publicPorts}:{localPorts}";
+    public static string Format(UdpPortRange publicPorts, UdpPortRange localPorts) =>
+        publicPorts.Equals(localPorts) ? publicPorts.ToString() : $"{publicPorts}:{localPorts}";
+
+    /// <summary>The public IP in server.properties: server-public-ip, else one in front of server-udp-ports. Null if neither.</summary>
+    public static string? PublicIp(IReadOnlyDictionary<string, string> properties)
+    {
+        if (properties.TryGetValue(ServerProperties.ServerPublicIp, out var ip) && !string.IsNullOrWhiteSpace(ip)) return ip.Trim();
+        return Parse(UdpPorts(properties)).Ip;
+    }
+
+    /// <summary>What to write for new ports. An IP in front of the old ports is kept, by moving it to server-public-ip.</summary>
+    public static Dictionary<string, string> PortChanges(IReadOnlyDictionary<string, string> properties,
+        UdpPortRange publicPorts, UdpPortRange localPorts)
+    {
+        var changes = new Dictionary<string, string>();
+        if (Parse(UdpPorts(properties)).Ip != null && PublicIp(properties) is { } ip) changes[ServerProperties.ServerPublicIp] = ip;
+        changes[ServerProperties.ServerUdpPorts] = Format(publicPorts, localPorts);
+        return changes;
+    }
+
+    /// <summary>
+    /// What to write for a new public IP: server-public-ip, and server-udp-ports without its IP if it has one in front
+    /// (the ports themselves are kept exactly as written). Empty when the file already says this.
+    /// </summary>
+    public static Dictionary<string, string> IpChanges(IReadOnlyDictionary<string, string> properties, IPAddress publicIp)
+    {
+        var changes = new Dictionary<string, string>();
+        properties.TryGetValue(ServerProperties.ServerPublicIp, out var current);
+        if (!SameIp(current, publicIp.ToString())) changes[ServerProperties.ServerPublicIp] = publicIp.ToString();
+        var (oldIp, ports) = SplitIp(UdpPorts(properties)?.Trim() ?? "");
+        if (oldIp != null) changes[ServerProperties.ServerUdpPorts] = ports;
+        return changes;
+    }
+
+    /// <summary>True if server.properties already has these ports, in the current or the older format.</summary>
+    public static bool HasPorts(IReadOnlyDictionary<string, string> properties, UdpPortRange publicPorts, UdpPortRange localPorts)
+    {
+        var (_, udp, local) = Parse(UdpPorts(properties));
+        return udp == publicPorts.ToString() && (local ?? udp) == localPorts.ToString();
+    }
+
+    private static string? UdpPorts(IReadOnlyDictionary<string, string> properties) =>
+        properties.TryGetValue(ServerProperties.ServerUdpPorts, out var value) ? value : null;
 
     /// <summary>Splits an existing value back into IP, public ports and local ports; any part may be missing.</summary>
     public static (string? Ip, string? PublicPorts, string? LocalPorts) Parse(string? value)
     {
         if (string.IsNullOrWhiteSpace(value)) return (null, null, null);
-        var parts = value.Trim().Split(':').Select(p => p.Trim()).ToList();
-        string? ip = null;
-        if (IsIPv4(parts[0]))
-        {
-            ip = parts[0];
-            parts.RemoveAt(0);
-        }
+        var (ip, rest) = SplitIp(value.Trim());
+        var parts = rest.Length == 0 ? [] : rest.Split(':').Select(p => p.Trim()).ToList();
         return parts.Count switch
         {
             0 => (ip, null, null),
@@ -66,18 +104,35 @@ public static class UdpPortsSetting
         static string? Blank(string s) => s.Length > 0 ? s : null;
     }
 
-    /// <summary>
-    /// The value with its public IP set to <paramref name="publicIp"/> and the ports kept exactly as they are written.
-    /// Null when the value has no ports, because then there is nothing to update (ports are never added here).
-    /// </summary>
-    public static string? WithIp(string? value, IPAddress publicIp)
+    /// <summary>Takes the IP off the front of an older value: "203.0.113.10:…" or "[2001:db8::1]:…".</summary>
+    private static (string? Ip, string Ports) SplitIp(string value)
     {
-        var (ip, publicPorts, _) = Parse(value);
-        if (publicPorts == null) return null;
-        var ports = value!.Trim();
-        if (ip != null) ports = ports[(ports.IndexOf(':') + 1)..].Trim();
-        return $"{publicIp}:{ports}";
+        var end = value.StartsWith('[') ? value.IndexOf(']') + 1 : value.IndexOf(':');
+        var first = (end <= 0 ? value : value[..end]).Trim();
+        if (ParseIp(first) is not { } ip) return (null, value);
+        return (ip.ToString(), end <= 0 ? "" : value[end..].Trim().TrimStart(':').Trim());
     }
+
+    /// <summary>
+    /// An address as server-public-ip takes it: dotted IPv4, or IPv6 with or without [brackets]. Null for anything else,
+    /// including IPv6 addresses that only work inside the network or on this PC.
+    /// </summary>
+    public static IPAddress? ParseIp(string? text)
+    {
+        text = text?.Trim() ?? "";
+        if (IsIPv4(text)) return IPAddress.Parse(text);
+        if (text.StartsWith('[') != text.EndsWith(']')) return null;
+        text = text.Trim('[', ']');
+        return text.Contains(':') && !text.Contains('%') && IPAddress.TryParse(text, out var ip) &&
+               ip.AddressFamily == AddressFamily.InterNetworkV6 && !ip.IsIPv4MappedToIPv6 && !ip.IsIPv6LinkLocal &&
+               !ip.IsIPv6UniqueLocal && !ip.IsIPv6Multicast && !ip.Equals(IPAddress.IPv6Loopback) && !ip.Equals(IPAddress.IPv6Any)
+            ? ip : null;
+    }
+
+    public static bool IsIPv6(IPAddress ip) => ip.AddressFamily == AddressFamily.InterNetworkV6;
+
+    /// <summary>True if both are the same address, however it is written (IPv6 can be written in several ways).</summary>
+    public static bool SameIp(string? a, string? b) => ParseIp(a) is { } first && first.Equals(ParseIp(b));
 
     /// <summary>
     /// True only for a dotted address such as 203.0.113.10. (IPAddress.TryParse also accepts forms like "29489",
@@ -98,15 +153,24 @@ public static class NetworkInfo
         "https://ipv4.icanhazip.com",
     ];
 
-    public static async Task<IPAddress> GetPublicIPv4Async(HttpClient http, CancellationToken ct = default)
+    // The same for IPv6: these names only have IPv6 addresses, so they can only be reached (and answer) over IPv6.
+    private static readonly string[] PublicIPv6Services =
+    [
+        "https://api6.ipify.org",
+        "https://ipv6.icanhazip.com",
+        "https://v6.ident.me",
+    ];
+
+    /// <summary>This connection's public address. Over IPv6 that is this PC's own address: there is usually no sharing by the router.</summary>
+    public static async Task<IPAddress> GetPublicIpAsync(HttpClient http, bool ipv6, CancellationToken ct = default)
     {
         var problems = new List<string>();
-        foreach (var url in PublicIpServices)
+        foreach (var url in ipv6 ? PublicIPv6Services : PublicIpServices)
         {
             try
             {
                 var text = (await http.GetStringAsync(url, ct)).Trim();
-                if (IPAddress.TryParse(text, out var ip) && ip.AddressFamily == AddressFamily.InterNetwork) return ip;
+                if (UdpPortsSetting.ParseIp(text) is { } ip && UdpPortsSetting.IsIPv6(ip) == ipv6) return ip;
                 problems.Add($"{new Uri(url).Host}: unexpected answer");
             }
             catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested)
@@ -114,7 +178,10 @@ public static class NetworkInfo
                 problems.Add($"{new Uri(url).Host}: {ex.Message}");
             }
         }
-        throw new InvalidOperationException("Could not find your public IP address.\n" + string.Join("\n", problems));
+        throw new InvalidOperationException((ipv6
+            ? "No public IPv6 address found.\n\nYour internet provider may not offer IPv6. Choose IPv4 instead."
+            : "No public IPv4 address found.\n\nCheck your internet connection and try again."),
+            new HttpRequestException(string.Join("; ", problems))); // the technical details, for the log
     }
 
     /// <summary>This PC's address on the local network (the one a router forwards ports to).</summary>

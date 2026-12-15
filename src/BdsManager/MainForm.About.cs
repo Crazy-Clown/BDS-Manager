@@ -158,18 +158,18 @@ public sealed partial class MainForm
             installed == null ? (dir != null && File.Exists(Path.Combine(dir, ServerInstaller.ServerExe)) ? "Unknown" : "Not installed") :
             _latest == null ? $"{installed} (latest not checked yet)" :
             IsUpdateAvailable() ? $"{installed} (update {_latest.VersionText} available)" : $"{installed} (up to date)",
-            IsUpdateAvailable() ? Color.DarkOrange : null);
+            IsUpdateAvailable() ? Theme.Orange : null);
         if (_server.IsRunning)
         {
             var up = _server.StartedAt is { } started ? $", running for {SystemSummary.FormatDuration(DateTime.Now - started)}" : "";
             var online = _players.OnlineCount;
             var who = online > 0 ? $"{online} {(online == 1 ? "player" : "players")} online"
                 : $"no players online for {SystemSummary.FormatDuration(_players.QuietFor(DateTime.Now))}";
-            SetAbout("Status", $"Running under BDS Manager (process {_server.ProcessId}{up}; {who})", Color.DarkGreen);
+            SetAbout("Status", $"Running under BDS Manager (process {_server.ProcessId}{up}; {who})", Theme.Green);
         }
         else if (HasExternalServer())
         {
-            SetAbout("Status", "Running outside BDS Manager", Color.DarkOrange);
+            SetAbout("Status", "Running outside BDS Manager", Theme.Orange);
         }
         else
         {
@@ -181,7 +181,8 @@ public sealed partial class MainForm
         SetAbout("Server name", Prop("server-name"));
         var udpPorts = Prop(ServerProperties.ServerUdpPorts, "");
         SetAbout("Ports", $"IPv4 {Prop(ServerProperties.ServerPort, DefaultServerPort.ToString())}, IPv6 {Prop("server-portv6", "19133")}" +
-            (udpPorts.Length > 0 ? $"; server-udp-ports {udpPorts}" : ""));
+            (udpPorts.Length > 0 ? $"; server-udp-ports {udpPorts}" : "") +
+            (Prop(ServerProperties.ServerPublicIp, "") is { Length: > 0 } publicIp ? $"; server-public-ip {publicIp}" : ""));
 
         // World and game
         var world = ActiveWorldName();
@@ -200,7 +201,7 @@ public sealed partial class MainForm
         SetAbout("Cheats", Prop("allow-cheats", "false") == "true" ? "Allowed" : "Off");
         SetAbout("Max players", Prop("max-players"));
         SetAbout("Default permission", Title(Prop("default-player-permission-level")));
-        SetAbout("View distance", $"{Prop("view-distance")} chunks (simulation: {Prop("tick-distance")} chunks)");
+        SetAbout("View distance", $"{Prop("view-distance")} chunks (tick distance: {Prop(NewWorldDialog.TickDistance, "4")} chunks)");
         int? listed = null, operators = null;
         if (dir != null)
         {
@@ -274,10 +275,9 @@ public sealed partial class MainForm
         SetAbout("Players connect to", parts.Count == 0 ? "—" : string.Join("\n", parts));
 
         if (_aboutPublicIp == null) return;
-        props.TryGetValue(ServerProperties.ServerUdpPorts, out var udpValue);
-        var inFile = UdpPortsSetting.Parse(udpValue).Ip;
-        if (inFile != null && inFile != _aboutPublicIp)
-            SetAbout("Public IP", $"{_aboutPublicIp}\nserver.properties still has {inFile}: apply the new address on the Public Access tab", Color.DarkOrange);
+        var inFile = UdpPortsSetting.PublicIp(props);
+        if (inFile != null && !UdpPortsSetting.SameIp(inFile, _aboutPublicIp))
+            SetAbout("Public IP", $"{_aboutPublicIp}\nserver.properties still has {inFile}: apply the new address on the Public Access tab", Theme.Orange);
         else
             SetAbout("Public IP", _aboutPublicIp);
     }
@@ -303,7 +303,7 @@ public sealed partial class MainForm
             if (needIp) SetAbout("Public IP", "Finding…", SystemColors.GrayText);
             SetAbout("Firewall", "Checking…", SystemColors.GrayText);
 
-            var ipTask = needIp ? NetworkInfo.GetPublicIPv4Async(Http) : null;
+            var ipTask = needIp ? NetworkInfo.GetPublicIpAsync(Http, _settings.PublicIpV6) : null;
             var firewallTask = exe != null ? FirewallRules.QueryAsync(exe) : Task.FromResult<IReadOnlyList<FirewallRuleInfo>?>(null);
             var filesTask = Task.Run(() =>
             {
@@ -345,7 +345,7 @@ public sealed partial class MainForm
                 catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException or TaskCanceledException)
                 {
                     _aboutPublicIp = null;
-                    SetAbout("Public IP", "Couldn't find it (no internet connection?)", Color.DarkOrange);
+                    SetAbout("Public IP", "Couldn't find it (no internet connection?)", Theme.Orange);
                 }
             }
             UpdateAboutConnect(ReadPropertiesForAbout(), NetworkInfo.GetLocalIPv4()?.ToString());
@@ -357,7 +357,7 @@ public sealed partial class MainForm
             }
             else if (rules == null)
             {
-                SetAbout("Firewall", "Couldn't read the firewall rules", Color.DarkOrange);
+                SetAbout("Firewall", "Couldn't read the firewall rules", Theme.Orange);
             }
             else
             {
@@ -370,9 +370,9 @@ public sealed partial class MainForm
                     : "\n" + listedRules);
                 SetAbout("Firewall", text, check.State switch
                 {
-                    FirewallState.Allowed => Color.DarkGreen,
-                    FirewallState.Blocked => Color.Firebrick,
-                    _ => Color.DarkOrange,
+                    FirewallState.Allowed => Theme.Green,
+                    FirewallState.Blocked => Theme.Red,
+                    _ => Theme.Orange,
                 });
             }
         }

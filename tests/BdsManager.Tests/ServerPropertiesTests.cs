@@ -113,4 +113,50 @@ public sealed class ServerPropertiesTests
     [InlineData("two\nlines", false)]
     public void Seed_validation(string seed, bool valid) =>
         Assert.Equal(valid, WorldNames.ValidateSeed(seed) == null);
+
+    [Fact]
+    public void Merge_takes_the_new_file_and_puts_the_users_settings_back()
+    {
+        const string mine = "# Old comment\nserver-name=My Server\nmax-players=25\nserver-public-ip=203.0.113.10\nold-setting=1\n";
+        const string shipped = "server-name=Dedicated Server\n# New comment\n\nmax-players=10\n# server-public-ip=\n# Behind NAT.\nnew-feature=true\n";
+
+        var merge = ServerProperties.Merge(mine, shipped)!;
+
+        Assert.Equal("server-name=My Server\n# New comment\n\nmax-players=25\nserver-public-ip=203.0.113.10\n# Behind NAT.\nnew-feature=true\n\n" +
+                     PropertiesMerge.KeptHeading + "\nold-setting=1\n", merge.Content);
+        Assert.Equal(["new-feature=true"], merge.Added);
+        Assert.Equal(["old-setting"], merge.NotInNewVersion);
+        Assert.Equal(["server-name=My Server (default Dedicated Server)", "max-players=25 (default 10)"], merge.DifferentFromDefault);
+    }
+
+    [Fact]
+    public void Merging_again_changes_nothing()
+    {
+        const string shipped = "a=1\r\n# b=\r\nc=3\r\n";
+        var once = ServerProperties.Merge("a=9\nb=2\nz=0\n", shipped)!;
+
+        Assert.Equal("a=9\r\nb=2\r\nc=3\r\n\r\n" + PropertiesMerge.KeptHeading + "\r\nz=0\r\n", once.Content);
+        Assert.Equal(once.Content, ServerProperties.Merge(once.Content, shipped)!.Content);
+    }
+
+    [Fact]
+    public void Merge_keeps_every_line_of_a_repeated_setting_and_blank_values() =>
+        Assert.Equal("level-seed=\nserver-udp-ports=19135\nserver-udp-ports=19136\n",
+            ServerProperties.Merge("server-udp-ports=19135\nserver-udp-ports=19136\nlevel-seed=\n", "level-seed=5\nserver-udp-ports=1\n")!.Content);
+
+    [Fact]
+    public void BDS_Manager_can_still_edit_a_merged_file()
+    {
+        var merged = ServerProperties.Merge("server-port=19140\n", "server-port=19132\n# server-public-ip=\nnew-feature=true\n")!.Content;
+
+        Assert.Equal("server-port=19140\nserver-public-ip=203.0.113.10\nnew-feature=true\n",
+            ServerProperties.Apply(merged, new Dictionary<string, string> { ["server-public-ip"] = "203.0.113.10" }));
+    }
+
+    [Theory]
+    [InlineData("", "a=1\n")]
+    [InlineData("just text\n", "a=1\n")]
+    [InlineData("a=1\n", "")]
+    public void Nothing_is_merged_when_a_file_has_no_settings(string mine, string shipped) =>
+        Assert.Null(ServerProperties.Merge(mine, shipped));
 }

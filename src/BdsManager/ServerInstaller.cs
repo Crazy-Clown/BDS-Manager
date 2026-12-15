@@ -7,7 +7,9 @@ public sealed record InstallResult(
     int FilesUnchanged,
     IReadOnlyList<string> FilesRetained,
     IReadOnlyList<string> WorldEntriesSkipped,
-    string BackupDirectory);
+    string BackupDirectory,
+    IReadOnlyList<string> DefaultsUpdated,
+    PropertiesMerge? Merge);
 
 public enum InstallStage { Checking, Installing, Finishing }
 
@@ -33,7 +35,8 @@ public readonly record struct InstallProgress(InstallStage Stage, int Done, int 
 /// <summary>
 /// Installs a server package over an existing server folder.
 /// Rules: anything under a "worlds" folder is never written; protected config files that already exist are kept
-/// unless listed in filesToOverwrite; files are never deleted; files whose contents already match the package
+/// unless listed in filesToOverwrite, except that server.properties is merged (the new version's file with the user's
+/// settings) and lists nobody edited are updated; files are never deleted; files whose contents already match the package
 /// (by SHA-256) are left alone; every file replaced is backed up first and restored if the install fails part-way.
 /// </summary>
 public static class ServerInstaller
@@ -94,6 +97,8 @@ public static class ServerInstaller
         var replaced = new List<string>();
         var created = new List<string>();
         var retained = new List<string>();
+        var defaultsUpdated = new List<string>();
+        PropertiesMerge? merge = null;
         var unchanged = 0;
 
         log?.Report("Installing changed files…");
@@ -107,7 +112,19 @@ public static class ServerInstaller
                 if (File.Exists(file.Destination))
                 {
                     var name = Path.GetFileName(file.Relative);
-                    if (ProtectedFiles.IsProtected(name) && !filesToOverwrite.Contains(name))
+                    var keep = ProtectedFiles.IsProtected(name) && !filesToOverwrite.Contains(name);
+                    if (keep && name.Equals(ServerProperties.FileName, StringComparison.OrdinalIgnoreCase)
+                        && TryMerge(file, log) is { } merged)
+                    {
+                        BackUp(file.Destination, backupDir, file.Relative);
+                        if (TryReplace(file.Destination, merged.Content, log))
+                        {
+                            replaced.Add(file.Relative);
+                            merge = merged;
+                            continue;
+                        }
+                    }
+                    if (keep && !(ProtectedFiles.UpdatesWhenUnchanged(name) && IsShippedDefault(file, hashes, workRoot, zipPath)))
                     {
                         retained.Add(file.Relative);
                         continue;
@@ -119,6 +136,7 @@ public static class ServerInstaller
                     }
                     BackUp(file.Destination, backupDir, file.Relative);
                     replaced.Add(file.Relative);
+                    if (keep) defaultsUpdated.Add(file.Relative);
                 }
                 else
                 {
@@ -138,6 +156,8 @@ public static class ServerInstaller
         }
 
         progress?.Report(new InstallProgress(InstallStage.Finishing, 0, 1, null));
+        foreach (var file in package.Where(f => ProtectedFiles.UpdatesWhenUnchanged(f.Relative)))
+            hashes.RecordDefault(file.Relative, file.Sha256);
         try { hashes.Save(); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -146,7 +166,72 @@ public static class ServerInstaller
         PruneOldBackups(Path.Combine(workRoot, "backups"), KeepBackups);
         progress?.Report(new InstallProgress(InstallStage.Finishing, 1, 1, null));
 
-        return new InstallResult(replaced.Count + created.Count, unchanged, retained, worldEntries, backupDir);
+        return new InstallResult(replaced.Count + created.Count, unchanged, retained, worldEntries, backupDir, defaultsUpdated, merge);
+    }
+
+    /// <summary>The merged server.properties, or null to keep the user's file: nothing to merge, nothing would change, or it can't be read.</summary>
+    private static PropertiesMerge? TryMerge(PackageFile file, IProgress<string>? log)
+    {
+        try
+        {
+            using var reader = new StreamReader(file.Entry.Open());
+            var mine = File.ReadAllText(file.Destination);
+            return ServerProperties.Merge(mine, reader.ReadToEnd()) is { } merged && merged.Content != mine ? merged : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            log?.Report($"Couldn't merge {file.Relative} ({ex.Message}); your file is kept as it is.");
+            return null;
+        }
+    }
+
+    /// <summary>Writes the whole file or leaves the old one untouched.</summary>
+    private static bool TryReplace(string path, string content, IProgress<string>? log)
+    {
+        var temp = path + ".tmp";
+        try
+        {
+            File.WriteAllText(temp, content); // UTF-8 without a byte order mark
+            File.Move(temp, path, overwrite: true);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            log?.Report($"Couldn't update {Path.GetFileName(path)} ({ex.Message}); your file is kept as it is.");
+            try { File.Delete(temp); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// True if the file in the server folder is exactly what some version shipped: one installed before (remembered with
+    /// the file hashes), or one whose download is still kept.
+    /// </summary>
+    private static bool IsShippedDefault(PackageFile file, FileHashStore hashes, string workRoot, string zipPath)
+    {
+        try
+        {
+            var current = FileHashStore.HashFile(file.Destination);
+            if (hashes.Defaults.TryGetValue(file.Relative, out var shipped) &&
+                shipped.Contains(current, StringComparer.OrdinalIgnoreCase)) return true;
+
+            var downloads = Path.Combine(workRoot, "downloads");
+            if (!Directory.Exists(downloads)) return false;
+            foreach (var path in Directory.EnumerateFiles(downloads, "*.zip"))
+            {
+                if (Path.GetFullPath(path).Equals(Path.GetFullPath(zipPath), StringComparison.OrdinalIgnoreCase)) continue;
+                try
+                {
+                    using var zip = ZipFile.OpenRead(path);
+                    if (zip.GetEntry(file.Entry.FullName) is not { } entry) continue;
+                    using var stream = entry.Open();
+                    if (FileHashStore.HashStream(stream).Equals(current, StringComparison.OrdinalIgnoreCase)) return true;
+                }
+                catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException) { }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        return false;
     }
 
     /// <summary>True if any folder in the path is named "worlds".</summary>

@@ -481,14 +481,22 @@ public sealed class InternetSettingsTests
 
         """;
 
-    [Fact]
-    public void Formats_ip_then_public_ports_then_local_ports()
-    {
-        UdpPortRange.TryParse("19135-19155", out var ports, out _);
+    private static UdpPortRange Range(string text) => UdpPortRange.TryParse(text, out var range, out _) ? range : throw new ArgumentException(text);
 
-        Assert.Equal("203.0.113.10:19135-19155:19135-19155",
-            UdpPortsSetting.Format(System.Net.IPAddress.Parse("203.0.113.10"), ports, ports));
+    private static Dictionary<string, string> Properties(string? publicIp, string? udpPorts)
+    {
+        var values = new Dictionary<string, string>();
+        if (publicIp != null) values["server-public-ip"] = publicIp;
+        if (udpPorts != null) values["server-udp-ports"] = udpPorts;
+        return values;
     }
+
+    [Theory]
+    [InlineData("19135-19155", "19135-19155", "19135-19155")]
+    [InlineData("19135", "19135", "19135")]
+    [InlineData("21200-21220", "19135-19155", "21200-21220:19135-19155")]
+    public void Writes_one_range_unless_the_local_ports_differ(string udp, string local, string expected) =>
+        Assert.Equal(expected, UdpPortsSetting.Format(Range(udp), Range(local)));
 
     [Theory]
     [InlineData("203.0.113.10:19135-19155:19135-19155", "203.0.113.10", "19135-19155", "19135-19155")]
@@ -500,20 +508,31 @@ public sealed class InternetSettingsTests
         Assert.Equal((ip, publicPorts, localPorts), UdpPortsSetting.Parse(value));
 
     [Theory]
-    [InlineData("203.0.113.10:19135-19155:19135-19155", "203.0.113.11:19135-19155:19135-19155")]
-    [InlineData("203.0.113.10:19135-19140", "203.0.113.11:19135-19140")]
-    [InlineData("19135-19140", "203.0.113.11:19135-19140")]
-    [InlineData("29489:19489", "203.0.113.11:29489:19489")]
-    [InlineData(" 203.0.113.10 : 19135-19155:19200-19220 ", "203.0.113.11:19135-19155:19200-19220")]
-    public void Updating_the_ip_keeps_the_ports_exactly(string value, string expected) =>
-        Assert.Equal(expected, UdpPortsSetting.WithIp(value, System.Net.IPAddress.Parse("203.0.113.11")));
+    [InlineData(null, null, "203.0.113.11", null)]                                             // ports aren't needed
+    [InlineData("203.0.113.10", "19135-19140", "203.0.113.11", null)]
+    [InlineData("203.0.113.11", "19135-19140", null, null)]                                    // already right
+    [InlineData(null, "203.0.113.10:19135-19155:19200-19220", "203.0.113.11", "19135-19155:19200-19220")]
+    [InlineData("203.0.113.11", " 203.0.113.10 : 29489:19489", null, "29489:19489")]           // two different IPs stop the server
+    public void A_new_ip_goes_in_server_public_ip_and_keeps_the_ports(string? ip, string? ports, string? newIp, string? newPorts) =>
+        Assert.Equal(Properties(newIp, newPorts),
+            UdpPortsSetting.IpChanges(Properties(ip, ports), System.Net.IPAddress.Parse("203.0.113.11")));
 
     [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    [InlineData("203.0.113.10")]
-    public void Updating_the_ip_never_adds_ports(string? value) =>
-        Assert.Null(UdpPortsSetting.WithIp(value, System.Net.IPAddress.Parse("203.0.113.11")));
+    [InlineData(null, "19135-19140", null)]
+    [InlineData("203.0.113.10", "19135-19140", null)]                                          // the IP isn't touched
+    [InlineData(null, "203.0.113.10:19135-19140:19135-19140", "203.0.113.10")]                 // moved, not lost
+    [InlineData("203.0.113.11", "203.0.113.10:19135-19140", "203.0.113.11")]
+    public void New_ports_keep_the_public_ip(string? ip, string ports, string? writtenIp) =>
+        Assert.Equal(Properties(writtenIp, "19200-19210"),
+            UdpPortsSetting.PortChanges(Properties(ip, ports), Range("19200-19210"), Range("19200-19210")));
+
+    [Theory]
+    [InlineData("19135-19140", true)]
+    [InlineData("203.0.113.10:19135-19140:19135-19140", true)]
+    [InlineData("19135-19140:19200-19205", false)]
+    [InlineData("19135-19141", false)]
+    public void Recognises_ports_already_in_the_file(string value, bool expected) =>
+        Assert.Equal(expected, UdpPortsSetting.HasPorts(Properties(null, value), Range("19135-19140"), Range("19135-19140")));
 
     [Theory]
     [InlineData("203.0.113.10", true)]
@@ -524,20 +543,60 @@ public sealed class InternetSettingsTests
     public void Accepts_only_dotted_ipv4_addresses(string text, bool expected) =>
         Assert.Equal(expected, UdpPortsSetting.IsIPv4(text));
 
+    [Theory]
+    [InlineData("203.0.113.10", "203.0.113.10")]
+    [InlineData("2a02:1234::10", "2a02:1234::10")]
+    [InlineData("[2A02:1234:0:0::10]", "2a02:1234::10")] // written without brackets, in the short form
+    [InlineData("[2a02:1234::10", null)]
+    [InlineData("[2a02:1234::10]:19132", null)]
+    [InlineData("fe80::1", null)]                          // only works inside the network
+    [InlineData("fd00::1", null)]
+    [InlineData("::1", null)]
+    [InlineData("::ffff:203.0.113.10", null)]
+    [InlineData("19132", null)]
+    [InlineData("mc.example.com", null)]
+    [InlineData("", null)]
+    public void Accepts_public_addresses_of_both_kinds(string text, string? expected) =>
+        Assert.Equal(expected, UdpPortsSetting.ParseIp(text)?.ToString());
+
     [Fact]
-    public void Writes_only_udp_ports_and_leaves_public_ip_commented()
+    public void Reads_the_older_format_with_an_ipv6_address() =>
+        Assert.Equal(("2a02:1234::10", "19135-19155", "19200-19220"), UdpPortsSetting.Parse("[2a02:1234::10]:19135-19155:19200-19220"));
+
+    [Theory]
+    [InlineData("203.0.113.10", "19135", "2a02:1234::10", null)]                       // IPv4 to IPv6: the same setting
+    [InlineData("[2A02:1234::0010]", "19135", null, null)]                              // the same address, written differently
+    [InlineData(null, "[2a02:1234::9]:19135:19200", "2a02:1234::10", "19135:19200")]
+    public void An_ipv6_address_goes_in_the_same_setting(string? ip, string ports, string? newIp, string? newPorts) =>
+        Assert.Equal(Properties(newIp, newPorts),
+            UdpPortsSetting.IpChanges(Properties(ip, ports), System.Net.IPAddress.Parse("2a02:1234::10")));
+
+    [Fact]
+    public void Uncomments_the_public_ip_and_ports_in_place()
     {
-        var result = ServerProperties.Apply(Shipped, new Dictionary<string, string>
-        {
-            ["server-udp-ports"] = "203.0.113.10:19135-19155:19135-19155",
-        });
+        var result = ServerProperties.Apply(Shipped, Properties("203.0.113.10", "19135-19155"));
 
         var lines = result.Split('\n').Select(l => l.TrimEnd('\r')).ToList();
-        Assert.Equal("# server-public-ip=", lines[2].Trim());
-        Assert.Equal("server-udp-ports=203.0.113.10:19135-19155:19135-19155", lines[4]);
+        Assert.Equal("server-public-ip=203.0.113.10", lines[2]);
+        Assert.Equal("server-udp-ports=19135-19155", lines[4]);
         Assert.Contains("#   server-udp-ports=19489                   (Single UDP port shared by all clients, local and public values are the same)", lines);
         Assert.Equal(lines.Count, Shipped.Split('\n').Length); // nothing appended
     }
+
+    [Fact]
+    public void Uncomments_a_setting_that_was_commented_out_with_its_value() =>
+        Assert.Equal("a=1\nserver-public-ip=203.0.113.10\nb=2\n",
+            ServerProperties.Apply("a=1\n#server-public-ip=198.51.100.7\nb=2\n", Properties("203.0.113.10", null)));
+
+    [Fact]
+    public void Examples_in_the_comments_are_never_uncommented() =>
+        Assert.Equal("#   server-udp-ports=203.0.113.10:19132-19140:32000-32008\nserver-udp-ports=19135\n",
+            ServerProperties.Apply("#   server-udp-ports=203.0.113.10:19132-19140:32000-32008\n", Properties(null, "19135")));
+
+    [Fact]
+    public void Extra_lines_for_the_same_setting_are_commented_out() =>
+        Assert.Equal("server-udp-ports=19135\n#server-udp-ports=203.0.113.10:19200:19200\n",
+            ServerProperties.Apply("server-udp-ports=19489\nserver-udp-ports=203.0.113.10:19200:19200\n", Properties(null, "19135")));
 
     [Fact]
     public void Updates_values_already_uncommented()

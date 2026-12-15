@@ -16,12 +16,16 @@ public sealed class FileHashStore
 {
     private const string FolderName = "file-hashes";
 
-    private sealed record Stored(string ServerDirectory, Dictionary<string, FileHashEntry> Files);
+    private sealed record Stored(string ServerDirectory, Dictionary<string, FileHashEntry> Files,
+        Dictionary<string, List<string>>? Defaults = null);
 
     private readonly string _path;
     private readonly string _serverDirectory;
 
     public Dictionary<string, FileHashEntry> Files { get; }
+
+    /// <summary>SHA-256 of some configuration files as shipped with each version installed, to tell whether the user changed theirs.</summary>
+    public Dictionary<string, List<string>> Defaults { get; } = new(StringComparer.OrdinalIgnoreCase);
 
     private FileHashStore(string path, string serverDirectory, Dictionary<string, FileHashEntry> files)
     {
@@ -42,21 +46,26 @@ public sealed class FileHashStore
     {
         var path = PathFor(workRoot, serverDirectory);
         var files = new Dictionary<string, FileHashEntry>(StringComparer.OrdinalIgnoreCase);
+        var store = new FileHashStore(path, serverDirectory, files);
         try
         {
             if (File.Exists(path) && JsonSerializer.Deserialize<Stored>(File.ReadAllText(path)) is { Files: not null } stored)
+            {
                 foreach (var (relative, entry) in stored.Files)
                     files[Normalize(relative)] = entry;
+                foreach (var (relative, shipped) in stored.Defaults ?? [])
+                    store.Defaults[Normalize(relative)] = shipped;
+            }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) { }
-        return new FileHashStore(path, serverDirectory, files);
+        return store;
     }
 
     public void Save()
     {
         Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
         var temp = _path + ".tmp";
-        var stored = new Stored(_serverDirectory, new Dictionary<string, FileHashEntry>(Files, StringComparer.OrdinalIgnoreCase));
+        var stored = new Stored(_serverDirectory, new Dictionary<string, FileHashEntry>(Files, StringComparer.OrdinalIgnoreCase), Defaults);
         File.WriteAllText(temp, JsonSerializer.Serialize(stored, new JsonSerializerOptions { WriteIndented = true }));
         File.Move(temp, _path, overwrite: true);
     }
@@ -83,6 +92,13 @@ public sealed class FileHashStore
     {
         info.Refresh();
         Files[Normalize(relative)] = new FileHashEntry(sha256, info.Length, info.LastWriteTimeUtc);
+    }
+
+    public void RecordDefault(string relative, string sha256)
+    {
+        var key = Normalize(relative);
+        if (!Defaults.TryGetValue(key, out var shipped)) Defaults[key] = shipped = [];
+        if (!shipped.Contains(sha256, StringComparer.OrdinalIgnoreCase)) shipped.Add(sha256);
     }
 
     public static string HashFile(string path)

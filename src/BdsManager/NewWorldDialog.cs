@@ -15,6 +15,7 @@ public sealed class NewWorldDialog : Form
     public const string MaxPlayers = "max-players";
     public const string AllowList = "allow-list";
     public const string ViewDistance = "view-distance";
+    public const string TickDistance = "tick-distance";
 
     private const int DescriptionWidth = 400;
 
@@ -33,6 +34,7 @@ public sealed class NewWorldDialog : Form
     private readonly ComboBox _difficulty = Choice("peaceful", "easy", "normal", "hard");
     private readonly CheckBox _allowCheats = new() { Text = "Allow cheats (commands)", AutoSize = true };
     private readonly NumericUpDown _viewDistance = new() { Minimum = 5, Maximum = 255, Width = 90 };
+    private readonly NumericUpDown _tickDistance = new() { Minimum = 4, Maximum = 12, Width = 90 }; // the range the server accepts
     // Network
     private readonly NumericUpDown _serverPort = new() { Minimum = 1, Maximum = 65535, Width = 90 };
     private readonly TextBox _udpPortsBox = new() { Width = 180, PlaceholderText = "e.g. 19135-19155" };
@@ -42,7 +44,7 @@ public sealed class NewWorldDialog : Form
     {
         AutoSize = true,
         MaximumSize = new Size(560, 0),
-        ForeColor = Color.Firebrick,
+        ForeColor = Theme.Red,
         Margin = new Padding(12, 6, 12, 0),
     };
 
@@ -65,6 +67,7 @@ public sealed class NewWorldDialog : Form
         [AllowList] = Bool(_allowList.Checked),
         [ServerProperties.ServerPort] = ((int)_serverPort.Value).ToString(),
         [ViewDistance] = ((int)_viewDistance.Value).ToString(),
+        [TickDistance] = ((int)_tickDistance.Value).ToString(),
     };
 
     /// <summary>The world being edited, or null when creating a new world.</summary>
@@ -113,6 +116,7 @@ public sealed class NewWorldDialog : Form
         _allowList.Checked = IsTrue(Get(current, AllowList, "false"));
         _serverPort.Value = Clamp(Get(current, ServerProperties.ServerPort, "19132"), _serverPort, 19132);
         _viewDistance.Value = Clamp(Get(current, ViewDistance, "32"), _viewDistance, 32);
+        _tickDistance.Value = Clamp(Get(current, TickDistance, "4"), _tickDistance, 4);
         _udpPortsBox.Text = udpPorts;
         _localPortsBox.Text = localPorts;
         if (editing)
@@ -183,6 +187,9 @@ public sealed class NewWorldDialog : Form
         AddSetting(gameplay, "View distance", _viewDistance,
             "view-distance. How far players can see, in chunks (16 blocks each). 5 or more; default 32. " +
             "Higher values use more memory and bandwidth.");
+        AddSetting(gameplay, "Tick distance", _tickDistance,
+            "tick-distance. How many chunks around each player stay active, so mobs move, crops grow and redstone runs. " +
+            "4 to 12; default 4. Higher values make the server work harder.");
 
         var network = Section(sections, "Network");
         AddSetting(network, "Server port (TCP)", _serverPort,
@@ -279,7 +286,7 @@ public sealed class NewWorldDialog : Form
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 140));
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
 
-        var group = new GroupBox
+        var group = new ThemedGroupBox
         {
             Text = title,
             Dock = DockStyle.Fill,

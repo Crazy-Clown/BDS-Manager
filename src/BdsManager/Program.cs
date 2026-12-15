@@ -35,6 +35,7 @@ internal static class Program
         }
 
         ApplicationConfiguration.Initialize();
+        Theme.SetMode(AppSettings.Load().DarkMode); // before any window is created
         var startMinimized = args.Any(a => a.Equals("--minimized", StringComparison.OrdinalIgnoreCase));
         Application.Run(new MainForm(startMinimized));
     }

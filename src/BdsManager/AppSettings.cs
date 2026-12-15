@@ -72,6 +72,9 @@ public sealed class AppSettings
     /// </summary>
     public bool DarkConsole { get; set; } = true;
 
+    /// <summary>Dark colours for every window, set with the Dark mode box under Open Dir. Off by default.</summary>
+    public bool DarkMode { get; set; }
+
     public DateTime? LastBackup { get; set; }
 
     /// <summary>Public UDP port range last applied to server.properties, e.g. "19135-19155".</summary>
@@ -82,10 +85,13 @@ public sealed class AppSettings
 
     /// <summary>
     /// "Keep the public IP up to date automatically" on the Public Access tab: when on, the public IP is looked up each
-    /// time BDS Manager starts and every 24 hours, and the IP in server-udp-ports is updated silently if it changed.
+    /// time BDS Manager starts and every 24 hours, and server-public-ip is updated silently if it changed.
     /// Off by default; when off, the public IP is never looked up automatically.
     /// </summary>
     public bool AutoUpdatePublicIp { get; set; }
+
+    /// <summary>Whether the public IP on the Public Access tab is IPv6 rather than IPv4 (the default). server-public-ip holds one address.</summary>
+    public bool PublicIpV6 { get; set; }
 
     /// <summary>When the public IP was last looked up automatically.</summary>
     public DateTime? LastPublicIpCheck { get; set; }

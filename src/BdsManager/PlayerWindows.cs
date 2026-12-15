@@ -114,7 +114,7 @@ public abstract class PlayerListWindow : Form
     protected void ShowStatus(string text, bool error = false)
     {
         Status.Text = text;
-        Status.ForeColor = error ? Color.Firebrick : SystemColors.ControlText;
+        Status.ForeColor = error ? Theme.Red : SystemColors.ControlText;
     }
 
     protected static TableLayoutPanel NewLayout(int rows, int fillRow)

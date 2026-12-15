@@ -12,6 +12,14 @@ public static class ProtectedFiles
         "profanity_filter.wlist",
     ];
 
+    /// <summary>
+    /// Lists Mojang maintains and most people never edit: updated with the server as long as they still are exactly
+    /// what an earlier version shipped.
+    /// </summary>
+    public static bool UpdatesWhenUnchanged(string fileName) =>
+        fileName.Equals("packetlimitconfig.json", StringComparison.OrdinalIgnoreCase) ||
+        fileName.Equals("profanity_filter.wlist", StringComparison.OrdinalIgnoreCase);
+
     public static bool IsProtected(string fileName) =>
         All.Contains(fileName, StringComparer.OrdinalIgnoreCase);
 }

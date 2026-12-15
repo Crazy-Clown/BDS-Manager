@@ -47,6 +47,7 @@ public sealed partial class MainForm : Form
     private readonly Label _serverValue = ValueLabel();
     private readonly Button _browseButton = new() { Text = "Browse…", AutoSize = true };
     private readonly Button _openFolderButton = new() { Text = "Open Dir", AutoSize = true };
+    private readonly CheckBox _darkModeBox = new() { Text = "Dark mode", AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(6, 3, 3, 3) };
     private readonly Button _startButton = new() { Text = "Start Server", AutoSize = true };
     private readonly Button _stopButton = new() { Text = "Stop Server", AutoSize = true };
     private readonly Button _stopAndQuitButton = new() { Text = "Stop Server and Quit", AutoSize = true, Anchor = AnchorStyles.Right | AnchorStyles.Bottom };
@@ -95,10 +96,11 @@ public sealed partial class MainForm : Form
         Icon = _appIcon;
         StartPosition = FormStartPosition.CenterScreen;
         ClientSize = new Size(780, 840);
-        MinimumSize = new Size(680, 640);
+        MinimumSize = new Size(720, 640);
         Font = SystemFonts.MessageBoxFont ?? Font;
 
         BuildLayout();
+        Theme.FixAll(this);
         ResumeLayout(performLayout: true);
         _tray = BuildTray();
         WireEvents();
@@ -169,7 +171,9 @@ public sealed partial class MainForm : Form
         folderGrid.Controls.Add(_openFolderButton, 2, 0);
         var exeStatus = BuildExeStatusLine();
         folderGrid.Controls.Add(exeStatus, 0, 1);
-        folderGrid.SetColumnSpan(exeStatus, 3);
+        folderGrid.SetColumnSpan(exeStatus, 2);
+        _darkModeBox.Checked = _settings.DarkMode;
+        folderGrid.Controls.Add(_darkModeBox, 2, 1); // under Open Dir
         root.Controls.Add(Group("Server folder", folderGrid));
 
         // Status
@@ -253,7 +257,9 @@ public sealed partial class MainForm : Form
         {
             AutoSize = true,
             Text = "Ticked files are replaced with the new version's defaults; unticked files keep your changes.\n" +
-                   "World folders are never overwritten. Automatic installs keep all of these files.",
+                   "When unticked, server.properties keeps your settings and gains the new version's, and\n" +
+                   "packetlimitconfig.json and profanity_filter.wlist are updated only if you never changed them.\n" +
+                   "World folders are never overwritten. Automatic installs treat every file as unticked.",
             Margin = new Padding(3, 3, 3, 6),
         };
         filesGrid.Controls.Add(note, 0, 0);
@@ -305,7 +311,7 @@ public sealed partial class MainForm : Form
             SaveSettings();
             ApplyConsoleColours();
         };
-        var logGroup = new GroupBox { Text = "Activity and server console", Dock = DockStyle.Fill, Padding = new Padding(8) };
+        var logGroup = new ThemedGroupBox { Text = "Activity and server console", Dock = DockStyle.Fill, Padding = new Padding(8) };
         logGroup.Controls.Add(logGrid);
         _consoleTab.Controls.Add(logGroup);
         tabs.SelectedIndexChanged += (_, _) =>
@@ -325,8 +331,20 @@ public sealed partial class MainForm : Form
     private void ApplyConsoleColours()
     {
         // A read-only TextBox only uses ForeColor when BackColor is set explicitly, which it always is here.
-        _logBox.BackColor = _settings.DarkConsole ? Color.Black : SystemColors.Window;
-        _logBox.ForeColor = _settings.DarkConsole ? Color.White : SystemColors.WindowText;
+        _logBox.BackColor = _settings.DarkConsole ? Color.Black : Color.White;
+        _logBox.ForeColor = _settings.DarkConsole ? Color.White : Color.Black;
+    }
+
+    /// <summary>Switches every open window between light and dark straight away, and remembers the choice.</summary>
+    private void ApplyDarkMode()
+    {
+        if (_settings.DarkMode == _darkModeBox.Checked) return;
+        _settings.DarkMode = _darkModeBox.Checked;
+        SaveSettings();
+        Theme.Switch(_settings.DarkMode);
+        _darkModeBox.Focus();
+        _logBox.SelectionStart = _logBox.TextLength; // back to the newest lines
+        _logBox.ScrollToCaret();
     }
 
     private NotifyIcon BuildTray()
@@ -361,6 +379,7 @@ public sealed partial class MainForm : Form
     {
         _browseButton.Click += async (_, _) => await BrowseForFolderAsync();
         _openFolderButton.Click += (_, _) => OpenServerFolder();
+        _darkModeBox.CheckedChanged += (_, _) => BeginInvoke(ApplyDarkMode); // after the click: the box itself is renewed
         _autoUpdateBox.CheckedChanged += async (_, _) => await SetAutoUpdateAsync(_autoUpdateBox.Checked);
         _startButton.Click += (_, _) => StartServer();
         _stopButton.Click += async (_, _) => await StopServerAsync();
@@ -849,6 +868,9 @@ public sealed partial class MainForm : Form
             $"Install it now into:\n{serverDir}\n\n" +
             "If the server is running it will be stopped safely first. World folders are never overwritten.\n\n" +
             (keep.Count > 0 ? "Keeping your: " + string.Join(", ", keep) + "\n" : "") +
+            (keep.Contains(ServerProperties.FileName) ? $"New settings are added to {ServerProperties.FileName}.\n" : "") +
+            (keep.Any(ProtectedFiles.UpdatesWhenUnchanged)
+                ? $"Updated if you never changed them: {string.Join(", ", keep.Where(ProtectedFiles.UpdatesWhenUnchanged))}\n" : "") +
             (overwrite.Count > 0 ? "Replacing with new defaults: " + string.Join(", ", overwrite) + "\n" : "");
         if (Ask(summary) != DialogResult.Yes)
         {
@@ -909,6 +931,19 @@ public sealed partial class MainForm : Form
         RefreshVersions();
         Log($"Installed version {release.VersionText}: {result.FilesWritten} files written, " +
             $"{result.FilesUnchanged} unchanged files skipped.");
+        if (result.Merge is { } merge)
+        {
+            Log($"Merged {ServerProperties.FileName}: the new version's file with your settings. New settings: " +
+                (merge.Added.Count > 0 ? string.Join(", ", merge.Added) : "none") + ".");
+            if (merge.NotInNewVersion.Count > 0)
+                Log($"These settings of yours aren't in the new version's {ServerProperties.FileName}. They were kept at the end of the file, " +
+                    "but the server may ignore them: " + string.Join(", ", merge.NotInNewVersion));
+            if (merge.DifferentFromDefault.Count > 0)
+                Log("Your settings that differ from the new version's defaults: " + string.Join(", ", merge.DifferentFromDefault));
+            RefreshInternet();
+        }
+        if (result.DefaultsUpdated.Count > 0)
+            Log("Updated to the new version (you hadn't changed them): " + string.Join(", ", result.DefaultsUpdated));
         if (result.FilesRetained.Count > 0) Log("Kept your: " + string.Join(", ", result.FilesRetained));
         if (result.WorldEntriesSkipped.Count > 0) Log($"Skipped {result.WorldEntriesSkipped.Count} world file(s) in the package.");
         Log($"Previous files backed up to {result.BackupDirectory}");
@@ -1029,7 +1064,7 @@ public sealed partial class MainForm : Form
             [ServerProperties.LevelName] = name,
             [ServerProperties.LevelSeed] = seed,
         };
-        if (!await AddUdpPortsAsync(dialog, current, values)) return;
+        AddUdpPorts(dialog, current, values);
 
         // Confirm the world plus whichever settings actually change.
         string Was(string key) => current.TryGetValue(key, out var v) ? v : "";
@@ -1317,7 +1352,7 @@ public sealed partial class MainForm : Form
             _latest.VersionText + (!IsUpdateAvailable() ? "" :
                 _autoInstallTarget != null && AutoInstallOn ? $"   ← update available; installs automatically when no players have been on for {_settings.AutoInstallQuietTime}" :
                 "   ← update available");
-        _latestValue.ForeColor = IsUpdateAvailable() ? Color.DarkGreen : SystemColors.ControlText;
+        _latestValue.ForeColor = IsUpdateAvailable() ? Theme.Green : SystemColors.ControlText;
         _tray.Text = IsUpdateAvailable() ? $"BDS Manager: update {_latest!.VersionText} available" : "BDS Manager";
 
         // A postponed download stays installable until that version (or newer) is installed.
@@ -1333,7 +1368,7 @@ public sealed partial class MainForm : Form
     {
         var running = _server.IsRunning;
         _serverValue.Text = running ? $"Running (process {_server.ProcessId})" : "Not running under BDS Manager";
-        _serverValue.ForeColor = running ? Color.DarkGreen : SystemColors.ControlText;
+        _serverValue.ForeColor = running ? Theme.Green : SystemColors.ControlText;
         _startButton.Enabled = _trayStart.Enabled = !running && !_busy && !_startChecking && ServerDirectory != null;
         _stopButton.Enabled = _trayStop.Enabled = running && !_busy;
         _stopAndQuitButton.Enabled = !_busy;
@@ -1483,7 +1518,7 @@ public sealed partial class MainForm : Form
 
     private static GroupBox Group(string title, Control content)
     {
-        var group = new GroupBox
+        var group = new ThemedGroupBox
         {
             Text = title,
             Dock = DockStyle.Fill,

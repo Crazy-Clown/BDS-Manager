@@ -48,19 +48,19 @@ public sealed partial class MainForm
         }
         if (_server.IsRunning)
         {
-            if (_server.IsStopping) SetExeStatus($"Stopping… (process {_server.ProcessId})", Color.DarkOrange, exe);
-            else if (_server.HasStarted) SetExeStatus($"Online (process {_server.ProcessId})", Color.ForestGreen, exe, showPlayers: true);
-            else SetExeStatus($"Starting… (process {_server.ProcessId})", Color.DarkOrange, exe);
+            if (_server.IsStopping) SetExeStatus($"Stopping… (process {_server.ProcessId})", Theme.Orange, exe);
+            else if (_server.HasStarted) SetExeStatus($"Online (process {_server.ProcessId})", Theme.BrightGreen, exe, showPlayers: true);
+            else SetExeStatus($"Starting… (process {_server.ProcessId})", Theme.Orange, exe);
             return;
         }
         if (_startChecking)
         {
-            SetExeStatus("Checking the firewall before starting…", Color.DarkOrange, exe);
+            SetExeStatus("Checking the firewall before starting…", Theme.Orange, exe);
             return;
         }
         if (!File.Exists(exe))
         {
-            SetExeStatus("Not installed", Color.Firebrick, exe + " (not found)");
+            SetExeStatus("Not installed", Theme.Red, exe + " (not found)");
             return;
         }
 
@@ -75,7 +75,7 @@ public sealed partial class MainForm
             other.Process.Dispose();
         }
         if (external != null)
-            SetExeStatus($"Running outside BDS Manager (process {external})", Color.RoyalBlue, exe);
+            SetExeStatus($"Running outside BDS Manager (process {external})", Theme.Blue, exe);
         else
             SetExeStatus("Offline", SystemColors.GrayText, exe);
 

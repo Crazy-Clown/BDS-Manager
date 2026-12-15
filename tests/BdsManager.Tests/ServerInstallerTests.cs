@@ -223,6 +223,110 @@ public sealed class ServerInstallerTests : IDisposable
         Assert.Equal(reports.Select(r => r.Percent).Order(), reports.Select(r => r.Percent)); // never goes backwards
     }
 
+    private string Package(string properties, string packetLimits = "limits v1", params (string, string)[] extra) => MakePackage(
+        [("bedrock_server.exe", "exe"), ("server.properties", properties), ("packetlimitconfig.json", packetLimits),
+            ("permissions.json", "[]"), .. extra]);
+
+    [Fact]
+    public void Server_properties_is_merged_and_the_previous_file_backed_up()
+    {
+        WriteServerFile("bedrock_server.exe", "old exe");
+        WriteServerFile("server.properties", "max-players=25\n");
+
+        var result = ServerInstaller.Install(Package("# New comment\nmax-players=10\nnew-feature=true\n"), ServerDir, OverwriteNothing, WorkDir);
+
+        Assert.Equal("# New comment\nmax-players=25\nnew-feature=true\n", ReadServerFile("server.properties"));
+        Assert.Equal("max-players=25\n", File.ReadAllText(Path.Combine(result.BackupDirectory, "server.properties")));
+        Assert.Equal(["new-feature=true"], result.Merge!.Added);
+        Assert.DoesNotContain("server.properties", result.FilesRetained);
+    }
+
+    [Fact]
+    public void Ticked_server_properties_is_replaced_not_merged()
+    {
+        WriteServerFile("server.properties", "max-players=25\n");
+
+        var result = ServerInstaller.Install(Package("max-players=10\n"), ServerDir, new HashSet<string> { "server.properties" }, WorkDir);
+
+        Assert.Equal("max-players=10\n", ReadServerFile("server.properties"));
+        Assert.Null(result.Merge);
+    }
+
+    [Fact]
+    public void A_failed_install_puts_the_unmerged_server_properties_back()
+    {
+        WriteServerFile("server.properties", "max-players=25\n");
+        WriteServerFile("zz/locked.txt", "old");
+
+        using (new FileStream(Path.Combine(ServerDir, "zz", "locked.txt"), FileMode.Open, FileAccess.Read, FileShare.None))
+            Assert.ThrowsAny<IOException>(() => ServerInstaller.Install(
+                Package("max-players=10\nnew-feature=true\n", extra: ("zz/locked.txt", "new")), ServerDir, OverwriteNothing, WorkDir));
+
+        Assert.Equal("max-players=25\n", ReadServerFile("server.properties"));
+    }
+
+    [Fact]
+    public void A_server_properties_that_cant_be_written_is_kept_and_the_install_goes_on()
+    {
+        WriteServerFile("bedrock_server.exe", "old exe");
+        WriteServerFile("server.properties", "max-players=25\n");
+        var path = Path.Combine(ServerDir, "server.properties");
+        File.SetAttributes(path, FileAttributes.ReadOnly);
+        try
+        {
+            var result = ServerInstaller.Install(Package("max-players=10\nnew-feature=true\n"), ServerDir, OverwriteNothing, WorkDir);
+
+            Assert.Equal("max-players=25\n", ReadServerFile("server.properties"));
+            Assert.Contains("server.properties", result.FilesRetained);
+            Assert.Equal("exe", ReadServerFile("bedrock_server.exe"));
+            Assert.False(File.Exists(path + ".tmp"));
+        }
+        finally
+        {
+            File.SetAttributes(path, FileAttributes.Normal);
+            foreach (var copy in Directory.EnumerateFiles(WorkDir, "server.properties", SearchOption.AllDirectories))
+                File.SetAttributes(copy, FileAttributes.Normal);
+        }
+    }
+
+    [Fact]
+    public void Lists_never_edited_follow_the_new_version_and_edited_ones_are_kept()
+    {
+        ServerInstaller.Install(Package("a=1\n", "limits v1"), ServerDir, OverwriteNothing, WorkDir);
+
+        var updated = ServerInstaller.Install(Package("a=1\n", "limits v2"), ServerDir, OverwriteNothing, WorkDir);
+        Assert.Equal("limits v2", ReadServerFile("packetlimitconfig.json"));
+        Assert.Equal(["packetlimitconfig.json"], updated.DefaultsUpdated);
+
+        WriteServerFile("packetlimitconfig.json", "my limits");
+        var kept = ServerInstaller.Install(Package("a=1\n", "limits v3"), ServerDir, OverwriteNothing, WorkDir);
+        Assert.Equal("my limits", ReadServerFile("packetlimitconfig.json"));
+        Assert.Contains("packetlimitconfig.json", kept.FilesRetained);
+    }
+
+    [Fact]
+    public void The_first_time_a_kept_download_shows_the_list_was_never_edited()
+    {
+        WriteServerFile("packetlimitconfig.json", "limits v1");
+        Directory.CreateDirectory(Path.Combine(WorkDir, "downloads"));
+        File.Move(Package("a=1\n", "limits v1"), Path.Combine(WorkDir, "downloads", "bedrock-server-1.0.0.0.zip"));
+        File.WriteAllText(Path.Combine(WorkDir, "downloads", "broken.zip"), "not a zip");
+
+        ServerInstaller.Install(Package("a=1\n", "limits v2"), ServerDir, OverwriteNothing, WorkDir);
+
+        Assert.Equal("limits v2", ReadServerFile("packetlimitconfig.json"));
+    }
+
+    [Fact]
+    public void Permissions_are_kept_even_when_they_are_the_default()
+    {
+        ServerInstaller.Install(Package("a=1\n"), ServerDir, OverwriteNothing, WorkDir);
+
+        var result = ServerInstaller.Install(Package("a=1\n"), ServerDir, OverwriteNothing, WorkDir);
+
+        Assert.Contains("permissions.json", result.FilesRetained);
+    }
+
     private sealed class SyncProgress<T>(Action<T> report) : IProgress<T>
     {
         public void Report(T value) => report(value);

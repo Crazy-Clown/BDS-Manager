@@ -70,7 +70,7 @@ public sealed partial class MainForm
             grid.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             grid.Controls.Add(List, 0, 0);
             grid.Controls.Add(Buttons, 1, 0);
-            Group = new GroupBox
+            Group = new ThemedGroupBox
             {
                 Text = (kind == PackKind.Resource ? "Resource packs" : "Behavior packs") + " (the top one loads first)",
                 Dock = DockStyle.Fill,
@@ -349,7 +349,7 @@ public sealed partial class MainForm
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
         {
-            _addonPreview.ForeColor = Color.DarkRed;
+            _addonPreview.ForeColor = Theme.DeepRed;
             _addonPreview.Text = $"This file can't be imported: {ex.Message}";
         }
         RefreshAddons();

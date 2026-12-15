@@ -209,7 +209,7 @@ public sealed partial class MainForm
 
         var values = new Dictionary<string, string>(dialog.Settings);
         if (dialog.SeedEditable) values[ServerProperties.LevelSeed] = dialog.Seed;
-        if (!await AddUdpPortsAsync(dialog, current, values)) return;
+        AddUdpPorts(dialog, current, values);
 
         string Was(string key) => current.TryGetValue(key, out var v) ? v : "";
         var changes = values.Where(kv => Was(kv.Key) != kv.Value).ToList();
@@ -271,18 +271,17 @@ public sealed partial class MainForm
     }
 
     /// <summary>
-    /// Adds server-udp-ports to <paramref name="values"/> from the world form's UDP and local ports (when given).
-    /// False if the public IP that setting needs couldn't be found and the user gave up.
+    /// Adds server-udp-ports to <paramref name="values"/> from the world form's UDP and local ports, when given and
+    /// different: ports that haven't changed leave the line exactly as it is written.
     /// </summary>
-    private async Task<bool> AddUdpPortsAsync(NewWorldDialog dialog, IReadOnlyDictionary<string, string> current, Dictionary<string, string> values)
+    private static void AddUdpPorts(NewWorldDialog dialog, IReadOnlyDictionary<string, string> current, Dictionary<string, string> values)
     {
-        if (dialog.UdpPorts.Length == 0) return true;
+        if (dialog.UdpPorts.Length == 0) return;
         UdpPortRange.TryParse(dialog.UdpPorts, out var udp, out _);
         var local = udp;
         if (dialog.LocalPorts.Length > 0) UdpPortRange.TryParse(dialog.LocalPorts, out local, out _);
-        if (await PublicIpForUdpPortsAsync(current) is not { } ip) return false;
-        values[ServerProperties.ServerUdpPorts] = UdpPortsSetting.Format(ip, udp, local);
-        return true;
+        if (UdpPortsSetting.HasPorts(current, udp, local)) return;
+        foreach (var (key, value) in UdpPortsSetting.PortChanges(current, udp, local)) values[key] = value;
     }
 
     /// <summary>Keeps the Public Access tab (and the firewall rules) in step with what the world form wrote.</summary>
