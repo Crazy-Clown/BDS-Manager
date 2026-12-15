@@ -23,15 +23,16 @@ public sealed partial class MainForm
     private static readonly TimeSpan AutoInstallStopTimeout = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan AutoInstallRetryDelay = TimeSpan.FromMinutes(30);
 
-    private readonly CheckBox _autoInstallBox = new()
+    private readonly OreCheckBox _autoInstallBox = new()
     {
-        Text = "Install updates automatically once no players have been online for",
+        Text = "Install them once nobody has been online for",
         AutoSize = true,
+        Switch = true,
         Anchor = AnchorStyles.Left,
         Margin = new Padding(23, 3, 3, 3), // under "Check for updates automatically", as part of it
     };
-    private readonly NumericUpDown _quietTimeValue = DurationValueBox("Time without players before installing");
-    private readonly ComboBox _quietTimeUnit = DurationUnitBox("Unit for the time without players");
+    private readonly OreNumberBox _quietTimeValue = DurationValueBox("Time without players before installing");
+    private readonly OreComboBox _quietTimeUnit = DurationUnitBox("Unit for the time without players");
     private readonly PlayerActivity _players = new(DateTime.Now);
     private readonly System.Windows.Forms.Timer _autoInstallTimer = new() { Interval = 60_000 };
     private ServerRelease? _autoInstallTarget;  // an update waiting for a quiet server
@@ -59,22 +60,22 @@ public sealed partial class MainForm
     private readonly System.Windows.Forms.Timer _durationLogTimer = new() { Interval = 1500 };
     private readonly SortedDictionary<string, string> _durationLog = []; // setting → its latest message
 
-    private static NumericUpDown DurationValueBox(string accessibleName) => new()
+    private static OreNumberBox DurationValueBox(string accessibleName) => new()
     {
         Minimum = 1,
         Maximum = DurationSetting.MaxValue,
-        Width = 55,
+        Width = 130,
         Anchor = AnchorStyles.Left,
         AccessibleName = accessibleName,
     };
 
     /// <summary>The minutes / hours / days drop-down; its items are in the order of <see cref="DurationUnit"/>.</summary>
-    private static ComboBox DurationUnitBox(string accessibleName)
+    private static OreComboBox DurationUnitBox(string accessibleName)
     {
-        var box = new ComboBox
+        var box = new OreComboBox
         {
             DropDownStyle = ComboBoxStyle.DropDownList,
-            Width = 80,
+            Width = 120,
             Anchor = AnchorStyles.Left,
             AccessibleName = accessibleName,
         };
@@ -83,7 +84,7 @@ public sealed partial class MainForm
     }
 
     /// <summary>Shows a duration in its number box and drop-down, and calls <paramref name="changed"/> when either is changed.</summary>
-    private static void WireDuration(NumericUpDown value, ComboBox unit, DurationSetting current, int minMinutes, Action<DurationSetting> changed)
+    private static void WireDuration(OreNumberBox value, OreComboBox unit, DurationSetting current, int minMinutes, Action<DurationSetting> changed)
     {
         value.Minimum = DurationSetting.MinimumFor(current.Unit, minMinutes);
         value.Value = current.Value;

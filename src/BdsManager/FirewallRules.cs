@@ -240,7 +240,7 @@ public static class FirewallRules
                 rules.Any(r => !r.Enabled) ? "Rules found, but they are turned off." : "Rules found, but none are for this server.");
         var missingText = string.Join(", ", missing.GroupBy(m => m.Protocol).Select(g =>
             g.Key + " " + (g.Count() == 1 ? $"{g.First().Port}" : $"{g.Min(m => m.Port)}-{g.Max(m => m.Port)} (some ports)")));
-        return new FirewallCheck(FirewallState.Incomplete, $"Not allowed: {missingText}. Use Update Firewall Rules on the Public Access tab.");
+        return new FirewallCheck(FirewallState.Incomplete, $"Not allowed: {missingText}. Use Update Firewall Rules on the Public Access page.");
     }
 
     private static bool SamePath(string a, string b)

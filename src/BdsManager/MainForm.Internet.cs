@@ -3,43 +3,44 @@ using System.Net.Sockets;
 
 namespace BdsManager;
 
-// Internet tab: making the server reachable by players outside your home network.
+// Public Access page: making the server reachable by players outside your home network.
 public sealed partial class MainForm
 {
     private const int DefaultServerPort = 19132;
 
-    private readonly TextBox _serverPortBox = new() { Width = 200, Text = DefaultServerPort.ToString() };
-    private readonly Button _applyPortButton = new() { Text = "Apply Port", AutoSize = true };
+    private readonly OreTextBox _serverPortBox = new() { Width = 200, Text = DefaultServerPort.ToString() };
+    private readonly OreButton _applyPortButton = new() { Text = "Apply Port", AutoSize = true };
     private readonly Label _firewallStatus = ValueLabel();
-    private readonly Button _firewallButton = new() { Text = "Update Firewall Rules", AutoSize = true };
-    private readonly TextBox _publicIpBox = new() { Width = 245 }; // fits a full IPv6 address
-    private readonly RadioButton _ipv4Radio = new() { Text = "IPv4", AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(8, 3, 3, 3) };
-    private readonly RadioButton _ipv6Radio = new() { Text = "IPv6", AutoSize = true, Anchor = AnchorStyles.Left };
-    private readonly Button _detectIpButton = new() { Text = "Detect Public IP", AutoSize = true };
-    private readonly CheckBox _autoPublicIpBox = new()
+    private readonly OreButton _firewallButton = new() { Text = "Update Firewall Rules", AutoSize = true };
+    private readonly OreTextBox _publicIpBox = new() { Width = 300 }; // fits a full IPv6 address
+    private readonly OreRadioButton _ipv4Radio = new() { Text = "IPv4", AutoSize = true, Anchor = AnchorStyles.Left };
+    private readonly OreRadioButton _ipv6Radio = new() { Text = "IPv6", AutoSize = true, Anchor = AnchorStyles.Left };
+    private readonly OreButton _detectIpButton = new() { Text = "Detect Public IP", AutoSize = true };
+    private readonly OreCheckBox _autoPublicIpBox = new()
     {
-        Text = "Keep the public IP up to date automatically (when BDS Manager starts, and every 24 hours)",
+        Text = "Keep the public IP up to date automatically",
         AutoSize = true,
+        Switch = true,
         Margin = new Padding(3, 2, 3, 3),
     };
-    private readonly TextBox _udpPortsBox = new() { Width = 200, PlaceholderText = "e.g. 19135-19155" };
-    private readonly TextBox _localPortsBox = new() { Width = 200, PlaceholderText = "Same as UDP ports" };
-    private readonly Button _applyUdpPortsButton = new() { Text = "Apply Ports", AutoSize = true };
-    private readonly Button _applyInternetButton = new()
+    private readonly OreTextBox _udpPortsBox = new() { Width = 200, PlaceholderText = "e.g. 19135-19155" };
+    private readonly OreTextBox _localPortsBox = new() { Width = 200, PlaceholderText = "Same as UDP ports" };
+    private readonly OreButton _applyUdpPortsButton = new() { Text = "Apply Ports", AutoSize = true };
+    private readonly OreButton _applyInternetButton = new()
     {
         Text = "Apply to server.properties",
         AutoSize = true,
-        Padding = new Padding(8, 3, 8, 3),
+        Kind = ButtonKind.Primary,
     };
     private readonly Label _internetCurrent = ValueLabel();
     private readonly Label _forwardingNote = new()
     {
         AutoSize = true,
-        MaximumSize = new Size(680, 0), // wrap long lines instead of clipping them
+        MaximumSize = new Size(820, 0), // wrap long lines instead of clipping them
         Margin = new Padding(3, 4, 3, 4),
     };
 
-    private GroupBox BuildInternetGroup()
+    private OreSection BuildInternetGroup()
     {
         var grid = Grid(2);
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -57,22 +58,19 @@ public sealed partial class MainForm
         static Label Hint(string text)
         {
             var hint = PlainLabel(text);
-            hint.ForeColor = SystemColors.GrayText;
+            hint.ForeColor = Ore.Muted;
             return hint;
         }
 
-        _serverPortBox.Margin = new Padding(3, 4, 3, 3);
-        AddRow("Server port (TCP):", Row(_serverPortBox, _applyPortButton, Hint("server-port, default 19132")));
+        AddRow("Server port, TCP:", Row(_serverPortBox, _applyPortButton, Hint("server-port, default 19132")));
 
-        _publicIpBox.Margin = new Padding(3, 4, 3, 3);
-        AddRow("Public IP address:", Row(_publicIpBox, _detectIpButton, _ipv4Radio, _ipv6Radio));
-        grid.Controls.Add(_autoPublicIpBox, 1, row++);
+        AddRow("Public IP address:", Row(_publicIpBox, _detectIpButton));
+        AddRow("Address type:", Row(_ipv4Radio, _ipv6Radio));
+        grid.Controls.Add(Row(_autoPublicIpBox, Hint("Checked daily")), 1, row++);
 
-        _udpPortsBox.Margin = new Padding(3, 4, 3, 3);
         AddRow("UDP ports:", Row(_udpPortsBox, _applyUdpPortsButton, Hint("Public range players connect to")));
 
-        _localPortsBox.Margin = new Padding(3, 4, 3, 3);
-        AddRow("Local ports:", Row(_localPortsBox, Hint("Optional: only if your router maps to different ports on this PC")));
+        AddRow("Local ports:", Row(_localPortsBox, Hint("Optional: only if your router maps to other ports")));
 
         _applyInternetButton.Margin = new Padding(3, 8, 3, 3);
         grid.Controls.Add(_applyInternetButton, 1, row++);
@@ -101,7 +99,7 @@ public sealed partial class MainForm
     }
 
     /// <summary>What to set on the router: the ports to forward, and the address players connect to.</summary>
-    private GroupBox BuildRouterGroup()
+    private OreSection BuildRouterGroup()
     {
         var grid = Grid(1); // docked, so the text sits inside the group's frame
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -174,7 +172,7 @@ public sealed partial class MainForm
     private string? ServerExePath => ServerDirectory is { } dir ? Path.Combine(dir, ServerInstaller.ServerExe) : null;
 
     /// <summary>
-    /// The UDP range the firewall must open on this PC, read from the boxes on this tab (not from server.properties):
+    /// The UDP range the firewall must open on this PC, read from the boxes on this page (not from server.properties):
     /// the Local ports box if filled in, otherwise the UDP ports box. Null if both are empty.
     /// </summary>
     private bool TryGetFirewallUdpPorts(out UdpPortRange? ports, out string? error)
@@ -190,18 +188,18 @@ public sealed partial class MainForm
 
     /// <summary>
     /// Replaces BDS Manager's firewall rules: TCP for server-port as written in server.properties, and UDP for the
-    /// range in this tab's boxes. Shows a notice first, and Windows asks for permission if BDS Manager isn't an administrator.
+    /// range in this page's boxes. Shows a notice first, and Windows asks for permission if BDS Manager isn't an administrator.
     /// </summary>
     private async Task UpdateFirewallAsync()
     {
         if (ServerExePath is not { } program)
         {
-            Info("Choose the server folder first (Browse…).");
+            Info("Choose the server folder first (Browse… on the Server page).");
             return;
         }
         if (!TryGetFirewallUdpPorts(out var udp, out var udpError))
         {
-            Info($"The firewall rules were not updated: the UDP ports on the Public Access tab are not valid.\n\n{udpError}");
+            Info($"The firewall rules were not updated: the UDP ports on the Public Access page are not valid.\n\n{udpError}");
             return;
         }
         var tcp = ServerPortInFile();
@@ -210,7 +208,7 @@ public sealed partial class MainForm
         var notice =
             "BDS Manager will set these Windows Firewall rules so players can reach your server:\n\n" +
             $"    \"{FirewallRules.TcpRuleName}\": allow incoming TCP port {tcp}   (server-port)\n" +
-            (udp is { } u ? $"    \"{FirewallRules.UdpRuleName}\": allow incoming UDP ports {u}   (from the UDP ports on this tab)\n" : "") +
+            (udp is { } u ? $"    \"{FirewallRules.UdpRuleName}\": allow incoming UDP ports {u}   (from the UDP ports on this page)\n" : "") +
             $"\nThe rules apply to all network profiles (Domain, Private and Public), and only to:\n{program}\n\n" +
             "Any existing rules with these names are replaced.\n\n" +
             (admin
@@ -253,7 +251,7 @@ public sealed partial class MainForm
                 case FirewallOutcome.Cancelled:
                     Log("Windows Firewall rules were not updated: the permission prompt was cancelled.");
                     Info("The firewall rules were not updated because the Windows permission prompt was cancelled.\n\n" +
-                         "Click Update Firewall Rules on the Public Access tab to try again.");
+                         "Click Update Firewall Rules on the Public Access page to try again.");
                     break;
                 default:
                     Log($"Windows Firewall rules could not be updated: {result.Error}");
@@ -281,7 +279,7 @@ public sealed partial class MainForm
         if (_settings.PublicIpV6 == ipv6) return;
         _settings.PublicIpV6 = ipv6;
         SaveSettings();
-        _aboutPublicIp = null; // the About tab looks it up again
+        _aboutPublicIp = null; // the About page looks it up again
         ShowIpPlaceholder();
         _publicIpBox.Text = "";
         RefreshInternet();
@@ -390,7 +388,7 @@ public sealed partial class MainForm
     private static string Describe(IEnumerable<KeyValuePair<string, string>> changes, string separator) =>
         string.Join(separator, changes.Select(kv => $"{kv.Key}={kv.Value}"));
 
-    /// <summary>The ports typed on this tab (local ports default to the UDP ports). If they can't be used, says why and returns false.</summary>
+    /// <summary>The ports typed on this page (local ports default to the UDP ports). If they can't be used, says why and returns false.</summary>
     private bool TryGetTypedPorts(out UdpPortRange ports, out UdpPortRange localPorts)
     {
         localPorts = default;
@@ -584,7 +582,7 @@ public sealed partial class MainForm
         if (_settings.FirewallUpdated is not { } updated || _settings.FirewallTcpPort is not { } tcp)
         {
             _firewallStatus.Text = "No rules created yet";
-            _firewallStatus.ForeColor = SystemColors.ControlText;
+            _firewallStatus.ForeColor = Ore.Text;
             return;
         }
 
@@ -594,6 +592,6 @@ public sealed partial class MainForm
                        string.Equals(_settings.FirewallProgram, ServerExePath, StringComparison.OrdinalIgnoreCase);
         _firewallStatus.Text = $"TCP {tcp}" + (_settings.FirewallUdpPorts is { } u ? $", UDP {u}" : "") +
                                $" (updated {updated:g})" + (upToDate ? "" : "\nOut of date: click Update Firewall Rules");
-        _firewallStatus.ForeColor = upToDate ? Theme.Green : Theme.Orange;
+        _firewallStatus.ForeColor = upToDate ? Ore.Green : Ore.Orange;
     }
 }

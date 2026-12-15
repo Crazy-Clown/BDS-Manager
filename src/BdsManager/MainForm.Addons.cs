@@ -2,13 +2,13 @@ using System.Globalization;
 
 namespace BdsManager;
 
-// Addons tab: importing resource and behavior packs (.mcaddon, .mcpack or .zip) into the active world, and setting the
+// Addons page: importing resource and behavior packs (.mcaddon, .mcpack or .zip) into the active world, and setting the
 // order they load in.
 public sealed partial class MainForm
 {
-    private readonly TextBox _addonFileBox = new() { ReadOnly = true, Dock = DockStyle.Fill, TabStop = false };
-    private readonly Button _addonBrowseButton = new() { Text = "Browse…", AutoSize = true };
-    private readonly Button _addonImportButton = new() { Text = "Import", AutoSize = true, Enabled = false };
+    private readonly OreTextBox _addonFileBox = new() { ReadOnly = true, TabStop = false };
+    private readonly OreButton _addonBrowseButton = new() { Text = "Browse…", AutoSize = true };
+    private readonly OreButton _addonImportButton = new() { Text = "Import", AutoSize = true, Enabled = false, Kind = ButtonKind.Primary };
     private readonly Label _addonPreview = new() { AutoSize = true, Anchor = AnchorStyles.Left | AnchorStyles.Right, Margin = new Padding(3, 6, 3, 3) };
     private readonly Label _addonWorldLabel = new() { AutoSize = true, Anchor = AnchorStyles.Left | AnchorStyles.Right, Margin = new Padding(3, 3, 3, 3) };
     private readonly PackListUi _resourcePackUi = new(PackKind.Resource);
@@ -19,22 +19,19 @@ public sealed partial class MainForm
     private sealed class PackListUi
     {
         public PackKind Kind { get; }
-        public ListView List { get; } = new()
+        public OreListView List { get; } = new()
         {
-            View = View.Details,
-            FullRowSelect = true,
             MultiSelect = false,
-            HideSelection = false,
             CheckBoxes = true, // ticked: enabled
             Dock = DockStyle.Fill,
             MinimumSize = new Size(0, 70),
         };
-        public Button Up { get; } = new() { Text = "Move Up", AutoSize = true, Dock = DockStyle.Fill };
-        public Button Down { get; } = new() { Text = "Move Down", AutoSize = true, Dock = DockStyle.Fill };
-        public Button Toggle { get; } = new() { Text = "Disable", AutoSize = true, Dock = DockStyle.Fill };
-        public Button Remove { get; } = new() { Text = "Remove…", AutoSize = true, Dock = DockStyle.Fill };
+        public OreButton Up { get; } = new() { Text = "Move Up", AutoSize = true, Dock = DockStyle.Fill };
+        public OreButton Down { get; } = new() { Text = "Move Down", AutoSize = true, Dock = DockStyle.Fill };
+        public OreButton Toggle { get; } = new() { Text = "Disable", AutoSize = true, Dock = DockStyle.Fill };
+        public OreButton Remove { get; } = new() { Text = "Remove…", AutoSize = true, Dock = DockStyle.Fill, Kind = ButtonKind.Destructive };
         public TableLayoutPanel Buttons { get; }
-        public GroupBox Group { get; }
+        public OreSection Group { get; }
 
         /// <summary>True while the list is being filled, when ticking items isn't the user switching packs.</summary>
         public bool Filling { get; set; }
@@ -68,14 +65,12 @@ public sealed partial class MainForm
             grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             grid.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-            grid.Controls.Add(List, 0, 0);
+            grid.Controls.Add(new OreFrame(List), 0, 0);
             grid.Controls.Add(Buttons, 1, 0);
-            Group = new ThemedGroupBox
+            Group = new OreSection
             {
-                Text = (kind == PackKind.Resource ? "Resource packs" : "Behavior packs") + " (the top one loads first)",
+                Text = (kind == PackKind.Resource ? "Resource packs" : "Behavior packs") + ": the top one loads first",
                 Dock = DockStyle.Fill,
-                Padding = new Padding(8),
-                Margin = new Padding(3, 3, 3, 6),
             };
             Group.Controls.Add(grid);
         }
@@ -86,10 +81,10 @@ public sealed partial class MainForm
 
     // ───────────────────────────── Layout ─────────────────────────────
 
-    /// <summary>The Addons tab: import at the top, then the resource packs and behavior packs of the active world.</summary>
-    private TabPage BuildAddonsTab()
+    /// <summary>The Addons page: import at the top, then the resource packs and behavior packs of the active world.</summary>
+    private OrePage BuildAddonsTab()
     {
-        var page = new LiveScrollTabPage("Addons") { Padding = new Padding(6), UseVisualStyleBackColor = true };
+        var page = new OrePage("Addons", OreIcons.Addons);
         var stack = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3 };
         stack.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         stack.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -101,14 +96,14 @@ public sealed partial class MainForm
         stack.Controls.Add(_behaviorPackUi.Group, 0, 2);
         page.Controls.Add(stack);
 
-        // In a short window the tab scrolls rather than squeezing the lists below their minimum height (as on Backups).
+        // In a short window the page scrolls rather than squeezing the lists below their minimum height (as on Backups).
         void KeepRoomForLists()
         {
             var wanted = page.Padding.Vertical + import.Height + import.Margin.Vertical + page.LogicalToDeviceUnits(4);
             foreach (var ui in new[] { _resourcePackUi, _behaviorPackUi })
             {
                 var caption = ui.Group.Height - ui.Group.DisplayRectangle.Height;
-                wanted += ui.Group.Margin.Vertical + caption + Math.Max(ui.List.MinimumSize.Height, ui.Buttons.Height) + page.LogicalToDeviceUnits(6);
+                wanted += ui.Group.Margin.Vertical + caption + Math.Max(ui.List.Parent!.MinimumSize.Height, ui.Buttons.Height) + page.LogicalToDeviceUnits(6);
             }
             if (page.AutoScrollMinSize.Height != wanted) page.AutoScrollMinSize = new Size(0, wanted);
         }
@@ -130,6 +125,7 @@ public sealed partial class MainForm
             {
                 if (list.Filling) return;
                 var pack = list.List.Items[e.Index].Tag as WorldPack;
+                if (pack != null && (e.NewValue == CheckState.Checked) == pack.Enabled) return; // the list showing what is saved
                 e.NewValue = e.CurrentValue;
                 if (pack != null && (e.CurrentValue == CheckState.Checked) == pack.Enabled)
                     BeginInvoke(() => SetPackEnabled(list, pack, !pack.Enabled));
@@ -156,7 +152,7 @@ public sealed partial class MainForm
         return page;
     }
 
-    private GroupBox BuildAddonImportGroup()
+    private OreSection BuildAddonImportGroup()
     {
         var grid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 4, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink };
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -168,13 +164,12 @@ public sealed partial class MainForm
         fileLabel.Anchor = AnchorStyles.Left;
         grid.Controls.Add(fileLabel, 0, 0);
         _addonFileBox.Anchor = AnchorStyles.Left | AnchorStyles.Right;
-        _addonFileBox.Dock = DockStyle.None;
         grid.Controls.Add(_addonFileBox, 1, 0);
         grid.Controls.Add(_addonBrowseButton, 2, 0);
         grid.Controls.Add(_addonImportButton, 3, 0);
         grid.Controls.Add(_addonPreview, 0, 1);
         grid.SetColumnSpan(_addonPreview, 4);
-        _addonWorldLabel.ForeColor = SystemColors.GrayText;
+        _addonWorldLabel.ForeColor = Ore.Muted;
         grid.Controls.Add(_addonWorldLabel, 0, 2);
         grid.SetColumnSpan(_addonWorldLabel, 4);
 
@@ -206,8 +201,8 @@ public sealed partial class MainForm
         var world = ActiveWorldFolder();
         var name = ActiveWorldName();
         _addonWorldLabel.Text =
-            ServerDirectory == null ? "Choose the server folder first (Browse… at the top)." :
-            name == null ? $"There is no active world: set one on the Worlds tab." :
+            ServerDirectory == null ? "Choose the server folder first (Browse… on the Server page)." :
+            name == null ? $"There is no active world: set one on the Worlds page." :
             world == null ? $"The active world \"{name}\" doesn't exist yet. Start the server once to create it, then import add-ons." :
             !LevelDat.IsCreated(world) ? $"Packs go into the new world \"{name}\" and the server's pack folders. The server creates the world with them when it next starts." :
             $"Packs go into the active world \"{name}\" and the server's pack folders, and load when the server next starts.";
@@ -240,7 +235,7 @@ public sealed partial class MainForm
                     if (ui.Kind == PackKind.Resource) cells.Add(SubpackText(pack));
                     cells.Add(pack.Folder is { } folder ? Path.GetFileName(folder) : "(not found)");
                     var item = new ListViewItem(cells.ToArray()) { Tag = pack, Checked = pack.Enabled };
-                    if (pack.Manifest == null || !pack.Enabled) item.ForeColor = SystemColors.GrayText;
+                    if (pack.Manifest == null || !pack.Enabled) item.ForeColor = Ore.Muted;
                     ui.List.Items.Add(item);
                 }
             }
@@ -254,10 +249,10 @@ public sealed partial class MainForm
             var index = Math.Clamp(keep, 0, ui.List.Items.Count - 1);
             if (keep >= 0) ui.List.Items[index].Selected = true;
         }
-        FitColumns(ui.List);
+        ui.List.FitColumns();
         ui.List.EndUpdate();
         ui.Filling = false;
-        var title = (ui.Kind == PackKind.Resource ? "Resource packs" : "Behavior packs") + " (the top one loads first)";
+        var title = (ui.Kind == PackKind.Resource ? "Resource packs" : "Behavior packs") + ": the top one loads first";
         ui.Group.Text = problem != null ? $"{title}: {problem}" : ui.List.Items.Count == 0 ? $"{title}: none" : title;
         UpdatePackButtons(ui);
     }
@@ -342,14 +337,14 @@ public sealed partial class MainForm
         try
         {
             _addonPacks = AddonPacks.Inspect(path);
-            _addonPreview.ForeColor = SystemColors.ControlText;
+            _addonPreview.ForeColor = Ore.Text;
             _addonPreview.Text = "Contains: " + string.Join("; ", _addonPacks.Select(p =>
                 $"{p.Manifest.KindText.ToLowerInvariant()} \"{p.Manifest.Name}\" {p.Manifest.VersionText}" +
                 (p.Manifest.Subpacks.Count > 0 ? $" ({p.Manifest.Subpacks.Count} subpacks)" : "")));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
         {
-            _addonPreview.ForeColor = Theme.DeepRed;
+            _addonPreview.ForeColor = Ore.Red;
             _addonPreview.Text = $"This file can't be imported: {ex.Message}";
         }
         RefreshAddons();
@@ -516,7 +511,7 @@ public sealed partial class MainForm
         }
         _addonPacks = null;
         _addonFileBox.Text = "";
-        _addonPreview.ForeColor = SystemColors.ControlText;
+        _addonPreview.ForeColor = Ore.Text;
         _addonPreview.Text = "Choose a .mcaddon, .mcpack or .zip file, then click Import.";
         RefreshAddons();
         Info($"Imported into \"{worldName}\":\n" +
@@ -549,7 +544,7 @@ public sealed partial class MainForm
                 ? $"This resource pack is already in the world, using {(current != null ? SubpackName(manifest, current) : "no subpack")}. " +
                   "Choose another subpack for the server to send to players, or keep the current one."
                 : "This resource pack comes in several versions (subpacks). Choose the one the server sends to players. " +
-                  "To change it later, right-click the pack on the Addons tab and choose Change Subpack.",
+                  "To change it later, right-click the pack on the Addons page and choose Change Subpack.",
             Icon = TaskDialogIcon.Information,
             Buttons = { ok, keep },
             DefaultButton = ok,

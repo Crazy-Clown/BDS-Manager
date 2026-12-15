@@ -1,0 +1,225 @@
+using System.Runtime.InteropServices;
+
+namespace BdsManager;
+
+// Sections, framed lists and lists with columns in the Ore UI look (see Ore).
+
+/// <summary>A titled section: a raised grey panel with a light top edge and a dark bottom edge.</summary>
+internal sealed class OreSection : GroupBox
+{
+    public OreSection()
+    {
+        SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+        Font = Ore.Title;
+        BackColor = Ore.Panel;
+        Padding = new Padding(14, 16, 14, 12);
+        Margin = new Padding(0, 0, 0, 10);
+    }
+
+    /// <summary>What is inside uses the plain font unless it has its own: this control's font is for the title.</summary>
+    protected override void OnControlAdded(ControlEventArgs e)
+    {
+        base.OnControlAdded(e);
+        if (e.Control != null) e.Control.Font = Ore.Body;
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics;
+        var t = LogicalToDeviceUnits(2);
+        g.Clear(BackColor);
+        Ore.Fill(g, Ore.PanelLight, 0, 0, Width, t);
+        Ore.Fill(g, Ore.PanelDark, 0, Height - 2 * t, Width, t);
+        Ore.Fill(g, Ore.Outline, 0, Height - t, Width, t);
+        Ore.DrawText(g, Text, Font, new Rectangle(Padding.Left + t / 2, LogicalToDeviceUnits(8), Width - Padding.Horizontal, FontHeight + t), Ore.Text,
+            TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+    }
+}
+
+/// <summary>A sunken frame around a list or the console, white while the keyboard is in it.</summary>
+internal sealed class OreFrame : Panel
+{
+    public OreFrame(Control content)
+    {
+        SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+        Padding = new Padding(2);
+        Dock = DockStyle.Fill;
+        Margin = new Padding(4);
+        MinimumSize = content.MinimumSize;
+        content.Dock = DockStyle.Fill;
+        content.MinimumSize = Size.Empty;
+        Controls.Add(content);
+        content.GotFocus += (_, _) => Invalidate();
+        content.LostFocus += (_, _) => Invalidate();
+    }
+
+    protected override void OnPaint(PaintEventArgs e) =>
+        Ore.Frame(e.Graphics, Controls.Count > 0 && Controls[0].Focused && ShowFocusCues ? Color.White : Ore.Outline, ClientRectangle, Padding.Left);
+}
+
+/// <summary>A list with columns: dark rows, a green selected row, and pixel headings.</summary>
+internal sealed class OreListView : ListView
+{
+    private HeaderWindow? _header;
+    private bool _fitted;
+    private ImageList? _rowHeight; // an empty picture as tall as a row: how Windows is told the height of rows
+
+    public OreListView()
+    {
+        OwnerDraw = true;
+        DoubleBuffered = true;
+        BorderStyle = BorderStyle.None;
+        View = View.Details;
+        FullRowSelect = true;
+        HideSelection = false;
+        HeaderStyle = ColumnHeaderStyle.Nonclickable;
+        BackColor = Ore.Page;
+        ForeColor = Ore.Text;
+        Font = Ore.Body;
+    }
+
+    private int U(int units) => LogicalToDeviceUnits(units);
+
+    /// <summary>Makes every column fit its heading and contents, and the last one take the width that is left.</summary>
+    public void FitColumns()
+    {
+        _fitted = true;
+        if (!IsHandleCreated || Columns.Count == 0) return; // done once the list is shown
+        foreach (ColumnHeader column in Columns)
+        {
+            var heading = TextRenderer.MeasureText(column.Text, Ore.Label).Width;
+            var widest = 0; // measured here because Windows ignores an item's own (bold) font
+            foreach (ListViewItem item in Items)
+                if (column.Index < item.SubItems.Count)
+                    widest = Math.Max(widest, TextRenderer.MeasureText(item.SubItems[column.Index].Text, item.Font).Width);
+            if (column.Index == 0 && CheckBoxes) widest += U(18);
+            column.Width = Math.Max(widest, heading) + U(16);
+        }
+        FillWidth();
+    }
+
+    private int _lastWidth;
+
+    private void FillWidth()
+    {
+        var last = Columns[^1];
+        _lastWidth = last.Width;
+        var rest = ClientSize.Width - Columns.Cast<ColumnHeader>().Sum(c => c.Width) + last.Width;
+        if (rest > last.Width) last.Width = rest;
+    }
+
+    protected override void OnClientSizeChanged(EventArgs e)
+    {
+        base.OnClientSizeChanged(e);
+        if (!_fitted || !IsHandleCreated || Columns.Count == 0 || _lastWidth == 0) return;
+        var rest = ClientSize.Width - Columns.Cast<ColumnHeader>().Sum(c => c.Width) + Columns[^1].Width;
+        var width = Math.Max(_lastWidth, rest);
+        if (Columns[^1].Width != width) Columns[^1].Width = width;
+    }
+
+    protected override void WndProc(ref Message m)
+    {
+        const int wmPaint = 0x000F, wmPrintClient = 0x0318, wmReflectNotify = 0x204E, hotTrack = -121;
+        if (m.Msg == wmReflectNotify && Marshal.ReadInt32(m.LParam, 2 * nint.Size) == hotTrack)
+        {
+            m.Result = 1; // no blue tint on the row under the mouse
+            return;
+        }
+        base.WndProc(ref m);
+        if (m.Msg is not (wmPaint or wmPrintClient) || View != View.Details || IsDisposed) return;
+        // In dark mode Windows draws lines between the columns under the last row: covered again.
+        var top = Items.Count > 0 ? Items[^1].Bounds.Bottom : U(26);
+        if (top >= ClientSize.Height) return;
+        using var g = m.Msg == wmPaint ? Graphics.FromHwnd(Handle) : Graphics.FromHdc(m.WParam);
+        Ore.Fill(g, BackColor, 0, Math.Max(top, 0), ClientSize.Width, ClientSize.Height);
+    }
+
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        _ = SetWindowTheme(Handle, "DarkMode_Explorer", null); // dark scroll bars, without lines between the columns
+        var old = _rowHeight;
+        SmallImageList = _rowHeight = new ImageList { ImageSize = new Size(1, U(26)) };
+        old?.Dispose();
+        _header?.ReleaseHandle();
+        _header = new HeaderWindow(SendMessage(Handle, 0x101F, 0, 0), this); // LVM_GETHEADER
+        if (_fitted) FitColumns();
+    }
+
+    protected override void OnDrawColumnHeader(DrawListViewColumnHeaderEventArgs e)
+    {
+        var r = e.Bounds;
+        Ore.Fill(e.Graphics, Ore.PageLight, r);
+        Ore.Fill(e.Graphics, Ore.PanelLight, r.Right - 1, r.Y, 1, r.Height);
+        Ore.Fill(e.Graphics, Ore.Outline, r.X, r.Bottom - 1, r.Width, 1);
+        Ore.DrawText(e.Graphics, e.Header?.Text ?? "", Ore.Label, Inset(r), Ore.Text, Flags(e.Header));
+    }
+
+    protected override void OnDrawItem(DrawListViewItemEventArgs e) =>
+        Ore.Fill(e.Graphics, e.Item.Selected ? Ore.GreenSkin.Face : e.ItemIndex % 2 == 0 ? Ore.Page : Ore.Row, e.Bounds);
+
+    protected override void OnDrawSubItem(DrawListViewSubItemEventArgs e)
+    {
+        if (e.Item is not { } item || e.SubItem is not { } cell) return;
+        var r = e.Bounds;
+        if (e.ColumnIndex == 0)
+        {
+            r.Width = Columns[0].Width; // Windows gives the whole row for the first column
+            if (CheckBoxes)
+            {
+                var size = U(16);
+                OreCheckBox.PaintBox(e.Graphics, new Rectangle(r.X + U(3), r.Y + (r.Height - size) / 2, size, size), item.Checked, Enabled, false, U(1));
+                r = new Rectangle(r.X + U(18), r.Y, r.Width - U(18), r.Height);
+            }
+        }
+        Ore.DrawText(e.Graphics, cell.Text, item.Font, Inset(r), item.Selected ? Color.White : item.ForeColor, Flags(e.Header));
+    }
+
+    private Rectangle Inset(Rectangle r) => new(r.X + U(6), r.Y, Math.Max(0, r.Width - U(10)), r.Height);
+
+    private static TextFormatFlags Flags(ColumnHeader? column) =>
+        (column?.TextAlign == HorizontalAlignment.Right ? TextFormatFlags.Right : TextFormatFlags.Left) |
+        TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix;
+
+    protected override void Dispose(bool disposing)
+    {
+        base.Dispose(disposing);
+        if (!disposing) return;
+        _header?.ReleaseHandle();
+        _rowHeight?.Dispose();
+    }
+
+    /// <summary>Paints the heading row to the right of the last column, which Windows draws in its own colours.</summary>
+    private sealed class HeaderWindow : NativeWindow
+    {
+        private readonly OreListView _list;
+
+        public HeaderWindow(nint handle, OreListView list)
+        {
+            _list = list;
+            if (handle != 0) AssignHandle(handle);
+        }
+
+        protected override void WndProc(ref Message m)
+        {
+            const int wmPaint = 0x000F, headerGetItemRect = 0x1207;
+            base.WndProc(ref m);
+            if (m.Msg != wmPaint || _list.IsDisposed) return;
+            GetClientRect(Handle, out var all);
+            var last = new Rect();
+            if (_list.Columns.Count > 0) SendMessage(Handle, headerGetItemRect, _list.Columns.Count - 1, ref last);
+            if (last.Right >= all.Right) return;
+            using var g = Graphics.FromHwnd(Handle);
+            Ore.Fill(g, Ore.PageLight, last.Right, 0, all.Right - last.Right, all.Bottom);
+            Ore.Fill(g, Ore.Outline, last.Right, all.Bottom - 1, all.Right - last.Right, 1);
+        }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Rect { public int Left, Top, Right, Bottom; }
+
+    [DllImport("user32.dll", EntryPoint = "SendMessageW")] private static extern nint SendMessage(nint window, int message, nint wParam, nint lParam);
+    [DllImport("user32.dll", EntryPoint = "SendMessageW")] private static extern nint SendMessage(nint window, int message, nint wParam, ref Rect rect);
+    [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)] private static extern int SetWindowTheme(nint window, string? app, string? ids);
+    [DllImport("user32.dll")] private static extern bool GetClientRect(nint window, out Rect rect);
+}

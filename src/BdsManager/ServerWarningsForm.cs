@@ -44,19 +44,16 @@ public static partial class ServerProblems
 /// Lists the warnings and errors the server reported. It stays open (without blocking BDS Manager) and new ones are
 /// added to it. Close hides it until the next warning; Ignore Until Restart hides it until the server is started again.
 /// </summary>
-public sealed class ServerWarningsForm : Form
+public sealed class ServerWarningsForm : OreForm
 {
     private readonly Label _heading = new()
     {
         AutoSize = true,
-        Font = new Font(SystemFonts.MessageBoxFont ?? SystemFonts.DefaultFont, FontStyle.Bold),
+        Font = Ore.Heading,
         Margin = new Padding(3, 3, 3, 2),
     };
-    private readonly ListView _list = new()
+    private readonly OreListView _list = new()
     {
-        View = View.Details,
-        FullRowSelect = true,
-        HideSelection = false,
         ShowItemToolTips = true, // the whole console line
         Dock = DockStyle.Fill,
     };
@@ -78,17 +75,16 @@ public sealed class ServerWarningsForm : Form
         AutoScaleMode = AutoScaleMode.Dpi;
         Text = "Server warnings and errors";
         Icon = icon;
-        Font = SystemFonts.MessageBoxFont ?? Font;
         MinimizeBox = MaximizeBox = true;
         ShowInTaskbar = true;
         StartPosition = FormStartPosition.Manual; // see OnLoad
-        ClientSize = new Size(760, 360);
-        MinimumSize = new Size(480, 260);
+        ClientSize = new Size(860, 420);
+        MinimumSize = new Size(680, 320);
 
         var note = new Label
         {
             AutoSize = true,
-            ForeColor = SystemColors.GrayText,
+            ForeColor = Ore.Muted,
             Text = "They are also in the activity and server console, and in today's log file.",
             Margin = new Padding(3, 0, 3, 8),
         };
@@ -107,12 +103,12 @@ public sealed class ServerWarningsForm : Form
         _list.Columns.Add("Level", 70);
         _list.Columns.Add("Message", 560);
         var listPanel = new Panel { Dock = DockStyle.Fill, Padding = new Padding(12, 0, 12, 0) };
-        listPanel.Controls.Add(_list);
+        listPanel.Controls.Add(new OreFrame(_list));
 
-        var copy = new Button { Text = "Copy", AutoSize = true };
-        var openFolder = new Button { Text = "Open Log Folder", AutoSize = true };
-        var ignoreButton = new Button { Text = "Ignore Until Restart", AutoSize = true };
-        var close = new Button { Text = "Close", AutoSize = true, Padding = new Padding(10, 0, 10, 0) };
+        var copy = new OreButton { Text = "Copy", AutoSize = true };
+        var openFolder = new OreButton { Text = "Open Log Folder", AutoSize = true };
+        var ignoreButton = new OreButton { Text = "Ignore Until Restart", AutoSize = true };
+        var close = new OreButton { Text = "Close", AutoSize = true, MinimumSize = new Size(100, 0), Kind = ButtonKind.Primary };
         copy.Click += (_, _) => CopyToClipboard();
         openFolder.Click += (_, _) => OpenLogFolder();
         ignoreButton.Click += (_, _) => { _ignore(); Hide(); };
@@ -153,10 +149,10 @@ public sealed class ServerWarningsForm : Form
         {
             ToolTipText = problem.Line,
         };
-        if (problem.IsError) item.ForeColor = Theme.Red;
+        if (problem.IsError) item.ForeColor = Ore.Red;
         _list.Items.Add(item);
         item.EnsureVisible();
-        _list.Columns[2].Width = -2; // fill the rest, or fit the longest message
+        _list.FitColumns();
         UpdateHeading();
     }
 

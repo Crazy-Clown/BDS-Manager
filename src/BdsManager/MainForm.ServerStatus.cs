@@ -1,49 +1,35 @@
 namespace BdsManager;
 
-// The line under the server folder (bedrock_server.exe's full path and whether the server is online), and the
-// firewall check made before every start.
+// The server's state in the sidebar (whether it is online, and how many are playing), bedrock_server.exe's path under
+// the server folder, and the firewall check made before every start.
 public sealed partial class MainForm
 {
-    private readonly Label _exeDot = new() { Text = "●", AutoSize = true, Margin = new Padding(3, 0, 0, 2) };
-    private readonly Label _exeState = new() { AutoSize = true, Margin = new Padding(0, 0, 0, 2) };
-    private readonly Label _exePlayers = new() { AutoSize = true, Margin = new Padding(0, 0, 0, 2) };
-    private readonly ToolTip _exePlayersTip = new();
+    private readonly Label _exeDot = new() { Text = "■", AutoSize = true, Margin = new Padding(0, 1, 0, 0) };
+    private readonly Label _exeState = new() { AutoSize = true, Font = Ore.BodyBold, MaximumSize = new Size(210, 0), Margin = Padding.Empty };
+    private readonly Label _exePlayers = new() { AutoSize = true, ForeColor = Ore.Muted, Margin = new Padding(0, 1, 0, 0) };
+    private readonly ToolTip _exePlayersTip = Ore.NewToolTip();
     private (DateTime Written, int? Max) _maxPlayers;
-    private readonly Label _exePath = new() { AutoSize = true, Margin = new Padding(0, 0, 3, 2), ForeColor = SystemColors.GrayText };
+    private readonly Label _exePath = new() { AutoSize = true, Margin = new Padding(3, 4, 3, 2), UseMnemonic = false, ForeColor = Ore.Muted };
     private readonly System.Windows.Forms.Timer _exeStatusTimer = new() { Interval = 2000 };
 
     /// <summary>True while the firewall is being checked before a start.</summary>
     private bool _startChecking;
 
-    private Control BuildExeStatusLine()
+    /// <summary>The state and the number of players, for the sidebar.</summary>
+    private Control BuildServerState()
     {
-        var line = new FlowLayoutPanel
-        {
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            WrapContents = false,
-            Margin = new Padding(0, 0, 0, 2),
-            Dock = DockStyle.Fill,
-        };
-        line.Controls.AddRange([_exeDot, _exeState, _exePlayers, _exePath]);
+        var state = new TableLayoutPanel { ColumnCount = 2, RowCount = 2, Dock = DockStyle.Fill, Margin = new Padding(0, 4, 0, 4) };
+        state.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        state.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        state.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        state.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        state.Controls.Add(_exeDot, 0, 0);
+        state.Controls.Add(_exeState, 1, 0);
+        state.Controls.Add(_exePlayers, 1, 1);
         // Refreshed every few seconds while the window is shown, so a server started or stopped outside BDS Manager shows up.
         _exeStatusTimer.Tick += (_, _) => { if (Visible && WindowState != FormWindowState.Minimized) RefreshExeStatus(); };
         _exeStatusTimer.Start();
-
-        // The path gives way to the notice about a new BDS Manager, so the notice is always in full view.
-        var withNotice = new TableLayoutPanel
-        {
-            ColumnCount = 2,
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            Dock = DockStyle.Fill,
-            Margin = Padding.Empty,
-        };
-        withNotice.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        withNotice.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        withNotice.Controls.Add(line, 0, 0);
-        withNotice.Controls.Add(_appUpdateNotice, 1, 0);
-        return withNotice;
+        return state;
     }
 
     private void RefreshExeStatus()
@@ -57,24 +43,24 @@ public sealed partial class MainForm
     {
         if (ServerExePath is not { } exe)
         {
-            SetExeStatus("No server folder", SystemColors.GrayText, "");
+            SetExeStatus("No server folder", Ore.Muted, "");
             return;
         }
         if (_server.IsRunning)
         {
-            if (_server.IsStopping) SetExeStatus($"Stopping… (process {_server.ProcessId})", Theme.Orange, exe);
-            else if (_server.HasStarted) SetExeStatus($"Online (process {_server.ProcessId})", Theme.BrightGreen, exe, showPlayers: true);
-            else SetExeStatus($"Starting… (process {_server.ProcessId})", Theme.Orange, exe);
+            if (_server.IsStopping) SetExeStatus($"Stopping… (process {_server.ProcessId})", Ore.Orange, exe);
+            else if (_server.HasStarted) SetExeStatus($"Online (process {_server.ProcessId})", Ore.Green, exe, showPlayers: true);
+            else SetExeStatus($"Starting… (process {_server.ProcessId})", Ore.Orange, exe);
             return;
         }
         if (_startChecking)
         {
-            SetExeStatus("Checking the firewall before starting…", Theme.Orange, exe);
+            SetExeStatus("Checking the firewall before starting…", Ore.Orange, exe);
             return;
         }
         if (!File.Exists(exe))
         {
-            SetExeStatus("Not installed", Theme.Red, exe + " (not found)");
+            SetExeStatus("Not installed", Ore.Red, exe + " (not found)");
             return;
         }
 
@@ -89,9 +75,9 @@ public sealed partial class MainForm
             other.Process.Dispose();
         }
         if (external != null)
-            SetExeStatus($"Running outside BDS Manager (process {external})", Theme.Blue, exe);
+            SetExeStatus($"Running outside BDS Manager (process {external})", Ore.Blue, exe);
         else
-            SetExeStatus("Offline", SystemColors.GrayText, exe);
+            SetExeStatus("Offline", Ore.Muted, exe);
 
         static int? SafeId(System.Diagnostics.Process p)
         {
@@ -108,14 +94,15 @@ public sealed partial class MainForm
     {
         // Players are counted from the console, so only for a server BDS Manager runs.
         var names = _players.OnlineNames;
-        _exePlayers.Text = showPlayers ? $"·  Players: {names.Count}" + (MaxPlayers() is { } max ? $"/{max}" : "") : "";
+        _exePlayers.Text = showPlayers ? $"Players: {names.Count}" + (MaxPlayers() is { } max ? $"/{max}" : "") : "";
         _exePlayersTip.SetToolTip(_exePlayers, !showPlayers ? null : names.Count == 0 ? "Nobody is online." : "Online now:\n" + string.Join("\n", names));
         _exeDot.ForeColor = color;
         _exeState.Text = state;
-        _exePath.Text = path.Length > 0 ? "·  " + path : "";
+        _exePath.Text = path;
+        _scene.Day = _server is { IsRunning: true, HasStarted: true, IsStopping: false } || _external is { Id: not null };
     }
 
-    // ───────────────────────────── World, players and uptime (Server tab) ─────────────────────────────
+    // ───────────────────────────── World, players and uptime (Server page) ─────────────────────────────
 
     private readonly Label _runWorldValue = ValueLabel();
     private readonly Label _runPlayersValue = ValueLabel();
@@ -133,7 +120,7 @@ public sealed partial class MainForm
     [System.Text.RegularExpressions.GeneratedRegex(@"\bLevel Name:\s*(?<name>.+)$")]
     private static partial System.Text.RegularExpressions.Regex LoadedWorldLine();
 
-    /// <summary>The World, Players and Uptime rows under "Server:" on the Server tab.</summary>
+    /// <summary>The World, Players and Uptime rows under "Server:" on the Server page.</summary>
     private void RefreshRunDetails()
     {
         var running = _server.IsRunning;
@@ -289,7 +276,7 @@ public sealed partial class MainForm
 
     // ───────────────────────────── Firewall check before starting ─────────────────────────────
 
-    /// <summary>The rules for this server, checked against server-port and the UDP ports on the Public Access tab.</summary>
+    /// <summary>The rules for this server, checked against server-port and the UDP ports on the Public Access page.</summary>
     private async Task<(FirewallCheck? Check, int Tcp, UdpPortRange? Udp)> CheckFirewallAsync(string program)
     {
         var tcp = ServerPortInFile();
@@ -325,7 +312,7 @@ public sealed partial class MainForm
         var choice = AskFirewallRepair(check, program, tcp, udp, starting: true);
         if (choice == FirewallRepairChoice.Cancel) return false;
         if (choice == FirewallRepairChoice.Repair && !await RepairFirewallAsync(program, tcp, udp))
-            Log("Starting the server anyway; the firewall rules can be set with Update Firewall Rules on the Public Access tab.");
+            Log("Starting the server anyway; the firewall rules can be set with Update Firewall Rules on the Public Access page.");
         return true;
     }
 

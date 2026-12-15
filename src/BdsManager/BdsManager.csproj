@@ -9,7 +9,7 @@
     <AssemblyName>BDS-Manager</AssemblyName>
     <RootNamespace>BdsManager</RootNamespace>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
-    <Version>2.4.0</Version>
+    <Version>3.0.0</Version>
     <Product>BDS Manager</Product>
     <Description>Manages a Minecraft Bedrock Dedicated Server: updates, worlds, add-ons, backups and players.</Description>
     <!-- Builds record /_/ instead of this PC's folder paths (in the exe's debug info and stack traces). -->
@@ -22,7 +22,13 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="BdsManager.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <EmbeddedResource Include="app.ico" LogicalName="BdsManager.app.ico" />
+    <!-- Pixel fonts under the SIL Open Font License; their licences go into the exe with them. -->
+    <EmbeddedResource Include="Fonts\*" LogicalName="BdsManager.%(Filename)%(Extension)" />
   </ItemGroup>
 
 </Project>

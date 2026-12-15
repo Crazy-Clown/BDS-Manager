@@ -13,7 +13,6 @@ public class LiveScrollTests
     [Theory]
     [InlineData("Panel", 0)] // Windows Forms' own panel waits until the mouse button is released
     [InlineData("LiveScrollPanel", 100)]
-    [InlineData("LiveScrollTabPage", 100)]
     public void Scrolls_during_a_drag_when_Windows_does_not_show_window_contents_while_dragging(string kind, int expected)
     {
         var position = -1;
@@ -22,15 +21,8 @@ public class LiveScrollTests
             using Panel panel = kind switch
             {
                 "LiveScrollPanel" => new LiveScrollPanel(),
-                "LiveScrollTabPage" => new LiveScrollTabPage("Test"),
                 _ => new Panel { AutoScroll = true },
             };
-            using var tabs = new TabControl { Size = new System.Drawing.Size(220, 240) };
-            if (panel is TabPage page)
-            {
-                tabs.TabPages.Add(page);
-                tabs.CreateControl();
-            }
             panel.Size = new System.Drawing.Size(200, 200);
             panel.Controls.Add(new Label { Size = new System.Drawing.Size(50, 1000) });
             panel.CreateControl();

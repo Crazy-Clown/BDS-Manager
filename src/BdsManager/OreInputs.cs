@@ -1,0 +1,399 @@
+using System.ComponentModel;
+using System.Globalization;
+using System.Runtime.InteropServices;
+
+namespace BdsManager;
+
+// Text boxes, number boxes, drop-downs and the progress bar in the Ore UI look (see Ore).
+
+/// <summary>
+/// A one-line text box in a sunken box. The box is the control's own border (drawn outside its text area), so it is
+/// still an ordinary text box.
+/// </summary>
+internal sealed class OreTextBox : TextBox
+{
+    public OreTextBox()
+    {
+        BorderStyle = BorderStyle.None;
+        AutoSize = false;
+        BackColor = Ore.Page;
+        ForeColor = Ore.Text;
+        Font = Ore.Body;
+        Height = 34;
+        Margin = new Padding(4);
+    }
+
+    protected override void OnReadOnlyChanged(EventArgs e)
+    {
+        base.OnReadOnlyChanged(e);
+        BackColor = Ore.Page;
+        ForeColor = ReadOnly ? Ore.Muted : Ore.Text;
+    }
+
+    protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); RepaintFrame(); }
+    protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); RepaintFrame(); }
+    protected override void OnEnabledChanged(EventArgs e) { base.OnEnabledChanged(e); RepaintFrame(); }
+
+    private void RepaintFrame()
+    {
+        const uint invalidate = 0x1, frame = 0x400;
+        if (IsHandleCreated) RedrawWindow(Handle, 0, 0, invalidate | frame);
+    }
+
+    protected override void WndProc(ref Message m)
+    {
+        const int wmNcCalcSize = 0x83, wmNcHitTest = 0x84, wmNcPaint = 0x85, hitClient = 1;
+        switch (m.Msg)
+        {
+            case wmNcCalcSize:
+                base.WndProc(ref m);
+                var rect = Marshal.PtrToStructure<Rect>(m.LParam);
+                var side = LogicalToDeviceUnits(10);
+                var spare = Math.Max(0, rect.Bottom - rect.Top - FontHeight - LogicalToDeviceUnits(3));
+                rect.Left += side;
+                rect.Right = Math.Max(rect.Left, rect.Right - side);
+                rect.Top += (spare + 1) / 2;
+                rect.Bottom -= spare / 2;
+                Marshal.StructureToPtr(rect, m.LParam, false);
+                return;
+            case wmNcHitTest:
+                m.Result = hitClient; // a click on the box around the text puts the cursor in it
+                return;
+            case wmNcPaint:
+                PaintFrame();
+                m.Result = 0;
+                return;
+        }
+        base.WndProc(ref m);
+    }
+
+    private void PaintFrame()
+    {
+        var dc = GetWindowDC(Handle);
+        if (dc == 0) return;
+        try
+        {
+            using var g = Graphics.FromHdc(dc);
+            GetWindowRect(Handle, out var window);
+            var origin = PointToScreen(Point.Empty);
+            g.ExcludeClip(new Rectangle(origin.X - window.Left, origin.Y - window.Top, ClientSize.Width, ClientSize.Height));
+            Ore.Field(g, new Rectangle(0, 0, window.Right - window.Left, window.Bottom - window.Top), LogicalToDeviceUnits(2), Focused && !ReadOnly);
+        }
+        finally
+        {
+            _ = ReleaseDC(Handle, dc);
+        }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Rect { public int Left, Top, Right, Bottom; }
+
+    [DllImport("user32.dll")] private static extern nint GetWindowDC(nint window);
+    [DllImport("user32.dll")] private static extern int ReleaseDC(nint window, nint dc);
+    [DllImport("user32.dll")] private static extern bool GetWindowRect(nint window, out Rect rect);
+    [DllImport("user32.dll")] private static extern bool RedrawWindow(nint window, nint rect, nint region, uint flags);
+}
+
+/// <summary>A number box with − and + buttons. Typing, the arrow keys and the mouse wheel change it too.</summary>
+internal sealed class OreNumberBox : Control
+{
+    private readonly TextBox _text = new()
+    {
+        BorderStyle = BorderStyle.None, BackColor = Ore.Page, ForeColor = Ore.Text, Font = Ore.Body, TextAlign = HorizontalAlignment.Center,
+    };
+    private readonly OreButton _less = new() { Text = "-", TabStop = false, Margin = Padding.Empty, AccessibleName = "Decrease" };
+    private readonly OreButton _more = new() { Text = "+", TabStop = false, Margin = Padding.Empty, AccessibleName = "Increase" };
+    private readonly System.Windows.Forms.Timer _repeat = new();
+    private decimal _value, _minimum, _maximum = 100;
+    private int _direction;
+    private bool _edited;
+
+    public event EventHandler? ValueChanged;
+
+    public OreNumberBox()
+    {
+        SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
+                 ControlStyles.ResizeRedraw | ControlStyles.ContainerControl, true);
+        SetStyle(ControlStyles.Selectable, false); // the text inside takes the focus
+        Size = new Size(130, 34);
+        Margin = new Padding(4);
+        Controls.AddRange([_text, _less, _more]);
+        _text.Text = "0";
+        _text.TextChanged += (_, _) => _edited = true;
+        _text.GotFocus += (_, _) => Invalidate();
+        _text.LostFocus += (_, _) => { Commit(); Invalidate(); };
+        _text.KeyDown += (_, e) =>
+        {
+            if (e.KeyCode is not (Keys.Up or Keys.Down)) return;
+            e.Handled = true;
+            Step(e.KeyCode == Keys.Up ? 1 : -1);
+        };
+        _text.KeyPress += (_, e) =>
+        {
+            if (e.KeyChar == '\r') { Commit(); e.Handled = true; }
+            else if (!char.IsControl(e.KeyChar) && !char.IsDigit(e.KeyChar)) e.Handled = true;
+        };
+        _text.MouseWheel += (_, e) =>
+        {
+            if (e is HandledMouseEventArgs handled) handled.Handled = true; // the page doesn't scroll as well
+            Step(Math.Sign(e.Delta));
+        };
+        foreach (var (button, direction) in new[] { (_less, -1), (_more, 1) })
+        {
+            button.MouseDown += (_, e) =>
+            {
+                if (e.Button != MouseButtons.Left) return;
+                _direction = direction;
+                Step(direction);
+                _repeat.Interval = 400; // held down: carries on, faster
+                _repeat.Start();
+            };
+            button.MouseUp += (_, _) => _repeat.Stop();
+            button.MouseCaptureChanged += (_, _) => _repeat.Stop();
+        }
+        _repeat.Tick += (_, _) => { _repeat.Interval = 60; Step(_direction); };
+    }
+
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public decimal Minimum { get => _minimum; set { _minimum = value; if (_value < value) Value = value; } }
+
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public decimal Maximum { get => _maximum; set { _maximum = value; if (_value > value) Value = value; } }
+
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public decimal Increment { get; set; } = 1;
+
+    /// <summary>The number, including one that has been typed but not left yet.</summary>
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public decimal Value
+    {
+        get { Commit(); return _value; }
+        set
+        {
+            if (value < Minimum || value > Maximum) throw new ArgumentOutOfRangeException(nameof(value), value, $"Must be {Minimum} to {Maximum}.");
+            var changed = value != _value;
+            _value = value;
+            var text = value.ToString("0", CultureInfo.CurrentCulture);
+            if (_text.Text != text) _text.Text = text;
+            _edited = false;
+            if (changed) ValueChanged?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    /// <summary>What is in the box now, as if it had been typed.</summary>
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    internal string TypedText { get => _text.Text; set => _text.Text = value; }
+
+    /// <summary>Takes the number typed, kept within the limits. Anything else goes back to the last number.</summary>
+    private void Commit()
+    {
+        if (!_edited) return;
+        _edited = false;
+        Value = decimal.TryParse(_text.Text, out var typed) ? Math.Clamp(decimal.Truncate(typed), Minimum, Maximum) : _value;
+    }
+
+    private void Step(int direction)
+    {
+        if (!Enabled) return;
+        Value = Math.Clamp(Value + direction * Increment, Minimum, Maximum);
+    }
+
+    protected override void OnLayout(LayoutEventArgs e)
+    {
+        base.OnLayout(e);
+        var side = Height - LogicalToDeviceUnits(4);
+        _less.SetBounds(0, 0, side, Height);
+        _more.SetBounds(Width - side, 0, side, Height);
+        var height = _text.PreferredHeight;
+        _text.SetBounds(side + LogicalToDeviceUnits(4), (Height - height) / 2 + LogicalToDeviceUnits(1), Math.Max(0, Width - 2 * side - LogicalToDeviceUnits(8)), height);
+    }
+
+    protected override void OnPaint(PaintEventArgs e) => Ore.Field(e.Graphics, ClientRectangle, LogicalToDeviceUnits(2), _text.Focused);
+
+    protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); _text.Focus(); }
+    protected override void OnMouseDown(MouseEventArgs e) { base.OnMouseDown(e); _text.Focus(); }
+
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        _text.AccessibleName = AccessibleName;
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) _repeat.Dispose();
+        base.Dispose(disposing);
+    }
+}
+
+/// <summary>A drop-down list in a dark box with a pixel arrow; the chosen item has a tick.</summary>
+internal sealed class OreComboBox : ComboBox
+{
+    private const int RowUnits = 28;
+
+    public OreComboBox()
+    {
+        SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+        DrawMode = DrawMode.OwnerDrawFixed;
+        FlatStyle = FlatStyle.Flat;
+        BackColor = Ore.Page;
+        ForeColor = Ore.Text;
+        Font = Ore.Body;
+        ItemHeight = RowUnits;
+        MaxDropDownItems = 12;
+        Margin = new Padding(4);
+    }
+
+    private int U(int units) => LogicalToDeviceUnits(units);
+
+    private void ScaleItems()
+    {
+        if (IsHandleCreated && ItemHeight != U(RowUnits)) ItemHeight = U(RowUnits);
+        PlaceEdit();
+    }
+
+    protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); ScaleItems(); }
+    protected override void OnDpiChangedAfterParent(EventArgs e) { base.OnDpiChangedAfterParent(e); ScaleItems(); }
+    protected override void OnResize(EventArgs e) { base.OnResize(e); PlaceEdit(); }
+    protected override void OnFontChanged(EventArgs e) { base.OnFontChanged(e); PlaceEdit(); }
+
+    /// <summary>The text of a box that can be typed in, centred inside the drawn frame.</summary>
+    private void PlaceEdit()
+    {
+        if (DropDownStyle != ComboBoxStyle.DropDown || !IsHandleCreated) return;
+        var info = new ComboBoxInfo { Size = Marshal.SizeOf<ComboBoxInfo>() };
+        if (!GetComboBoxInfo(Handle, ref info) || info.Item == 0) return;
+        var old = _editFont;
+        _editFont = Font.ToHfont();
+        _ = SendMessage(info.Item, 0x0030, _editFont, 1); // WM_SETFONT: the text box inside starts with Windows' own font
+        if (old != 0) _ = DeleteObject(old);
+        MoveWindow(info.Item, U(10), (Height - FontHeight) / 2, Math.Max(0, Width - U(44)), FontHeight, true);
+    }
+
+    /// <summary>Gives the typed text its colours: Windows Forms leaves that out for a control that paints itself.</summary>
+    protected override void WndProc(ref Message m)
+    {
+        const int wmCtlColorEdit = 0x0133, wmCtlColorStatic = 0x0138;
+        if (m.Msg is wmCtlColorEdit or wmCtlColorStatic && DropDownStyle == ComboBoxStyle.DropDown)
+        {
+            _ = SetTextColor(m.WParam, ColorTranslator.ToWin32(Enabled ? Ore.Text : Ore.Faint));
+            _ = SetBkColor(m.WParam, ColorTranslator.ToWin32(Ore.Page));
+            if (_background == 0) _background = CreateSolidBrush(ColorTranslator.ToWin32(Ore.Page));
+            m.Result = _background;
+            return;
+        }
+        base.WndProc(ref m);
+    }
+
+    private nint _editFont;
+
+    protected override void Dispose(bool disposing)
+    {
+        base.Dispose(disposing);
+        if (_editFont != 0) _ = DeleteObject(_editFont);
+        _editFont = 0;
+    }
+
+    private static nint _background; // one brush for every box, kept while the app runs
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics;
+        var t = U(2);
+        var r = ClientRectangle;
+        Ore.Fill(g, Ore.Page, r);
+        Ore.Frame(g, Ore.PageLight, Rectangle.Inflate(r, -t, -t), t);
+        Ore.Frame(g, (Focused || DroppedDown) && Enabled ? Color.White : Ore.Outline, r, t);
+        Ore.Glyph(g, Ore.Chevron, Enabled ? Ore.Text : Ore.Faint, new Rectangle(r.Right - U(32), r.Y, U(28), r.Height), Math.Max(1, U(3) / 2));
+        if (DropDownStyle != ComboBoxStyle.DropDownList || SelectedIndex < 0) return;
+        Ore.DrawText(g, GetItemText(SelectedItem) ?? "", Font, new Rectangle(r.X + U(8), r.Y, r.Width - U(40), r.Height), Enabled ? Ore.Text : Ore.Faint,
+            TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+    }
+
+    protected override void OnDrawItem(DrawItemEventArgs e)
+    {
+        if (e.Index < 0) return;
+        var r = e.Bounds;
+        Ore.Fill(e.Graphics, (e.State & DrawItemState.Selected) != 0 ? Ore.HeaderLip : Ore.ListItem, r);
+        Ore.Fill(e.Graphics, Ore.HeaderLip, r.X, r.Bottom - 1, r.Width, 1);
+        if (e.Index == SelectedIndex)
+            Ore.Glyph(e.Graphics, Ore.Tick, Ore.Text, new Rectangle(r.Right - U(26), r.Y, U(22), r.Height), Math.Max(1, U(3) / 2));
+        Ore.DrawText(e.Graphics, GetItemText(Items[e.Index]) ?? "", Font, new Rectangle(r.X + U(8), r.Y, r.Width - U(36), r.Height), Ore.Text,
+            TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+    }
+
+    protected override void OnSelectedIndexChanged(EventArgs e) { Invalidate(); base.OnSelectedIndexChanged(e); }
+    protected override void OnDropDownClosed(EventArgs e) { Invalidate(); base.OnDropDownClosed(e); }
+    protected override void OnGotFocus(EventArgs e) { Invalidate(); base.OnGotFocus(e); }
+    protected override void OnLostFocus(EventArgs e) { Invalidate(); base.OnLostFocus(e); }
+    protected override void OnEnabledChanged(EventArgs e) { Invalidate(); base.OnEnabledChanged(e); }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ComboBoxInfo
+    {
+        public int Size;
+        public int ItemLeft, ItemTop, ItemRight, ItemBottom, ButtonLeft, ButtonTop, ButtonRight, ButtonBottom, State;
+        public nint Combo, Item, List;
+    }
+
+    [DllImport("gdi32.dll")] private static extern int SetTextColor(nint dc, int colour);
+    [DllImport("gdi32.dll")] private static extern int SetBkColor(nint dc, int colour);
+    [DllImport("gdi32.dll")] private static extern bool DeleteObject(nint item);
+    [DllImport("user32.dll", EntryPoint = "SendMessageW")] private static extern nint SendMessage(nint window, int message, nint wParam, nint lParam);
+    [DllImport("gdi32.dll")] private static extern nint CreateSolidBrush(int colour);
+    [DllImport("user32.dll")] private static extern bool GetComboBoxInfo(nint combo, ref ComboBoxInfo info);
+    [DllImport("user32.dll")] private static extern bool MoveWindow(nint window, int x, int y, int width, int height, bool repaint);
+}
+
+/// <summary>A progress bar that fills with green, or slides a green block along while the end isn't known (Marquee).</summary>
+internal sealed class OreProgressBar : Control
+{
+    private readonly System.Windows.Forms.Timer _slide = new() { Interval = 30 };
+    private ProgressBarStyle _style = ProgressBarStyle.Continuous;
+    private int _value, _at;
+
+    public OreProgressBar()
+    {
+        SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+        SetStyle(ControlStyles.Selectable, false);
+        AccessibleRole = AccessibleRole.ProgressBar;
+        Size = new Size(200, 18);
+        _slide.Tick += (_, _) => { _at = (_at + 2) % 140; if (Visible) Invalidate(); };
+    }
+
+    /// <summary>How much is done, in percent.</summary>
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public int Value
+    {
+        get => _value;
+        set { _value = Math.Clamp(value, 0, 100); AccessibleDescription = $"{_value}%"; Invalidate(); }
+    }
+
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public ProgressBarStyle Style
+    {
+        get => _style;
+        set { _style = value; _slide.Enabled = value == ProgressBarStyle.Marquee; Invalidate(); }
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics;
+        var t = LogicalToDeviceUnits(2);
+        Ore.Box(g, ClientRectangle, Ore.TrackSkin, t, 0);
+        var inner = Rectangle.Inflate(ClientRectangle, -t, -t);
+        var green = Style == ProgressBarStyle.Marquee
+            ? Rectangle.Intersect(inner, new Rectangle(inner.X + inner.Width * (_at - 40) / 100, inner.Y, inner.Width * 40 / 100, inner.Height))
+            : inner with { Width = inner.Width * _value / 100 };
+        if (green.Width <= 0) return;
+        Ore.Fill(g, Ore.GreenSkin.Face, green);
+        Ore.Fill(g, Ore.GreenSkin.Light, green.X, green.Y, green.Width, t);
+        Ore.Fill(g, Ore.GreenSkin.Bevel, green.X, green.Bottom - t, green.Width, t);
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) _slide.Dispose();
+        base.Dispose(disposing);
+    }
+}

@@ -20,6 +20,7 @@ internal static class Program
         if (args.Length > 0 && args[0] == AppUpdate.FinishArgument)
         {
             ApplicationConfiguration.Initialize();
+            Ore.Start();
             AppUpdate.Finish(args);
             return;
         }
@@ -43,7 +44,7 @@ internal static class Program
         }
 
         ApplicationConfiguration.Initialize();
-        Theme.SetMode(AppSettings.Load().DarkMode); // before any window is created
+        Ore.Start(); // before any window is created
         var startMinimized = args.Any(a => a.Equals("--minimized", StringComparison.OrdinalIgnoreCase));
         if (Environment.ProcessPath is { } exe) _ = Task.Run(() => AppUpdate.CleanUpAsync(exe));
         Application.Run(new MainForm(startMinimized, updated: args.Contains(AppUpdate.UpdatedArgument),

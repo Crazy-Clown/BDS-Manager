@@ -11,7 +11,7 @@ public sealed class AppSettings
     public string? InstalledVersion { get; set; }
 
     /// <summary>
-    /// "Check for updates automatically" on the Server tab: when on, minecraft.net is checked each time BDS Manager
+    /// "Check for updates automatically" on the Server page: when on, minecraft.net is checked each time BDS Manager
     /// starts and every <see cref="UpdateCheckInterval"/> while it runs. (The name is kept from earlier versions so the choice carries over.)
     /// </summary>
     public bool CheckForUpdatesOnStartup { get; set; } = true;
@@ -50,7 +50,7 @@ public sealed class AppSettings
     /// <summary>When minecraft.net was last checked successfully (automatically or by Check for Updates).</summary>
     public DateTime? LastUpdateCheck { get; set; }
 
-    /// <summary>"Automatic updates" on the About tab: look for a new BDS Manager on GitHub at start-up and every 24 hours. On by default.</summary>
+    /// <summary>"Automatic updates" on the About page: look for a new BDS Manager on GitHub at start-up and every 24 hours. On by default.</summary>
     public bool CheckForAppUpdates { get; set; } = true;
 
     /// <summary>When GitHub was last checked successfully for a new BDS Manager.</summary>
@@ -66,7 +66,7 @@ public sealed class AppSettings
     public int BackupsToKeep { get; set; } = 24;
 
     /// <summary>
-    /// Backup type on the Backups tab: true for incremental (one full backup, the locked master, then only the files
+    /// Backup type on the Backups page: true for incremental (one full backup, the locked master, then only the files
     /// that changed), false for a full backup every time. Used by scheduled backups and as the choice offered first by
     /// Back Up Now.
     /// </summary>
@@ -78,9 +78,6 @@ public sealed class AppSettings
     /// </summary>
     public bool DarkConsole { get; set; } = true;
 
-    /// <summary>Dark colours for every window, set with the Dark mode box under Open Dir. Off by default.</summary>
-    public bool DarkMode { get; set; }
-
     public DateTime? LastBackup { get; set; }
 
     /// <summary>Public UDP port range last applied to server.properties, e.g. "19135-19155".</summary>
@@ -90,13 +87,13 @@ public sealed class AppSettings
     public string? LocalUdpPorts { get; set; }
 
     /// <summary>
-    /// "Keep the public IP up to date automatically" on the Public Access tab: when on, the public IP is looked up each
+    /// "Keep the public IP up to date automatically" on the Public Access page: when on, the public IP is looked up each
     /// time BDS Manager starts and every 24 hours, and server-public-ip is updated silently if it changed.
-    /// Off by default; when off, server-public-ip is never changed automatically (the About tab still looks the IP up to show it).
+    /// Off by default; when off, server-public-ip is never changed automatically (the About page still looks the IP up to show it).
     /// </summary>
     public bool AutoUpdatePublicIp { get; set; }
 
-    /// <summary>Whether the public IP on the Public Access tab is IPv6 rather than IPv4 (the default). server-public-ip holds one address.</summary>
+    /// <summary>Whether the public IP on the Public Access page is IPv6 rather than IPv4 (the default). server-public-ip holds one address.</summary>
     public bool PublicIpV6 { get; set; }
 
     /// <summary>When the public IP was last looked up automatically.</summary>

@@ -2,8 +2,8 @@ namespace BdsManager;
 
 /// <summary>
 /// Every question and message BDS Manager shows goes through here, so it opens centred over the window it belongs to
-/// (or in the middle of the screen when BDS Manager is hidden in the tray). Windows' own message boxes always open in
-/// the middle of the screen, wherever the app is, so task dialogs are used instead.
+/// (or in the middle of the screen when BDS Manager is hidden in the tray). A question is described
+/// with Windows Forms' TaskDialogPage and shown in BDS Manager's own look (see OreMessage).
 /// </summary>
 internal static class Prompt
 {
@@ -14,8 +14,15 @@ internal static class Prompt
         if (string.IsNullOrEmpty(page.Caption)) page.Caption = Caption;
         owner ??= Application.OpenForms.OfType<MainForm>().FirstOrDefault();
         return owner is { Visible: true, WindowState: not FormWindowState.Minimized }
-            ? TaskDialog.ShowDialog(owner, page, TaskDialogStartupLocation.CenterOwner)
-            : TaskDialog.ShowDialog(page, TaskDialogStartupLocation.CenterScreen);
+            ? Show(page, owner)
+            : Show(page, null);
+    }
+
+    private static TaskDialogButton Show(TaskDialogPage page, Form? owner)
+    {
+        using var message = new OreMessage(page) { ShowInTaskbar = owner == null };
+        message.ShowDialog(owner);
+        return message.Result;
     }
 
     /// <summary>A Yes / No question. Pass yesIsDefault: false for anything destructive, so pressing Enter by accident never says yes.</summary>

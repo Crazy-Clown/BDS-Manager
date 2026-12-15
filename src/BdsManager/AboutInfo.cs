@@ -80,7 +80,7 @@ public static class TextEditor
     private static extern bool ShellExecuteEx(ref ShellExecuteInfo info);
 }
 
-/// <summary>Facts about this PC for the About tab.</summary>
+/// <summary>Facts about this PC for the About page.</summary>
 public static class SystemSummary
 {
     /// <summary>e.g. "Windows 11 Pro 25H2 (build 26300.1234)".</summary>

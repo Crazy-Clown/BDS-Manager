@@ -3,21 +3,21 @@ using System.Text;
 
 namespace BdsManager;
 
-/// <summary>The About tab: an overview of BDS Manager, the server, the loaded world, the network and this PC.</summary>
+/// <summary>The About page: an overview of BDS Manager, the server, the loaded world, the network and this PC.</summary>
 public sealed partial class MainForm
 {
     private static readonly TimeSpan AboutPublicIpMaxAge = TimeSpan.FromMinutes(10);
 
-    private TabPage? _aboutTab;
+    private OrePage? _aboutTab;
     private readonly List<(string Group, string Name, Label Value)> _aboutRows = [];
     private readonly Dictionary<string, Label> _aboutValues = new(StringComparer.Ordinal);
     private readonly System.Windows.Forms.Timer _aboutTimer = new() { Interval = 5000 };
-    private readonly Button _aboutOpenServerButton = new() { Text = "Open Server Folder", AutoSize = true };
-    private readonly Button _aboutOpenWorldButton = new() { Text = "Open World Folder", AutoSize = true };
-    private readonly Button _aboutEditPropertiesButton = new() { Text = "Open server.properties", AutoSize = true };
-    private readonly Button _aboutRefreshButton = new() { Text = "Refresh", AutoSize = true };
-    private readonly Button _aboutOpenLogsButton = new() { Text = "Open Logs", AutoSize = true };
-    private readonly Button _aboutCopyButton = new() { Text = "Copy Details", AutoSize = true };
+    private readonly OreButton _aboutOpenServerButton = new() { Text = "Open Server Folder", AutoSize = true };
+    private readonly OreButton _aboutOpenWorldButton = new() { Text = "Open World Folder", AutoSize = true };
+    private readonly OreButton _aboutEditPropertiesButton = new() { Text = "Open server.properties", AutoSize = true };
+    private readonly OreButton _aboutRefreshButton = new() { Text = "Refresh", AutoSize = true };
+    private readonly OreButton _aboutOpenLogsButton = new() { Text = "Open Logs", AutoSize = true };
+    private readonly OreButton _aboutCopyButton = new() { Text = "Copy Details", AutoSize = true };
 
     // Slower facts, filled in the background: public IP (kept for a while), firewall rules, folder sizes, backups.
     private string? _aboutPublicIp;
@@ -28,9 +28,9 @@ public sealed partial class MainForm
     private (string Exe, int Tcp, string? Udp)? _aboutFirewallFor; // what the Firewall row shown was checked against
     private (string Folder, long Size)? _aboutWorldSize;
 
-    private TabPage BuildAboutTab()
+    private OrePage BuildAboutTab()
     {
-        // Two rows of equal-width buttons (as on the Worlds tab): folders on top, files and this page underneath.
+        // Two rows of equal-width buttons (as on the Worlds page): folders on top, files and this page underneath.
         var buttons = new TableLayoutPanel
         {
             Dock = DockStyle.Top,
@@ -42,7 +42,7 @@ public sealed partial class MainForm
         };
         for (var c = 0; c < 3; c++) buttons.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f / 3));
         for (var r = 0; r < 2; r++) buttons.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        Button[] buttonOrder =
+        OreButton[] buttonOrder =
         [
             _aboutOpenServerButton, _aboutOpenWorldButton, _aboutOpenLogsButton,
             _aboutEditPropertiesButton, _aboutCopyButton, _aboutRefreshButton,
@@ -50,14 +50,13 @@ public sealed partial class MainForm
         for (var i = 0; i < buttonOrder.Length; i++)
         {
             buttonOrder[i].Anchor = AnchorStyles.Left | AnchorStyles.Right; // full column width, natural height
-            buttonOrder[i].Margin = new Padding(3);
             buttons.Controls.Add(buttonOrder[i], i % 3, i / 3);
         }
         var buttonsGrid = Grid(1);
         buttonsGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); // the buttons share the full width
         buttonsGrid.Controls.Add(buttons, 0, 0);
 
-        var page = TabWith("About",
+        var page = TabWith("About", OreIcons.About,
             Group("Quick links", buttonsGrid),
             AboutGroup("BDS Manager", "Version", "Software updates", "Program", "Data folder", "Server update checks", "Administrator"),
             AboutGroup("Bedrock Dedicated Server", "Server folder", "Server version", "Status", "Server name", "Ports", "Backups"),
@@ -92,7 +91,7 @@ public sealed partial class MainForm
         return page;
     }
 
-    private GroupBox AboutGroup(string title, params string[] names)
+    private OreSection AboutGroup(string title, params string[] names)
     {
         var grid = Grid(2);
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -131,7 +130,7 @@ public sealed partial class MainForm
     {
         var label = _aboutValues[name];
         if (label.Text != text) label.Text = text; // unchanged text causes no layout
-        label.ForeColor = color ?? SystemColors.ControlText;
+        label.ForeColor = color ?? Ore.Text;
     }
 
     private bool AboutShown => _aboutTab != null && _tabs.SelectedTab == _aboutTab;
@@ -139,8 +138,8 @@ public sealed partial class MainForm
     // ───────────────────────────── Quick facts (read straight away) ─────────────────────────────
 
     /// <summary>
-    /// Fills the tab in the background just after BDS Manager starts, so everything is there when it is first opened.
-    /// Opening the tab still refreshes it.
+    /// Fills the page in the background just after BDS Manager starts, so everything is there when it is first opened.
+    /// Opening the page still refreshes it.
     /// </summary>
     private void PreloadAbout()
     {
@@ -155,7 +154,7 @@ public sealed partial class MainForm
         timer.Start();
     }
 
-    /// <summary>Refreshes the facts that are quick to read. Does nothing while another tab is shown, unless asked to.</summary>
+    /// <summary>Refreshes the facts that are quick to read. Does nothing while another page is shown, unless asked to.</summary>
     private void RefreshAbout(bool evenIfHidden = false)
     {
         if (!AboutShown && !evenIfHidden) return;
@@ -174,24 +173,24 @@ public sealed partial class MainForm
 
         // Server
         var dir = ServerDirectory;
-        SetAbout("Server folder", dir ?? "Not set: choose it with Browse… at the top");
+        SetAbout("Server folder", dir ?? "Not set: choose it with Browse… on the Server page");
         var installed = _settings.InstalledVersion;
         SetAbout("Server version",
             installed == null ? (dir != null && File.Exists(Path.Combine(dir, ServerInstaller.ServerExe)) ? "Unknown" : "Not installed") :
             _latest == null ? $"{installed} (latest not checked yet)" :
             IsUpdateAvailable() ? $"{installed} (update {_latest.VersionText} available)" : $"{installed} (up to date)",
-            IsUpdateAvailable() ? Theme.Orange : null);
+            IsUpdateAvailable() ? Ore.Orange : null);
         if (_server.IsRunning)
         {
             var up = _server.StartedAt is { } started ? $", running for {SystemSummary.FormatDuration(DateTime.Now - started)}" : "";
             var online = _players.OnlineCount;
             var who = online > 0 ? $"{online} {(online == 1 ? "player" : "players")} online"
                 : $"no players online for {SystemSummary.FormatDuration(_players.QuietFor(DateTime.Now))}";
-            SetAbout("Status", $"Running under BDS Manager (process {_server.ProcessId}{up}; {who})", Theme.Green);
+            SetAbout("Status", $"Running under BDS Manager (process {_server.ProcessId}{up}; {who})", Ore.Green);
         }
         else if (HasExternalServer())
         {
-            SetAbout("Status", "Running outside BDS Manager", Theme.Orange);
+            SetAbout("Status", "Running outside BDS Manager", Ore.Orange);
         }
         else
         {
@@ -299,7 +298,7 @@ public sealed partial class MainForm
         if (_aboutPublicIp == null) return;
         var inFile = UdpPortsSetting.PublicIp(props);
         if (inFile != null && !UdpPortsSetting.SameIp(inFile, _aboutPublicIp))
-            SetAbout("Public IP", $"{_aboutPublicIp}\nserver.properties still has {inFile}: apply the new address on the Public Access tab", Theme.Orange);
+            SetAbout("Public IP", $"{_aboutPublicIp}\nserver.properties still has {inFile}: apply the new address on the Public Access page", Ore.Orange);
         else
             SetAbout("Public IP", _aboutPublicIp);
     }
@@ -328,9 +327,9 @@ public sealed partial class MainForm
             var udpOk = TryGetFirewallUdpPorts(out var udp, out _);
 
             var needIp = forcePublicIp || _aboutPublicIp == null || DateTime.Now - _aboutPublicIpAt > AboutPublicIpMaxAge;
-            if (_aboutPublicIp == null || forcePublicIp) SetAbout("Public IP", "Finding…", SystemColors.GrayText);
+            if (_aboutPublicIp == null || forcePublicIp) SetAbout("Public IP", "Finding…", Ore.Muted);
             (string, int, string?)? firewallFor = exe != null ? (exe, tcpPort, udpOk ? udp?.ToString() : "invalid") : null;
-            if (_aboutFirewallFor != firewallFor || forcePublicIp) SetAbout("Firewall", "Checking…", SystemColors.GrayText);
+            if (_aboutFirewallFor != firewallFor || forcePublicIp) SetAbout("Firewall", "Checking…", Ore.Muted);
 
             var ipv6 = _settings.PublicIpV6;
             var ipTask = needIp ? NetworkInfo.GetPublicIpAsync(Http, ipv6) : null;
@@ -379,7 +378,7 @@ public sealed partial class MainForm
                 catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException or TaskCanceledException)
                 {
                     _aboutPublicIp = null;
-                    SetAbout("Public IP", "Couldn't find it (no internet connection?)", Theme.Orange);
+                    SetAbout("Public IP", "Couldn't find it (no internet connection?)", Ore.Orange);
                 }
             }
             UpdateAboutConnect(ReadPropertiesForAbout(), NetworkInfo.GetLocalIPv4()?.ToString());
@@ -392,7 +391,7 @@ public sealed partial class MainForm
             }
             else if (rules == null)
             {
-                SetAbout("Firewall", "Couldn't read the firewall rules", Theme.Orange);
+                SetAbout("Firewall", "Couldn't read the firewall rules", Ore.Orange);
             }
             else
             {
@@ -401,13 +400,13 @@ public sealed partial class MainForm
                     $"  {r.Name}: {(r.Allow ? "allow" : "block")} {r.Protocol} {r.LocalPort}" +
                     (r.Enabled ? "" : " (off)") + (r.Inbound ? "" : " (outbound)")));
                 var text = check.Summary + (check.State == FirewallState.NotFound
-                    ? " Use Update Firewall Rules on the Public Access tab."
+                    ? " Use Update Firewall Rules on the Public Access page."
                     : "\n" + listedRules);
                 SetAbout("Firewall", text, check.State switch
                 {
-                    FirewallState.Allowed => Theme.Green,
-                    FirewallState.Blocked => Theme.Red,
-                    _ => Theme.Orange,
+                    FirewallState.Allowed => Ore.Green,
+                    FirewallState.Blocked => Ore.Red,
+                    _ => Ore.Orange,
                 });
             }
         }

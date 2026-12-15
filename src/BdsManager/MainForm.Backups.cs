@@ -2,33 +2,29 @@ using System.Diagnostics;
 
 namespace BdsManager;
 
-// Backups tab: backup settings, the list of saved backups, and restoring one.
+// Backups page: backup settings, the list of saved backups, and restoring one.
 public sealed partial class MainForm
 {
     private static readonly TimeSpan BackupPrepareTimeout = TimeSpan.FromMinutes(2);
     private const string AllWorlds = "All worlds";
 
-    private readonly TextBox _backupFolderBox = new() { ReadOnly = true, Dock = DockStyle.Fill, TabStop = false };
-    private readonly Button _changeBackupFolderButton = new() { Text = "Change…", AutoSize = true };
-    private readonly Button _openBackupFolderButton = new() { Text = "Open", AutoSize = true };
-    private readonly Button _backupNowButton = new() { Text = "Back Up Now", AutoSize = true };
+    private readonly OreTextBox _backupFolderBox = new() { ReadOnly = true, TabStop = false };
+    private readonly OreButton _changeBackupFolderButton = new() { Text = "Change…", AutoSize = true };
+    private readonly OreButton _openBackupFolderButton = new() { Text = "Open", AutoSize = true };
+    private readonly OreButton _backupNowButton = new() { Text = "Back Up Now", AutoSize = true, Kind = ButtonKind.Primary };
     private readonly Label _lastBackupLabel = ValueLabel();
-    private readonly CheckBox _autoBackupBox = new() { Text = "Back up automatically every", AutoSize = true };
-    private readonly NumericUpDown _autoBackupMinutes = new() { Minimum = 5, Maximum = 1440, Increment = 5, Width = 70 };
-    private readonly NumericUpDown _keepBackups = new() { Minimum = 1, Maximum = 999, Width = 70 };
-    private readonly RadioButton _incrementalRadio = new() { Text = "Incremental: one full backup, then only the files that changed", AutoSize = true };
-    private readonly RadioButton _fullRadio = new() { Text = "Full backup every time", AutoSize = true };
+    private readonly OreCheckBox _autoBackupBox = new() { Text = "Back up automatically every", AutoSize = true, Switch = true };
+    private readonly OreNumberBox _autoBackupMinutes = new() { Minimum = 5, Maximum = 1440, Increment = 5, Width = 120 };
+    private readonly OreNumberBox _keepBackups = new() { Minimum = 1, Maximum = 999, Width = 120 };
+    private readonly OreRadioButton _incrementalRadio = new() { Text = "Incremental: only files that changed", AutoSize = true };
+    private readonly OreRadioButton _fullRadio = new() { Text = "Full backup every time", AutoSize = true };
     private readonly System.Windows.Forms.Timer _backupTimer = new();
 
-    private readonly ComboBox _backupWorldFilter = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 220 };
-    private readonly Button _refreshBackupsButton = new() { Text = "Refresh", AutoSize = true };
-    private readonly ListView _backupList = new()
+    private readonly OreComboBox _backupWorldFilter = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 220 };
+    private readonly OreButton _refreshBackupsButton = new() { Text = "Refresh", AutoSize = true };
+    private readonly OreListView _backupList = new()
     {
-        View = View.Details,
-        FullRowSelect = true,
         MultiSelect = true, // Ctrl+click and Shift+click select several backups, to delete them together
-        HideSelection = false,
-        GridLines = false,
         Dock = DockStyle.Fill,
         MinimumSize = new Size(0, 90),
     };
@@ -38,25 +34,26 @@ public sealed partial class MainForm
         AutoEllipsis = true, // shows the whole text as a tooltip when it doesn't fit
         Dock = DockStyle.Fill,
         TextAlign = ContentAlignment.MiddleLeft,
-        ForeColor = SystemColors.GrayText,
+        ForeColor = Ore.Muted,
         Margin = new Padding(8, 3, 3, 3),
     };
-    private readonly Button _restoreBackupButton = new() { Text = "Restore World…", AutoSize = true };
-    private readonly Button _showBackupButton = new() { Text = "Show in Folder", AutoSize = true };
-    private readonly Button _deleteBackupButton = new() { Text = "Delete Backup…", AutoSize = true };
+    private readonly OreButton _restoreBackupButton = new() { Text = "Restore World…", AutoSize = true };
+    private readonly OreButton _showBackupButton = new() { Text = "Show in Folder", AutoSize = true };
+    private readonly OreButton _deleteBackupButton = new() { Text = "Delete Backup…", AutoSize = true, Kind = ButtonKind.Destructive };
     private IReadOnlyList<WorldBackupInfo> _backups = [];
-    private GroupBox? _backupListGroup;
+    private OreSection? _backupListGroup;
     private Control? _backupFilterRow;
     private Control? _backupBottomRow;
 
     // ───────────────────────────── Layout ─────────────────────────────
 
-    private GroupBox BuildBackupGroup()
+    private OreSection BuildBackupGroup()
     {
         var grid = Grid(1);
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); // the folder row fits the group's width
 
         var folderRow = Grid(4);
+        folderRow.Margin = Padding.Empty;
         folderRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         folderRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         folderRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -71,14 +68,14 @@ public sealed partial class MainForm
         grid.Controls.Add(folderRow);
 
         grid.Controls.Add(Row(_backupNowButton, _lastBackupLabel));
-        grid.Controls.Add(Row(_autoBackupBox, _autoBackupMinutes, PlainLabel("minutes while the server is running")));
-        grid.Controls.Add(Row(PlainLabel("Keep the newest"), _keepBackups, PlainLabel("backups of each world")));
-        grid.Controls.Add(Row(PlainLabel("Backup type:"), _incrementalRadio, _fullRadio));
+        grid.Controls.Add(Row(_autoBackupBox, _autoBackupMinutes, NameLabel("minutes while the server is running")));
+        grid.Controls.Add(Row(NameLabel("Keep the newest"), _keepBackups, NameLabel("backups of each world")));
+        grid.Controls.Add(Row(NameLabel("Backup type:"), _incrementalRadio, _fullRadio));
         grid.Controls.Add(new Label
         {
             AutoSize = true,
-            ForeColor = SystemColors.GrayText,
-            MaximumSize = new Size(680, 0),
+            ForeColor = Ore.Muted,
+            MaximumSize = new Size(820, 0),
             Margin = new Padding(3, 6, 3, 3),
             Text = "A world's first backup is a full ZIP, the locked master; incremental backups then store only the files that " +
                    "changed. Backups include the server's settings files, and are taken live while BDS Manager runs the server.",
@@ -110,10 +107,10 @@ public sealed partial class MainForm
         return Group("Backup settings", grid);
     }
 
-    /// <summary>The Backups tab: settings at the top, and the backup list filling the rest of the tab.</summary>
-    private TabPage BuildBackupsTab()
+    /// <summary>The Backups page: settings at the top, and the backup list filling the rest of the page.</summary>
+    private OrePage BuildBackupsTab()
     {
-        var page = new LiveScrollTabPage("Backups") { Padding = new Padding(6), UseVisualStyleBackColor = true };
+        var page = new OrePage("Backups", OreIcons.Backups);
         var stack = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2 };
         stack.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         stack.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -124,9 +121,9 @@ public sealed partial class MainForm
         page.Controls.Add(stack);
 
         // The saved backups keep room for the list at its minimum height and the rows above and below it: in a short
-        // window the tab scrolls instead of letting the list overlap its buttons. The room is added up from the real
+        // window the page scrolls instead of letting the list overlap its buttons. The room is added up from the real
         // heights (they depend on the font and the monitor's scaling). Docked controls fill AutoScrollMinSize when it
-        // is taller than the tab.
+        // is taller than the page.
         void KeepRoomForList()
         {
             if (_backupListGroup is not { } listGroup || _backupFilterRow is not { } top || _backupBottomRow is not { } bottom) return;
@@ -135,7 +132,7 @@ public sealed partial class MainForm
                          settings.Height + settings.Margin.Vertical +
                          listGroup.Margin.Vertical + caption +
                          top.Height + top.Margin.Vertical +
-                         _backupList.MinimumSize.Height + _backupList.Margin.Vertical +
+                         _backupList.Parent!.MinimumSize.Height + _backupList.Parent.Margin.Vertical +
                          bottom.Height + bottom.Margin.Vertical +
                          page.LogicalToDeviceUnits(4);
             if (page.AutoScrollMinSize.Height != wanted) page.AutoScrollMinSize = new Size(0, wanted);
@@ -147,7 +144,7 @@ public sealed partial class MainForm
         return page;
     }
 
-    private GroupBox BuildBackupListGroup()
+    private OreSection BuildBackupListGroup()
     {
         var grid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3 };
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -156,8 +153,7 @@ public sealed partial class MainForm
         grid.RowStyles.Add(new RowStyle(SizeType.AutoSize));     // Delete, Show in Folder and the count
 
         // Restore World sits beside Refresh at the top, where it stays in view however tall the window is.
-        var show = PlainLabel("Show:");
-        _backupWorldFilter.Margin = new Padding(3, 4, 3, 3);
+        var show = NameLabel("Show:");
         _restoreBackupButton.Margin = new Padding(12, 3, 3, 3);
         var top = Row(show, _backupWorldFilter, _restoreBackupButton, _refreshBackupsButton);
         grid.Controls.Add(top);
@@ -169,7 +165,7 @@ public sealed partial class MainForm
         _backupList.Columns.Add("Size", 80, HorizontalAlignment.Right);
         _backupList.Columns.Add("Note", 230);
         _backupList.ContextMenuStrip = BuildBackupMenu();
-        grid.Controls.Add(_backupList);
+        grid.Controls.Add(new OreFrame(_backupList));
 
         // One line under the list: the count never pushes the buttons out of view (it ends in "…" when narrow).
         var bottom = new TableLayoutPanel { ColumnCount = 3, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Dock = DockStyle.Fill, Margin = new Padding(0, 8, 0, 0) };
@@ -199,7 +195,7 @@ public sealed partial class MainForm
         };
         _deleteBackupButton.Click += (_, _) => DeleteSelectedBackups();
         var group = Group("Saved backups", grid);
-        group.AutoSize = false; // fills the rest of the tab
+        group.AutoSize = false; // fills the rest of the page
         _backupListGroup = group;
         return group;
     }
@@ -280,7 +276,7 @@ public sealed partial class MainForm
         _settings.BackupLocation = dir;
         SaveSettings();
         Log($"Found existing backups in the server folder, so backups stay in {Path.Combine(dir, WorldBackup.FolderName)}. " +
-            "Use Change… on the Backups tab to keep them somewhere else.");
+            "Use Change… on the Backups page to keep them somewhere else.");
 
         static bool HasFiles(string folder)
         {
@@ -315,7 +311,7 @@ public sealed partial class MainForm
     // ───────────────────────────── Backing up ─────────────────────────────
 
     /// <param name="worldName">
-    /// The world to back up (Back Up World on the Worlds tab); null for the active world. A world that isn't active
+    /// The world to back up (Back Up World on the Worlds page); null for the active world. A world that isn't active
     /// isn't in use by the server, so its files are copied directly, even while the server runs.
     /// </param>
     private async Task BackUpNowAsync(bool scheduled, string? worldName = null)
@@ -330,7 +326,7 @@ public sealed partial class MainForm
         }
         if (ServerDirectory is null || BackupRoot is not { } root || WorldsDirectory is not { } worldsDir)
         {
-            Info("Choose the server folder first (Browse…).");
+            Info("Choose the server folder first (Browse… on the Server page).");
             return;
         }
         var active = ActiveWorldName();
@@ -531,7 +527,7 @@ public sealed partial class MainForm
             _backupList.Items.Add(item);
             if (keepPaths.Contains(backup.Path)) item.Selected = true;
         }
-        FitColumns(_backupList);
+        _backupList.FitColumns();
         _backupList.EndUpdate();
 
         _backupListEmpty.Text = _backups.Count == 0
@@ -786,7 +782,7 @@ public sealed partial class MainForm
         else
         {
             Info(restoredText +
-                 (activeNow ? "" : "\n\nIt isn't the active world. To play it, select it on the Worlds tab and click Load World."));
+                 (activeNow ? "" : "\n\nIt isn't the active world. To play it, select it on the Worlds page and click Load World."));
         }
     }
 

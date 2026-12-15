@@ -1,10 +1,10 @@
 namespace BdsManager;
 
-// Permissions tab: the allowlist (in its own pop-up window) and the players list with their permissions.
+// Permissions page: the allowlist (in its own pop-up window) and the players list with their permissions.
 public sealed partial class MainForm : IPlayerListHost
 {
     private readonly Label _allowlistSummary = ValueLabel();
-    private readonly Button _allowlistButton = new() { Text = "Show Allowlist", AutoSize = true, MinimumSize = new Size(140, 0) };
+    private readonly OreButton _allowlistButton = new() { Text = "Show Allowlist", AutoSize = true, MinimumSize = new Size(140, 0) };
     private AllowlistWindow? _allowlistWindow;
     private PlayersPanel? _playersPanel;
 
@@ -23,8 +23,8 @@ public sealed partial class MainForm : IPlayerListHost
         grid.Controls.Add(_allowlistButton, 2, 0);
 
         var note = PlainLabel("Who may join (allowlist.json). Changes are saved straight away, and a server run by BDS Manager reloads them.");
-        note.ForeColor = SystemColors.GrayText;
-        note.MaximumSize = new Size(680, 0);
+        note.ForeColor = Ore.Muted;
+        note.MaximumSize = new Size(820, 0);
         grid.Controls.Add(note, 0, 1);
         grid.SetColumnSpan(note, 3);
 

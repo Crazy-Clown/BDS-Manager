@@ -4,19 +4,19 @@ namespace BdsManager;
 /// A small window shown while an update is installed: the current step, a progress bar, a file counter and the file
 /// being handled. Progress can be reported from any thread; the window shows the latest value on a short timer.
 /// </summary>
-public sealed class InstallProgressForm : Form, IProgress<InstallProgress>
+public sealed class InstallProgressForm : OreForm, IProgress<InstallProgress>
 {
     private const int StepCount = 3;
 
-    private readonly Label _step = new() { AutoSize = true, Font = new Font(SystemFonts.MessageBoxFont!, FontStyle.Bold) };
-    private readonly ProgressBar _bar = new() { Size = new Size(480, 24), Minimum = 0, Maximum = 100 };
+    private readonly Label _step = new() { AutoSize = true, Font = Ore.Heading };
+    private readonly OreProgressBar _bar = new() { Size = new Size(480, 22) };
     private readonly Label _counter = new() { AutoSize = true };
     private readonly Label _file = new()
     {
         AutoSize = false,
         AutoEllipsis = true,
         Size = new Size(480, 20),
-        ForeColor = SystemColors.GrayText,
+        ForeColor = Ore.Muted,
     };
     private readonly System.Windows.Forms.Timer _timer = new() { Interval = 50 };
     private readonly Action<InstallProgress>? _mirror;
@@ -26,9 +26,9 @@ public sealed class InstallProgressForm : Form, IProgress<InstallProgress>
     public InstallProgressForm(string version, Icon icon, Action<InstallProgress>? mirror = null)
     {
         _mirror = mirror;
+        SuspendLayout();
         Text = $"Installing Bedrock Dedicated Server {version}";
         Icon = icon;
-        Font = SystemFonts.MessageBoxFont;
         _file.Height = TextRenderer.MeasureText("Ag", Font).Height + 6; // AutoEllipsis hides text that doesn't fit
         AutoScaleMode = AutoScaleMode.Dpi;
         AutoScaleDimensions = new SizeF(96f, 96f);
@@ -44,7 +44,7 @@ public sealed class InstallProgressForm : Form, IProgress<InstallProgress>
         {
             AutoSize = true,
             Text = "Only files that changed are written. Your worlds and kept settings are not touched.",
-            ForeColor = SystemColors.GrayText,
+            ForeColor = Ore.Muted,
             MaximumSize = new Size(480, 0),
             Margin = new Padding(3, 0, 3, 8),
         };
@@ -54,6 +54,7 @@ public sealed class InstallProgressForm : Form, IProgress<InstallProgress>
         layout.Controls.Add(_counter);
         layout.Controls.Add(_file);
         Controls.Add(layout);
+        ResumeLayout(performLayout: true);
 
         Display(new InstallProgress(InstallStage.Checking, 0, 0, null));
         _timer.Tick += (_, _) => Flush();

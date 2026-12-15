@@ -5,20 +5,20 @@ namespace BdsManager;
 /// how much is done, the file being handled, and a Cancel button. Progress can be reported from any thread; the
 /// window shows the latest value on a short timer.
 /// </summary>
-public sealed class BackupProgressForm : Form, IProgress<BackupProgress>
+public sealed class BackupProgressForm : OreForm, IProgress<BackupProgress>
 {
-    private readonly Label _step = new() { AutoSize = true, Font = new Font(SystemFonts.MessageBoxFont!, FontStyle.Bold) };
+    private readonly Label _step = new() { AutoSize = true, Font = Ore.Heading };
     private readonly Label _note = new()
     {
         AutoSize = true,
-        ForeColor = SystemColors.GrayText,
+        ForeColor = Ore.Muted,
         MaximumSize = new Size(480, 0),
         Margin = new Padding(3, 0, 3, 8),
     };
-    private readonly ProgressBar _bar = new() { Size = new Size(480, 24), Minimum = 0, Maximum = 100, Style = ProgressBarStyle.Marquee };
+    private readonly OreProgressBar _bar = new() { Size = new Size(480, 22), Style = ProgressBarStyle.Marquee };
     private readonly Label _counter = new() { AutoSize = true };
-    private readonly Label _file = new() { AutoSize = false, AutoEllipsis = true, Size = new Size(480, 20), ForeColor = SystemColors.GrayText };
-    private readonly Button _cancel = new() { Text = "Cancel", AutoSize = true, Anchor = AnchorStyles.Right };
+    private readonly Label _file = new() { AutoSize = false, AutoEllipsis = true, Size = new Size(480, 20), ForeColor = Ore.Muted };
+    private readonly OreButton _cancel = new() { Text = "Cancel", AutoSize = true, Anchor = AnchorStyles.Right };
     private readonly System.Windows.Forms.Timer _timer = new() { Interval = 80 };
     private readonly Action<BackupProgress>? _mirror;
     private readonly object _gate = new();
@@ -40,7 +40,6 @@ public sealed class BackupProgressForm : Form, IProgress<BackupProgress>
         AutoScaleMode = AutoScaleMode.Dpi;
         Text = title;
         Icon = icon;
-        Font = SystemFonts.MessageBoxFont;
         _file.Height = TextRenderer.MeasureText("Ag", Font).Height + 6; // AutoEllipsis hides text that doesn't fit
         FormBorderStyle = FormBorderStyle.FixedDialog;
         ControlBox = false; // use Cancel, so the backup is always stopped cleanly

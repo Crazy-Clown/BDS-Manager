@@ -3,7 +3,7 @@ using System.Text.RegularExpressions;
 
 namespace BdsManager;
 
-public sealed partial class MainForm : Form
+public sealed partial class MainForm : OreForm
 {
     private static readonly HttpClient Http = CreateHttpClient();
     private static readonly TimeSpan StopTimeout = TimeSpan.FromSeconds(60);
@@ -17,15 +17,16 @@ public sealed partial class MainForm : Form
     private readonly ServerController _server = new();
     private readonly NotifyIcon _tray;
     private readonly System.Windows.Forms.Timer _checkTimer = new();
-    private readonly CheckBox _autoUpdateBox = new()
+    private readonly OreCheckBox _autoUpdateBox = new()
     {
-        Text = "Check for updates automatically when BDS Manager starts, and every",
+        Text = "Check for updates at start-up, and every",
+        Switch = true,
         AutoSize = true,
         Anchor = AnchorStyles.Left,
         Margin = new Padding(3, 3, 3, 3),
     };
-    private readonly NumericUpDown _checkEveryValue = DurationValueBox("Time between update checks");
-    private readonly ComboBox _checkEveryUnit = DurationUnitBox("Unit for the time between update checks");
+    private readonly OreNumberBox _checkEveryValue = DurationValueBox("Time between update checks");
+    private readonly OreComboBox _checkEveryUnit = DurationUnitBox("Unit for the time between update checks");
     private readonly Icon _appIcon = LoadAppIcon();
     private readonly Icon _trayIcon = LoadAppIcon(SystemInformation.SmallIconSize); // crisp at the tray's size
 
@@ -35,48 +36,46 @@ public sealed partial class MainForm : Form
     private bool _busy;
     private bool _exiting;
     private bool _allowShow;
-    private readonly TabControl _tabs = new() { Dock = DockStyle.Fill, Margin = new Padding(3, 3, 3, 8) };
-    private TabPage? _consoleTab;
-    private TabPage? _worldsTab;
+    private readonly OrePages _tabs = new() { Dock = DockStyle.Fill };
+    private OrePage? _consoleTab;
+    private OrePage? _worldsTab;
     private bool _trayHintShown;
 
     // Controls
-    private readonly TextBox _folderBox = new() { ReadOnly = true, Dock = DockStyle.Fill };
+    private readonly OreTextBox _folderBox = new() { ReadOnly = true, Anchor = AnchorStyles.Left | AnchorStyles.Right };
     private readonly Label _installedValue = ValueLabel();
     private readonly Label _latestValue = ValueLabel();
     private readonly Label _serverValue = ValueLabel();
-    private readonly Button _browseButton = new() { Text = "Browse…", AutoSize = true };
-    private readonly Button _openFolderButton = new() { Text = "Open Dir", AutoSize = true };
-    private readonly CheckBox _darkModeBox = new() { Text = "Dark mode", AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(6, 3, 3, 3) };
-    private readonly Button _startButton = new() { Text = "Start Server", AutoSize = true };
-    private readonly Button _stopButton = new() { Text = "Stop Server", AutoSize = true };
-    private readonly Button _stopAndQuitButton = new() { Text = "Stop Server and Quit", AutoSize = true, Anchor = AnchorStyles.Right | AnchorStyles.Bottom };
-    private readonly Button _installPendingButton = new() { AutoSize = true, Visible = false, Margin = new Padding(10, 0, 3, 0) };
+    private readonly OreButton _browseButton = new() { Text = "Browse…", AutoSize = true };
+    private readonly OreButton _openFolderButton = new() { Text = "Open Dir", AutoSize = true };
+    private readonly OreButton _startButton = HeroButton("START", "Start Server", ButtonKind.Primary);
+    private readonly OreButton _stopButton = HeroButton("STOP", "Stop Server", ButtonKind.Destructive);
+    private readonly OreButton _stopAndQuitButton = new() { Text = "Stop Server and Quit", Dock = DockStyle.Fill };
+    private readonly OreButton _installPendingButton = new() { AutoSize = true, Visible = false, Kind = ButtonKind.Primary, Margin = new Padding(10, 0, 3, 0) };
     private readonly Label _worldValue = ValueLabel();
-    private readonly Button _newWorldButton = new() { Text = "New World…", AutoSize = true, Margin = new Padding(10, 0, 3, 0) };
-    private readonly Button _updateButton = new()
+    private readonly OreButton _newWorldButton = new() { Text = "New World…", AutoSize = true };
+    private readonly OreButton _updateButton = new()
     {
         Text = "Check for Updates",
         AutoSize = true,
-        Padding = new Padding(12, 6, 12, 6),
-        Font = new Font(SystemFonts.MessageBoxFont ?? SystemFonts.DefaultFont, FontStyle.Bold),
+        Kind = ButtonKind.Primary,
     };
-    private readonly ProgressBar _progress = new() { Dock = DockStyle.Fill, Height = 22 };
+    private readonly OreProgressBar _progress = new() { AccessibleName = "Update progress" };
     private readonly Label _progressLabel = new() { AutoSize = true, Text = "Idle", Anchor = AnchorStyles.Left };
-    private readonly Dictionary<string, CheckBox> _overwriteBoxes = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, OreCheckBox> _overwriteBoxes = new(StringComparer.OrdinalIgnoreCase);
     private readonly TextBox _logBox = new()
     {
         Multiline = true,
         ReadOnly = true,
         ScrollBars = ScrollBars.Vertical,
         Dock = DockStyle.Fill,
-        Font = new Font(FontFamily.GenericMonospace, 9f),
-        BackColor = SystemColors.Window,
+        Font = new Font("Consolas", 10f),
+        BorderStyle = BorderStyle.None,
     };
-    private readonly TextBox _commandBox = new() { Dock = DockStyle.Fill, PlaceholderText = "Server command, e.g. list or say Hello" };
-    private readonly Button _sendButton = new() { Text = "Send", AutoSize = true };
-    private readonly CheckBox _darkConsoleBox = new() { Text = "Dark console", AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(8, 5, 3, 3) };
-    private readonly Button _openLogsButton = new() { Text = "Open Logs", AutoSize = true, Margin = new Padding(8, 3, 3, 3) };
+    private readonly OreTextBox _commandBox = new() { Anchor = AnchorStyles.Left | AnchorStyles.Right, PlaceholderText = "Server command, e.g. list or say Hello" };
+    private readonly OreButton _sendButton = new() { Text = "Send", AutoSize = true };
+    private readonly OreCheckBox _darkConsoleBox = new() { Text = "Dark console", AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(8, 5, 3, 3) };
+    private readonly OreButton _openLogsButton = new() { Text = "Open Logs", AutoSize = true, Margin = new Padding(8, 3, 3, 3) };
 
     // Tray menu items whose state changes
     private readonly ToolStripMenuItem _trayUpdate = new("Check for Updates");
@@ -97,12 +96,10 @@ public sealed partial class MainForm : Form
         Text = "BDS Manager";
         Icon = _appIcon;
         StartPosition = FormStartPosition.CenterScreen;
-        ClientSize = new Size(780, 840);
-        MinimumSize = new Size(720, 640);
-        Font = SystemFonts.MessageBoxFont ?? Font;
+        ClientSize = new Size(1200, 800);
+        MinimumSize = new Size(1080, 660);
 
         BuildLayout();
-        Theme.FixAll(this);
         ResumeLayout(performLayout: true);
         _tray = BuildTray();
         WireEvents();
@@ -160,32 +157,21 @@ public sealed partial class MainForm : Form
 
     private void BuildLayout()
     {
-        var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, Padding = new Padding(10) };
-        root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); // groups take the window's width, never more
-        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));     // server folder
-        root.RowStyles.Add(new RowStyle(SizeType.Percent, 100)); // tabs (the activity log and console is a tab of its own)
-        Controls.Add(root);
-
         // Server folder
         var folderGrid = Grid(3);
-        folderGrid.Dock = DockStyle.Top;
         folderGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         folderGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         folderGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        _folderBox.Margin = new Padding(3, 5, 3, 3);
         folderGrid.Controls.Add(_folderBox, 0, 0);
         folderGrid.Controls.Add(_browseButton, 1, 0);
         folderGrid.Controls.Add(_openFolderButton, 2, 0);
-        var exeStatus = BuildExeStatusLine();
-        folderGrid.Controls.Add(exeStatus, 0, 1);
-        folderGrid.SetColumnSpan(exeStatus, 2);
-        _darkModeBox.Checked = _settings.DarkMode;
-        folderGrid.Controls.Add(_darkModeBox, 2, 1); // under Open Dir
-        root.Controls.Add(Group("Server folder", folderGrid));
+        folderGrid.Controls.Add(_exePath, 0, 1);
+        folderGrid.SetColumnSpan(_exePath, 3);
+        var folderGroup = Group("Server folder", folderGrid);
 
         // Status
-        // Two columns of facts: versions, server and world on the left; players, uptime and the Start/Stop buttons
-        // just after them (not pushed to the far right: the last column takes the spare width).
+        // Two columns of facts: versions, server and world on the left; players and uptime just after them (not pushed
+        // to the far right: the last column takes the spare width). Start and Stop are in the sidebar.
         var statusGrid = Grid(4);
         statusGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         statusGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -205,7 +191,7 @@ public sealed partial class MainForm : Form
         latestRow.Controls.AddRange([_latestValue, _installPendingButton]);
         statusGrid.Controls.Add(latestRow, 1, 1);
         var playersLabel = NameLabel("Players:");
-        playersLabel.Margin = new Padding(40, 4, 12, 4); // a gap after the left-hand values
+        playersLabel.Margin = new Padding(40, 5, 14, 5); // a gap after the left-hand values
         statusGrid.Controls.Add(playersLabel, 2, 0);
         _runPlayersValue.MaximumSize = new Size(300, 0); // a long list of names wraps within the column
         statusGrid.Controls.Add(_runPlayersValue, 3, 0);
@@ -219,20 +205,6 @@ public sealed partial class MainForm : Form
         statusGrid.Controls.Add(NameLabel("World:"), 0, 3);
         statusGrid.Controls.Add(_runWorldValue, 1, 3);
         statusGrid.SetColumnSpan(_runWorldValue, 3);
-        // Start and Stop on their own row, underneath World.
-        var statusButtons = new FlowLayoutPanel
-        {
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            WrapContents = false,
-            Margin = new Padding(0, 4, 0, 0),
-        };
-        statusButtons.Controls.AddRange([_startButton, _stopButton]);
-        statusGrid.Controls.Add(statusButtons, 0, 4);
-        statusGrid.SetColumnSpan(statusButtons, 3);
-        _stopAndQuitButton.Margin = new Padding(3, 7, 3, 3); // level with Start and Stop
-        statusGrid.Controls.Add(_stopAndQuitButton, 3, 4); // bottom right of the Status box
-
         var statusGroup = Group("Status", statusGrid);
 
         // Update: Check for Updates with the download/install progress beside it, then the automatic update settings.
@@ -267,7 +239,8 @@ public sealed partial class MainForm : Form
                    "When unticked, server.properties keeps your settings and gains the new version's, and\n" +
                    "packetlimitconfig.json and profanity_filter.wlist are updated only if you never changed them.\n" +
                    "World folders are never overwritten. Automatic installs treat every file as unticked.",
-            Margin = new Padding(3, 3, 3, 6),
+            Margin = new Padding(3, 3, 3, 8),
+            ForeColor = Ore.Muted,
         };
         filesGrid.Controls.Add(note, 0, 0);
         const int boxColumns = 3;
@@ -276,23 +249,22 @@ public sealed partial class MainForm : Form
         for (var i = 0; i < ProtectedFiles.All.Count; i++)
         {
             var name = ProtectedFiles.All[i];
-            var box = new CheckBox { Text = name, AutoSize = true, Checked = false };
+            var box = new OreCheckBox { Text = name, AutoSize = true, Checked = false, Font = Ore.Body };
             _overwriteBoxes[name] = box;
             boxes.Controls.Add(box, i % boxColumns, i / boxColumns);
         }
         filesGrid.Controls.Add(boxes, 0, 1);
         var overwriteGroup = Group("Overwrite during update", filesGrid);
 
-        var tabs = _tabs;
-        tabs.TabPages.Add(TabWith("Server", statusGroup, updateGroup, overwriteGroup));
-        tabs.TabPages.Add(_consoleTab = new TabPage("Console") { Padding = new Padding(6), UseVisualStyleBackColor = true });
-        tabs.TabPages.Add(_worldsTab = BuildWorldsTab());
-        tabs.TabPages.Add(TabWith("Permissions", BuildPermissionsGroups()));
-        tabs.TabPages.Add(BuildAddonsTab());
-        tabs.TabPages.Add(TabWith("Public Access", BuildInternetGroup(), BuildRouterGroup()));
-        tabs.TabPages.Add(BuildBackupsTab());
-        tabs.TabPages.Add(_aboutTab = BuildAboutTab());
-        root.Controls.Add(tabs);
+        _tabs.Add(TabWith("Server", OreIcons.Server, folderGroup, statusGroup, updateGroup, overwriteGroup));
+        _tabs.Add(_consoleTab = new OrePage("Console", OreIcons.Console));
+        _tabs.Add(_worldsTab = BuildWorldsTab());
+        _tabs.Add(TabWith("Permissions", OreIcons.Permissions, BuildPermissionsGroups()));
+        _tabs.Add(BuildAddonsTab());
+        _tabs.Add(TabWith("Public Access", OreIcons.PublicAccess, BuildInternetGroup(), BuildRouterGroup()));
+        _tabs.Add(BuildBackupsTab());
+        _tabs.Add(_aboutTab = BuildAboutTab());
+        BuildShell();
 
         // Log and console
         var logGrid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 4, RowCount = 2 };
@@ -302,9 +274,9 @@ public sealed partial class MainForm : Form
         logGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         logGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         logGrid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        logGrid.Controls.Add(_logBox, 0, 0);
-        logGrid.SetColumnSpan(_logBox, 4);
-        _commandBox.Margin = new Padding(3, 5, 3, 3);
+        var logFrame = new OreFrame(_logBox);
+        logGrid.Controls.Add(logFrame, 0, 0);
+        logGrid.SetColumnSpan(logFrame, 4);
         logGrid.Controls.Add(_commandBox, 0, 1);
         logGrid.Controls.Add(_sendButton, 1, 1);
         logGrid.Controls.Add(_darkConsoleBox, 2, 1);
@@ -318,13 +290,13 @@ public sealed partial class MainForm : Form
             SaveSettings();
             ApplyConsoleColours();
         };
-        var logGroup = new ThemedGroupBox { Text = "Activity and server console", Dock = DockStyle.Fill, Padding = new Padding(8) };
-        logGroup.Controls.Add(logGrid);
+        var logGroup = Group("Activity and server console", logGrid);
+        logGroup.AutoSize = false; // fills the page
         _consoleTab.Controls.Add(logGroup);
-        tabs.SelectedIndexChanged += (_, _) =>
+        _tabs.SelectedIndexChanged += (_, _) =>
         {
-            if (tabs.SelectedTab != _consoleTab) return;
-            // Lines added while the tab was hidden don't scroll it, so show the newest ones on arrival.
+            if (_tabs.SelectedTab != _consoleTab) return;
+            // Lines added while the page was hidden don't scroll it, so show the newest ones on arrival.
             _logBox.SelectionStart = _logBox.TextLength;
             _logBox.ScrollToCaret();
             if (_commandBox.Enabled) _commandBox.Focus();
@@ -340,18 +312,6 @@ public sealed partial class MainForm : Form
         // A read-only TextBox only uses ForeColor when BackColor is set explicitly, which it always is here.
         _logBox.BackColor = _settings.DarkConsole ? Color.Black : Color.White;
         _logBox.ForeColor = _settings.DarkConsole ? Color.White : Color.Black;
-    }
-
-    /// <summary>Switches every open window between light and dark straight away, and remembers the choice.</summary>
-    private void ApplyDarkMode()
-    {
-        if (_settings.DarkMode == _darkModeBox.Checked) return;
-        _settings.DarkMode = _darkModeBox.Checked;
-        SaveSettings();
-        Theme.Switch(_settings.DarkMode);
-        _darkModeBox.Focus();
-        _logBox.SelectionStart = _logBox.TextLength; // back to the newest lines
-        _logBox.ScrollToCaret();
     }
 
     private NotifyIcon BuildTray()
@@ -386,7 +346,6 @@ public sealed partial class MainForm : Form
     {
         _browseButton.Click += async (_, _) => await BrowseForFolderAsync();
         _openFolderButton.Click += (_, _) => OpenServerFolder();
-        _darkModeBox.CheckedChanged += (_, _) => BeginInvoke(ApplyDarkMode); // after the click: the box itself is renewed
         _autoUpdateBox.CheckedChanged += async (_, _) => await SetAutoUpdateAsync(_autoUpdateBox.Checked);
         _startButton.Click += (_, _) => StartServer();
         _stopButton.Click += async (_, _) => await StopServerAsync();
@@ -768,7 +727,7 @@ public sealed partial class MainForm : Form
         };
         if (Prompt.Show(this, page) != update)
         {
-            Log($"Update to {latest.VersionText} postponed. Click Update Available on the Server tab when you're ready.");
+            Log($"Update to {latest.VersionText} postponed. Click Update Available on the Server page when you're ready.");
             return;
         }
 
@@ -826,7 +785,7 @@ public sealed partial class MainForm : Form
             _pending = null;
             RefreshVersions();
             Info($"The downloaded file for version {pending.Release.VersionText} is missing or damaged. " +
-                 $"Click {_updateButton.Text} on the Server tab to download it again.");
+                 $"Click {_updateButton.Text} on the Server page to download it again.");
             return;
         }
         await OfferInstallAsync(pending.Release, pending.ZipPath, "is ready to install");
@@ -839,7 +798,7 @@ public sealed partial class MainForm : Form
         ShowMainWindow();
         if (ServerDirectory == null)
         {
-            Info("Choose the server folder first (Browse…).");
+            Info("Choose the server folder first (Browse… on the Server page).");
             return;
         }
 
@@ -1055,7 +1014,7 @@ public sealed partial class MainForm : Form
         current.TryGetValue(ServerProperties.LevelName, out var oldName);
 
         // Start from server.properties, overlaid with the settings last used in this form.
-        // The dialog's UDP ports start from the Public Access tab, so both always show the same range.
+        // The dialog's UDP ports start from the Public Access page, so both always show the same range.
         var start = new Dictionary<string, string>(current);
         var remembered = _settings.NewWorldSettings is { Count: > 0 };
         if (remembered)
@@ -1084,7 +1043,7 @@ public sealed partial class MainForm : Form
         if (Ask($"Update {ServerProperties.FileName} for the new world?\n\n" + string.Join("\n", changes) + "\n\n" +
                 "The server creates the world the next time it starts. " +
                 (string.IsNullOrEmpty(oldName) ? "" :
-                    $"Your current world \"{oldName}\" is not deleted; switch back to it on the Worlds tab to play it again. ") +
+                    $"Your current world \"{oldName}\" is not deleted; switch back to it on the Worlds page to play it again. ") +
                 $"A backup of {ServerProperties.FileName} is kept.") != DialogResult.Yes)
             return;
 
@@ -1360,7 +1319,7 @@ public sealed partial class MainForm : Form
                 _autoInstallTarget != null && AutoInstallOn ? $"   ← update available; installs automatically when no players have been on for {_settings.AutoInstallQuietTime}" :
                 "   ← update available");
         _updateButton.Text = IsUpdateAvailable() ? "Update Available" : "Check for Updates"; // either way it checks, then offers the update
-        _latestValue.ForeColor = IsUpdateAvailable() ? Theme.Green : SystemColors.ControlText;
+        _latestValue.ForeColor = IsUpdateAvailable() ? Ore.Green : Ore.Text;
         _tray.Text = IsUpdateAvailable() ? $"BDS Manager: update {_latest!.VersionText} available" : "BDS Manager";
 
         // A postponed download stays installable until that version (or newer) is installed.
@@ -1376,15 +1335,16 @@ public sealed partial class MainForm : Form
     {
         var running = _server.IsRunning;
         _serverValue.Text = running ? $"Running (process {_server.ProcessId})" : "Not running under BDS Manager";
-        _serverValue.ForeColor = running ? Theme.Green : SystemColors.ControlText;
+        _serverValue.ForeColor = running ? Ore.Green : Ore.Text;
         _startButton.Enabled = _trayStart.Enabled = !running && !_busy && !_startChecking && ServerDirectory != null;
         _stopButton.Enabled = _trayStop.Enabled = running && !_busy;
         _stopAndQuitButton.Enabled = !_busy;
+        ShowHeroButton(running);
         _sendButton.Enabled = _commandBox.Enabled = running;
         _browseButton.Enabled = !running && !_busy;
         _openFolderButton.Enabled = ServerDirectory != null;
         RefreshExeStatus();
-        RefreshAbout(); // only while the About tab is shown
+        RefreshAbout(); // only while the About page is shown
     }
 
     private void SetBusy(bool busy)
@@ -1487,9 +1447,9 @@ public sealed partial class MainForm : Form
 
     // ───────────────────────────── Helpers ─────────────────────────────
 
-    private static TabPage TabWith(string title, params Control[] groups)
+    private static OrePage TabWith(string title, string[] icon, params Control[] groups)
     {
-        var page = new LiveScrollTabPage(title) { Padding = new Padding(6), UseVisualStyleBackColor = true };
+        var page = new OrePage(title, icon);
         var stack = new TableLayoutPanel
         {
             ColumnCount = 1,
@@ -1515,7 +1475,7 @@ public sealed partial class MainForm : Form
         };
         foreach (var c in controls)
         {
-            if (c is Label or CheckBox) c.Anchor = AnchorStyles.Left; // centre text beside taller buttons
+            c.Anchor = AnchorStyles.Left; // centred on the line
             row.Controls.Add(c);
         }
         return row;
@@ -1524,26 +1484,24 @@ public sealed partial class MainForm : Form
     private static TableLayoutPanel Grid(int columns) =>
         new() { ColumnCount = columns, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Dock = DockStyle.Fill };
 
-    private static GroupBox Group(string title, Control content)
+    private static OreSection Group(string title, Control content)
     {
-        var group = new ThemedGroupBox
+        var group = new OreSection
         {
             Text = title,
             Dock = DockStyle.Fill,
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            Padding = new Padding(8),
-            Margin = new Padding(3, 3, 3, 6),
         };
         group.Controls.Add(content);
         return group;
     }
 
     private static Label NameLabel(string text) =>
-        new() { Text = text, AutoSize = true, Margin = new Padding(3, 4, 12, 4) };
+        new() { Text = text, AutoSize = true, Font = Ore.Label, Margin = new Padding(3, 4, 14, 4) };
 
     private static Label ValueLabel() =>
-        new() { AutoSize = true, Margin = new Padding(3, 4, 3, 4) };
+        new() { AutoSize = true, Margin = new Padding(3, 5, 3, 4) };
 
     private static HttpClient CreateHttpClient()
     {

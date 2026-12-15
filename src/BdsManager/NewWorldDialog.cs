@@ -3,9 +3,9 @@ namespace BdsManager;
 /// <summary>
 /// Creates a new world: its name and seed, plus the main server.properties settings, each with a short
 /// description of what it does and which values it accepts. Fields start with the values currently in
-/// server.properties; the UDP ports start with (and are synced back to) the Internet tab.
+/// server.properties; the UDP ports start with (and are synced back to) the Public Access page.
 /// </summary>
-public sealed class NewWorldDialog : Form
+public sealed class NewWorldDialog : OreForm
 {
     public const string ServerName = "server-name";
     public const string GameMode = "gamemode";
@@ -19,36 +19,36 @@ public sealed class NewWorldDialog : Form
     public const string ViewDistance = "view-distance";
     public const string TickDistance = "tick-distance";
 
-    private const int DescriptionWidth = 400;
+    private const int DescriptionWidth = 600;
 
     private readonly string _worldsDirectory;
 
     // World
-    private readonly TextBox _nameBox = new() { Width = 280 };
-    private readonly TextBox _seedBox = new() { Width = 280, PlaceholderText = "Leave blank for a random seed" };
+    private readonly OreTextBox _nameBox = new() { Width = 520 };
+    private readonly OreTextBox _seedBox = new() { Width = 520, PlaceholderText = "Leave blank for a random seed" };
     // Server
-    private readonly TextBox _serverNameBox = new() { Width = 280 };
-    private readonly NumericUpDown _maxPlayers = new() { Minimum = 1, Maximum = 1000, Width = 90 };
-    private readonly CheckBox _allowList = new() { Text = "Only players in allowlist.json can join", AutoSize = true };
-    private readonly ComboBox _defaultPermission = Choice(PlayerLists.Visitor, PlayerLists.Member, PlayerLists.Operator);
-    private readonly CheckBox _forceTexturePacks = new() { Text = "Players must use the world's texture packs", AutoSize = true };
+    private readonly OreTextBox _serverNameBox = new() { Width = 520 };
+    private readonly OreNumberBox _maxPlayers = new() { Minimum = 1, Maximum = 1000, Width = 150 };
+    private readonly OreCheckBox _allowList = new() { Text = "Only players in allowlist.json can join", AutoSize = true, Switch = true };
+    private readonly OreChoice _defaultPermission = new(PlayerLists.Visitor, PlayerLists.Member, PlayerLists.Operator);
+    private readonly OreCheckBox _forceTexturePacks = new() { Text = "Players must use the world's texture packs", AutoSize = true, Switch = true };
     // Gameplay
-    private readonly ComboBox _gameMode = Choice("survival", "creative", "adventure");
-    private readonly CheckBox _forceGameMode = new() { Text = "Always use the game mode above", AutoSize = true };
-    private readonly ComboBox _difficulty = Choice("peaceful", "easy", "normal", "hard");
-    private readonly CheckBox _allowCheats = new() { Text = "Allow cheats (commands)", AutoSize = true };
-    private readonly NumericUpDown _viewDistance = new() { Minimum = 5, Maximum = 255, Width = 90 };
-    private readonly NumericUpDown _tickDistance = new() { Minimum = 4, Maximum = 12, Width = 90 }; // the range the server accepts
+    private readonly OreChoice _gameMode = new("survival", "creative", "adventure");
+    private readonly OreCheckBox _forceGameMode = new() { Text = "Always use the game mode above", AutoSize = true, Switch = true };
+    private readonly OreChoice _difficulty = new("peaceful", "easy", "normal", "hard");
+    private readonly OreCheckBox _allowCheats = new() { Text = "Allow cheats and commands", AutoSize = true, Switch = true };
+    private readonly OreNumberBox _viewDistance = new() { Minimum = 5, Maximum = 255, Width = 150 };
+    private readonly OreNumberBox _tickDistance = new() { Minimum = 4, Maximum = 12, Width = 150 }; // the range the server accepts
     // Network
-    private readonly NumericUpDown _serverPort = new() { Minimum = 1, Maximum = 65535, Width = 90 };
-    private readonly TextBox _udpPortsBox = new() { Width = 180, PlaceholderText = "e.g. 19135-19155" };
-    private readonly TextBox _localPortsBox = new() { Width = 180, PlaceholderText = "Same as UDP ports" };
+    private readonly OreNumberBox _serverPort = new() { Minimum = 1, Maximum = 65535, Width = 150 };
+    private readonly OreTextBox _udpPortsBox = new() { Width = 300, PlaceholderText = "e.g. 19135-19155" };
+    private readonly OreTextBox _localPortsBox = new() { Width = 300, PlaceholderText = "Same as UDP ports" };
 
     private readonly Label _error = new()
     {
         AutoSize = true,
-        MaximumSize = new Size(560, 0),
-        ForeColor = Theme.Red,
+        MaximumSize = new Size(680, 0),
+        ForeColor = Ore.Red,
         Margin = new Padding(12, 6, 12, 0),
     };
 
@@ -63,13 +63,13 @@ public sealed class NewWorldDialog : Form
     public IReadOnlyDictionary<string, string> Settings => new Dictionary<string, string>
     {
         [ServerName] = _serverNameBox.Text.Trim(),
-        [GameMode] = (string)_gameMode.SelectedItem!,
+        [GameMode] = _gameMode.SelectedItem,
         [ForceGameMode] = Bool(_forceGameMode.Checked),
-        [Difficulty] = (string)_difficulty.SelectedItem!,
+        [Difficulty] = _difficulty.SelectedItem,
         [AllowCheats] = Bool(_allowCheats.Checked),
         [MaxPlayers] = ((int)_maxPlayers.Value).ToString(),
         [AllowList] = Bool(_allowList.Checked),
-        [DefaultPermission] = (string)_defaultPermission.SelectedItem!,
+        [DefaultPermission] = _defaultPermission.SelectedItem,
         [ForceTexturePacks] = Bool(_forceTexturePacks.Checked),
         [ServerProperties.ServerPort] = ((int)_serverPort.Value).ToString(),
         [ViewDistance] = ((int)_viewDistance.Value).ToString(),
@@ -105,12 +105,11 @@ public sealed class NewWorldDialog : Form
         AutoScaleMode = AutoScaleMode.Dpi;
         Text = editing ? $"Edit World - {editWorld}" : "New World";
         Icon = icon;
-        Font = SystemFonts.MessageBoxFont ?? Font;
         FormBorderStyle = FormBorderStyle.Sizable;
         MaximizeBox = MinimizeBox = ShowInTaskbar = false;
         StartPosition = FormStartPosition.Manual; // see OnLoad
-        ClientSize = new Size(660, 720);
-        MinimumSize = new Size(560, 420);
+        ClientSize = new Size(730, 780);
+        MinimumSize = new Size(730, 460);
 
         // Values currently in server.properties, with Bedrock's defaults for anything missing.
         _serverNameBox.Text = Get(current, ServerName, "Dedicated Server");
@@ -149,7 +148,7 @@ public sealed class NewWorldDialog : Form
             Dock = DockStyle.Top,
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            Padding = new Padding(10, 10, 10, 0),
+            Padding = new Padding(14, 14, 14, 4),
         };
         sections.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
 
@@ -157,11 +156,11 @@ public sealed class NewWorldDialog : Form
             sections.Controls.Add(new Label
             {
                 AutoSize = true,
-                ForeColor = SystemColors.GrayText,
-                MaximumSize = new Size(600, 0),
-                Margin = new Padding(3, 0, 3, 8),
+                ForeColor = Ore.Muted,
+                MaximumSize = new Size(660, 0),
+                Margin = new Padding(3, 0, 3, 10),
                 Text = "The Server, Gameplay and Network settings start with the values you used for your last new world. " +
-                       "UDP ports always match the Public Access tab.",
+                       "UDP ports always match the Public Access page.",
             });
 
         var world = Section(sections, "World");
@@ -181,7 +180,7 @@ public sealed class NewWorldDialog : Form
         AddSetting(server, "Allow list", _allowList,
             "allow-list. On: only players listed in allowlist.json can join. Off: anyone can join. On or off.");
         AddSetting(server, "Default Player Permission", _defaultPermission,
-            "default-player-permission-level. What players can do unless they have their own permission on the Permissions tab: " +
+            "default-player-permission-level. What players can do unless they have their own permission on the Permissions page: " +
             "Visitor (look around only), Member (play normally; default) or Operator (full control, including commands).");
         AddSetting(server, "Force texture packs", _forceTexturePacks,
             "texturepack-required. On: players must accept the world's texture (resource) packs to join. " +
@@ -207,21 +206,22 @@ public sealed class NewWorldDialog : Form
             "4 to 12; default 4. Higher values make the server work harder.");
 
         var network = Section(sections, "Network");
-        AddSetting(network, "Server port (TCP)", _serverPort,
+        AddSetting(network, "Server port, TCP", _serverPort,
             "server-port. The port the server listens on. 1 to 65535; default 19132. " +
             "Changing it also updates the Windows Firewall rule.");
         AddSetting(network, "UDP ports", _udpPortsBox,
             "The public UDP port range players connect through, such as 19135-19155, or a single port. " +
-            "The same setting as on the Public Access tab, which is updated to match. Leave blank to keep server-udp-ports as it is.");
+            "The same setting as on the Public Access page, which is updated to match. Leave blank to keep server-udp-ports as it is.");
         AddSetting(network, "Local ports", _localPortsBox,
             "Optional. Only if your router maps to different ports on this PC; it must have the same number of ports " +
             "as the UDP ports. Leave blank to use the same range.");
 
         var scroller = new LiveScrollPanel { Dock = DockStyle.Fill };
+        Shown += (_, _) => scroller.AutoScrollPosition = Point.Empty; // open at the top, wherever the cursor is
         scroller.Controls.Add(sections);
 
-        var ok = new Button { Text = editing ? "Save Changes" : "Create World", AutoSize = true, Padding = new Padding(10, 2, 10, 2) };
-        var cancel = new Button { Text = "Cancel", AutoSize = true, DialogResult = DialogResult.Cancel };
+        var ok = new OreButton { Text = editing ? "Save Changes" : "Create World", AutoSize = true, Kind = ButtonKind.Primary };
+        var cancel = new OreButton { Text = "Cancel", AutoSize = true, DialogResult = DialogResult.Cancel };
         ok.Click += (_, _) => TryAccept();
         var buttons = new FlowLayoutPanel
         {
@@ -293,74 +293,48 @@ public sealed class NewWorldDialog : Form
     {
         var grid = new TableLayoutPanel
         {
-            ColumnCount = 2,
+            ColumnCount = 1,
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
             Dock = DockStyle.Fill,
         };
-        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 140));
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
 
-        var group = new ThemedGroupBox
+        var group = new OreSection
         {
             Text = title,
             Dock = DockStyle.Fill,
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            Padding = new Padding(10, 6, 10, 6),
-            Margin = new Padding(3, 3, 3, 8),
         };
         group.Controls.Add(grid);
         parent.Controls.Add(group);
         return grid;
     }
 
-    /// <summary>One setting: its name on the left; the control with a grey description underneath on the right.</summary>
+    /// <summary>One setting, as in Minecraft's own settings: its name, the control, and a description underneath.</summary>
     private static void AddSetting(TableLayoutPanel grid, string label, Control input, string description)
     {
-        var row = grid.RowCount++;
+        input.AccessibleName = label;
+        input.Margin = new Padding(3, 2, 3, 4);
+        if (input is TextBox or OreChoice) input.Anchor = AnchorStyles.Left | AnchorStyles.Right; // as wide as the section
+        else if (!input.AutoSize) input.MinimumSize = input.Size;
+        grid.Controls.Add(new Label { Text = label, AutoSize = true, Font = Ore.Label, Margin = new Padding(3, 6, 3, 2) });
+        grid.Controls.Add(input);
         grid.Controls.Add(new Label
-        {
-            Text = label,
-            AutoSize = true,
-            Font = new Font(grid.Font, FontStyle.Bold),
-            Margin = new Padding(3, 7, 10, 3),
-        }, 0, row);
-
-        var stack = new FlowLayoutPanel
-        {
-            FlowDirection = FlowDirection.TopDown,
-            WrapContents = false,
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            Margin = new Padding(0, 3, 0, 6),
-        };
-        input.Margin = new Padding(3, 3, 3, 2);
-        stack.Controls.Add(input);
-        stack.Controls.Add(new Label
         {
             Text = description,
             AutoSize = true,
             MaximumSize = new Size(DescriptionWidth, 0),
-            ForeColor = SystemColors.GrayText,
-            Margin = new Padding(3, 0, 3, 0),
+            ForeColor = Ore.Muted,
+            Margin = new Padding(3, 0, 3, 12),
         });
-        grid.Controls.Add(stack, 1, row);
     }
 
-    private static ComboBox Choice(params string[] values)
+    private static void Select(OreChoice choice, string value)
     {
-        var combo = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 160 };
-        combo.Items.AddRange(values);
-        combo.Format += (_, e) => e.Value = e.ListItem is string s && s.Length > 0 ? char.ToUpper(s[0]) + s[1..] : e.Value;
-        combo.SelectedIndex = 0;
-        return combo;
-    }
-
-    private static void Select(ComboBox combo, string value)
-    {
-        var index = combo.Items.Cast<string>().ToList().FindIndex(i => i.Equals(value.Trim(), StringComparison.OrdinalIgnoreCase));
-        if (index >= 0) combo.SelectedIndex = index;
+        var index = choice.Items.ToList().FindIndex(i => i.Equals(value.Trim(), StringComparison.OrdinalIgnoreCase));
+        if (index >= 0) choice.SelectedIndex = index;
     }
 
     private static string Get(IReadOnlyDictionary<string, string> values, string key, string fallback) =>
@@ -370,6 +344,6 @@ public sealed class NewWorldDialog : Form
 
     private static string Bool(bool value) => value ? "true" : "false";
 
-    private static decimal Clamp(string text, NumericUpDown range, int fallback) =>
+    private static decimal Clamp(string text, OreNumberBox range, int fallback) =>
         Math.Clamp(int.TryParse(text, out var n) ? n : fallback, range.Minimum, range.Maximum);
 }

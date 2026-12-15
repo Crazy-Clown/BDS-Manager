@@ -4,40 +4,30 @@ using System.Diagnostics;
 namespace BdsManager;
 
 // Updates of BDS Manager itself, from GitHub: the check at start-up and every 24 hours, the notice at the top of the
-// window, and the Software updates rows on the About tab.
+// window, and the Software updates rows on the About page.
 public sealed partial class MainForm
 {
     private static readonly TimeSpan AppUpdateInterval = TimeSpan.FromHours(24);
     private static readonly TimeSpan AppUpdateRetryDelay = TimeSpan.FromHours(1); // after a check that failed
 
-    private readonly CheckBox _appUpdateBox = new()
+    private readonly OreCheckBox _appUpdateBox = new()
     {
-        Text = "Automatic updates: check GitHub when BDS Manager starts, and every 24 hours",
+        Text = "Automatic updates: check GitHub at start-up and daily",
         AutoSize = true,
+        Switch = true,
         Margin = new Padding(3, 2, 3, 4),
     };
-    private readonly Button _appUpdateButton = new()
+    private readonly OreButton _appUpdateButton = new()
     {
         AutoSize = true,
         Visible = false,
-        Font = new Font(SystemFonts.MessageBoxFont ?? SystemFonts.DefaultFont, FontStyle.Bold),
+        Kind = ButtonKind.Primary,
     };
-    private readonly Button _appNotesButton = new() { Text = "What's New", AutoSize = true, Visible = false };
-    private readonly Button _appCheckButton = new() { Text = "Check Now", AutoSize = true };
+    private readonly OreButton _appNotesButton = new() { Text = "What's New", AutoSize = true, Visible = false };
+    private readonly OreButton _appCheckButton = new() { Text = "Check Now", AutoSize = true };
 
-    /// <summary>The notice beside the server path at the top, shown while a newer version is available.</summary>
-    private readonly Button _appUpdateNotice = new()
-    {
-        AutoSize = true,
-        AutoSizeMode = AutoSizeMode.GrowAndShrink,
-        Visible = false,
-        FlatStyle = FlatStyle.Flat,
-        BackColor = Color.FromArgb(0, 95, 184),
-        ForeColor = Color.White,
-        Cursor = Cursors.Hand,
-        Margin = new Padding(6, 0, 3, 2),
-        Anchor = AnchorStyles.Right,
-    };
+    /// <summary>The blue notice at the right of the header, shown while a newer version is available.</summary>
+    private readonly OreButton _appUpdateNotice = new() { AutoSize = true, Visible = false, Kind = ButtonKind.Notice };
 
     private AppRelease? _appUpdate;       // a version newer than this one
     private bool _appUpdateChecked;       // a check has succeeded since BDS Manager started
@@ -46,7 +36,7 @@ public sealed partial class MainForm
     private bool _appUpdateInstalling;
     private DateTime _nextAppUpdateCheck; // the first automatic check is due straight away
 
-    /// <summary>The buttons and the Automatic updates box, under "Software updates" on the About tab.</summary>
+    /// <summary>The buttons and the Automatic updates box, under "Software updates" on the About page.</summary>
     private Control BuildAppUpdateControls()
     {
         var stack = new TableLayoutPanel
@@ -59,7 +49,6 @@ public sealed partial class MainForm
         stack.Controls.Add(Row(_appUpdateButton, _appNotesButton, _appCheckButton));
         stack.Controls.Add(_appUpdateBox);
 
-        _appUpdateNotice.FlatAppearance.BorderSize = 0;
         _appUpdateBox.Checked = _settings.CheckForAppUpdates;
         _appUpdateBox.CheckedChanged += async (_, _) =>
         {
@@ -67,7 +56,7 @@ public sealed partial class MainForm
             SaveSettings();
             Log(_appUpdateBox.Checked
                 ? "Automatic updates of BDS Manager turned on: GitHub is checked at start-up and every 24 hours."
-                : "Automatic updates of BDS Manager turned off. Use Check Now on the About tab to check yourself.");
+                : "Automatic updates of BDS Manager turned off. Use Check Now on the About page to check yourself.");
             await AutoCheckAppUpdateAsync(); // check now if one is due
         };
         _appCheckButton.Click += async (_, _) => await CheckAppUpdateAsync();
@@ -77,7 +66,7 @@ public sealed partial class MainForm
         return stack;
     }
 
-    /// <summary>Opens the About tab with the update button ready to press.</summary>
+    /// <summary>Opens the About page with the update button ready to press.</summary>
     private void ShowAppUpdate()
     {
         _tabs.SelectedTab = _aboutTab;
@@ -97,10 +86,10 @@ public sealed partial class MainForm
     {
         var (text, colour) =
             _appUpdateInstalling ? ($"Updating to version {_appUpdate?.Text}…", (Color?)null) :
-            _appUpdateChecking ? ("Checking GitHub…", SystemColors.GrayText) :
-            _appUpdate is { } update ? ($"Version {update.Text} is available", Theme.Orange) :
-            _appUpdateFailed ? ("Couldn't check GitHub (no internet connection?)", Theme.Orange) :
-            _appUpdateChecked ? ("Up to date", Theme.Green) :
+            _appUpdateChecking ? ("Checking GitHub…", Ore.Muted) :
+            _appUpdate is { } update ? ($"Version {update.Text} is available", Ore.Orange) :
+            _appUpdateFailed ? ("Couldn't check GitHub (no internet connection?)", Ore.Orange) :
+            _appUpdateChecked ? ("Up to date", Ore.Green) :
             ("Not checked yet", (Color?)null);
         if (_appUpdateChecked && !_appUpdateChecking && !_appUpdateInstalling && _settings.LastAppUpdateCheck is { } at)
             text += $", last checked {at:g}";
@@ -122,7 +111,7 @@ public sealed partial class MainForm
         if (_settings.CheckForAppUpdates && DateTime.Now >= _nextAppUpdateCheck) await CheckAppUpdateAsync();
     }
 
-    /// <summary>Looks for a newer BDS Manager. Never opens a window: the notice and the About tab show the result.</summary>
+    /// <summary>Looks for a newer BDS Manager. Never opens a window: the notice and the About page show the result.</summary>
     private async Task CheckAppUpdateAsync()
     {
         if (_appUpdateChecking || _appUpdateInstalling) return;
@@ -140,7 +129,7 @@ public sealed partial class MainForm
             _settings.LastAppUpdateCheck = DateTime.Now;
             SaveSettings();
             if (_appUpdate == null) Log("BDS Manager is up to date.");
-            else if (latest.Version != known) Log($"BDS Manager {latest.Text} is available (this is {AppUpdate.Current}). Update it on the About tab.");
+            else if (latest.Version != known) Log($"BDS Manager {latest.Text} is available (this is {AppUpdate.Current}). Update it on the About page.");
         }
         catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or InvalidDataException or IOException)
         {

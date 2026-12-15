@@ -1,7 +1,7 @@
 namespace BdsManager;
 
 /// <summary>
-/// The Players box on the Permissions tab: everyone BDS Manager knows about (permissions.json, the allowlist, players
+/// The Players box on the Permissions page: everyone BDS Manager knows about (permissions.json, the allowlist, players
 /// who have joined, and who is online now), with their permission level. Permissions are set from the controls under
 /// the list or by right-clicking a player, and an online player can be kicked with a reason they see.
 /// </summary>
@@ -10,14 +10,14 @@ internal sealed class PlayersPanel : TableLayoutPanel
     private const string NoXuid = "(set when they first join)";
 
     private readonly IPlayerListHost _host;
-    private readonly ListView _list = PlayerListWindow.NewList(("Player", 150), ("XUID", 150), ("Permission", 120), ("Allowlist", 70), ("Status", 70));
-    private readonly ComboBox _player = new() { DropDownStyle = ComboBoxStyle.DropDown, Width = 250 };
-    private readonly ComboBox _level = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 110 };
-    private readonly Button _set = new() { Text = "Add / Change", AutoSize = true };
-    private readonly Button _remove = new() { Text = "Remove Permission", AutoSize = true };
-    private readonly Button _kick = new() { Text = "Kick…", AutoSize = true };
-    private readonly Label _status = new() { AutoSize = true, MaximumSize = new Size(680, 0), Margin = new Padding(3, 6, 3, 0) };
-    private readonly ToolTip _tips = new();
+    private readonly OreListView _list = PlayerListWindow.NewList(("Player", 150), ("XUID", 150), ("Permission", 120), ("Allowlist", 70), ("Status", 70));
+    private readonly OreComboBox _player = new() { DropDownStyle = ComboBoxStyle.DropDown, Width = 250 };
+    private readonly OreComboBox _level = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 130 };
+    private readonly OreButton _set = new() { Text = "Add / Change", AutoSize = true, Kind = ButtonKind.Primary };
+    private readonly OreButton _remove = new() { Text = "Remove Permission", AutoSize = true, Kind = ButtonKind.Destructive };
+    private readonly OreButton _kick = new() { Text = "Kick…", AutoSize = true, Kind = ButtonKind.Destructive };
+    private readonly Label _status = new() { AutoSize = true, MaximumSize = new Size(820, 0), Margin = new Padding(3, 6, 3, 0) };
+    private readonly ToolTip _tips = Ore.NewToolTip();
 
     private readonly ContextMenuStrip _menu = new();
     private readonly ToolStripMenuItem _menuRemove = new("Remove Permission (use default)");
@@ -45,16 +45,12 @@ internal sealed class PlayersPanel : TableLayoutPanel
         Dock = DockStyle.Fill;
         ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
 
-        _list.Dock = DockStyle.None;
-        _list.Anchor = AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Top;
-        _list.Height = 170;
-        Controls.Add(_list);
+        Controls.Add(new OreFrame(_list) { Dock = DockStyle.None, Anchor = AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Top, Height = 300 });
 
         foreach (var level in PlayerLists.PermissionLevels) _level.Items.Add(Capitalize(level));
         _level.SelectedItem = Capitalize(PlayerLists.Member);
-        var playerLabel = new Label { Text = "Player:", AutoSize = true, Margin = new Padding(3, 7, 6, 3) };
-        var levelLabel = new Label { Text = "Permission:", AutoSize = true, Margin = new Padding(12, 7, 6, 3) };
-        _player.Margin = _level.Margin = new Padding(3, 4, 3, 3);
+        var playerLabel = new Label { Text = "Player:", AutoSize = true, Font = Ore.Label, Margin = new Padding(3, 3, 6, 3) };
+        var levelLabel = new Label { Text = "Permission:", AutoSize = true, Font = Ore.Label, Margin = new Padding(12, 3, 6, 3) };
         Controls.Add(PlayerListWindow.Line(playerLabel, _player, levelLabel, _level, _set));
         Controls.Add(PlayerListWindow.Line(_remove, _kick));
         Controls.Add(_status);
@@ -192,7 +188,7 @@ internal sealed class PlayersPanel : TableLayoutPanel
             }
             operators = rows.Values.Count(r => r.Permission == PlayerLists.Operator);
         }
-        PlayerListWindow.FitColumns(_list);
+        _list.FitColumns();
         _list.EndUpdate();
 
         if (_host.ServerDirectory == null) ShowStatus("Choose a server folder first.");
@@ -219,7 +215,7 @@ internal sealed class PlayersPanel : TableLayoutPanel
     private void ShowStatus(string text, bool error = false)
     {
         _status.Text = text;
-        _status.ForeColor = error ? Theme.Red : SystemColors.ControlText;
+        _status.ForeColor = error ? Ore.Red : Ore.Text;
     }
 
     private void UpdateButtons()
@@ -334,9 +330,9 @@ internal sealed class PlayersPanel : TableLayoutPanel
 }
 
 /// <summary>Asks for the reason a kicked player sees. Returns null if cancelled; an empty reason is allowed.</summary>
-internal sealed class KickDialog : Form
+internal sealed class KickDialog : OreForm
 {
-    private readonly TextBox _reason = new() { Width = 360, MaxLength = 200 };
+    private readonly OreTextBox _reason = new() { Width = 360, MaxLength = 200 };
 
     private KickDialog(string player, Icon? icon)
     {
@@ -345,7 +341,6 @@ internal sealed class KickDialog : Form
         AutoScaleMode = AutoScaleMode.Dpi;
         Text = $"{Prompt.Caption}: Kick Player";
         if (icon != null) Icon = icon;
-        Font = SystemFonts.MessageBoxFont;
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MinimizeBox = MaximizeBox = false;
         ShowInTaskbar = false;
@@ -353,8 +348,8 @@ internal sealed class KickDialog : Form
         AutoSize = true;
         AutoSizeMode = AutoSizeMode.GrowAndShrink;
 
-        var kick = new Button { Text = "Kick", AutoSize = true, MinimumSize = new Size(80, 0), DialogResult = DialogResult.OK };
-        var cancel = new Button { Text = "Cancel", AutoSize = true, MinimumSize = new Size(80, 0), DialogResult = DialogResult.Cancel };
+        var kick = new OreButton { Text = "Kick", AutoSize = true, MinimumSize = new Size(100, 0), DialogResult = DialogResult.OK, Kind = ButtonKind.Destructive };
+        var cancel = new OreButton { Text = "Cancel", AutoSize = true, MinimumSize = new Size(100, 0), DialogResult = DialogResult.Cancel };
         var buttons = new FlowLayoutPanel
         {
             FlowDirection = FlowDirection.RightToLeft, AutoSize = true, Dock = DockStyle.Fill, Margin = new Padding(0, 10, 0, 0),
@@ -363,7 +358,7 @@ internal sealed class KickDialog : Form
         buttons.Controls.Add(kick);
 
         var grid = new TableLayoutPanel { ColumnCount = 1, AutoSize = true, Padding = new Padding(12), Dock = DockStyle.Fill };
-        grid.Controls.Add(new Label { Text = $"Kick \"{player}\"?", AutoSize = true, Font = new Font(Font, FontStyle.Bold), Margin = new Padding(3, 0, 3, 8) });
+        grid.Controls.Add(new Label { Text = $"Kick \"{player}\"?", AutoSize = true, Font = Ore.Heading, UseMnemonic = false, Margin = new Padding(3, 0, 3, 8) });
         grid.Controls.Add(new Label { Text = "Reason (shown to the player, optional):", AutoSize = true });
         grid.Controls.Add(_reason);
         grid.Controls.Add(buttons);

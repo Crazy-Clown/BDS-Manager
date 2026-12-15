@@ -35,13 +35,13 @@ public interface IPlayerListHost
 }
 
 /// <summary>Shared look for the player windows (and helpers the players list uses).</summary>
-public abstract class PlayerListWindow : Form
+public abstract class PlayerListWindow : OreForm
 {
     protected readonly IPlayerListHost Host;
     protected readonly Label Status = new()
     {
         AutoSize = true,
-        MaximumSize = new Size(560, 0),
+        MaximumSize = new Size(690, 0),
         Margin = new Padding(3, 6, 3, 0),
     };
 
@@ -53,12 +53,11 @@ public abstract class PlayerListWindow : Form
         AutoScaleMode = AutoScaleMode.Dpi;
         Text = title;
         Icon = icon;
-        Font = SystemFonts.MessageBoxFont;
         ShowInTaskbar = false;
         StartPosition = FormStartPosition.Manual; // see OnLoad
         MinimizeBox = false;
-        ClientSize = new Size(640, 520);
-        MinimumSize = new Size(520, 420);
+        ClientSize = new Size(760, 600);
+        MinimumSize = new Size(720, 480);
     }
 
     protected string? FilePath(string name) => Host.ServerDirectory is { } dir ? Path.Combine(dir, name) : null;
@@ -67,8 +66,8 @@ public abstract class PlayerListWindow : Form
     {
         AutoSize = true,
         Text = text,
-        ForeColor = SystemColors.GrayText,
-        MaximumSize = new Size(560, 0),
+        ForeColor = Ore.Muted,
+        MaximumSize = new Size(690, 0),
         Margin = new Padding(3, 0, 3, 8),
     };
 
@@ -77,44 +76,27 @@ public abstract class PlayerListWindow : Form
         var row = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0, 2, 0, 2) };
         foreach (var c in controls)
         {
-            if (c is Label or CheckBox) c.Anchor = AnchorStyles.Left;
+            c.Anchor = AnchorStyles.Left; // centred on the line
             row.Controls.Add(c);
         }
         return row;
     }
 
-    internal static ListView NewList(params (string Title, int Width)[] columns)
+    internal static OreListView NewList(params (string Title, int Width)[] columns)
     {
-        var list = new ListView
+        var list = new OreListView
         {
-            View = View.Details,
-            FullRowSelect = true,
             MultiSelect = false,
-            HideSelection = false,
             Dock = DockStyle.Fill,
         };
         foreach (var (title, width) in columns) list.Columns.Add(title, width);
         return list;
     }
 
-    /// <summary>Sizes columns to fit their header and contents (column widths don't follow the display scaling).</summary>
-    internal static void FitColumns(ListView list)
-    {
-        var padding = list.LogicalToDeviceUnits(16);
-        foreach (ColumnHeader column in list.Columns)
-        {
-            // Measured rather than auto-sized to the header: that stretches the last column to the list's full width.
-            var header = TextRenderer.MeasureText(column.Text, list.Font).Width;
-            if (list.Items.Count > 0) list.AutoResizeColumn(column.Index, ColumnHeaderAutoResizeStyle.ColumnContent);
-            else column.Width = 0;
-            column.Width = Math.Max(column.Width, header) + padding;
-        }
-    }
-
     protected void ShowStatus(string text, bool error = false)
     {
         Status.Text = text;
-        Status.ForeColor = error ? Theme.Red : SystemColors.ControlText;
+        Status.ForeColor = error ? Ore.Red : Ore.Text;
     }
 
     protected static TableLayoutPanel NewLayout(int rows, int fillRow)
@@ -144,13 +126,13 @@ public abstract class PlayerListWindow : Form
 /// <summary>Adds and removes players in allowlist.json, and turns allow-list on or off in server.properties.</summary>
 public sealed class AllowlistWindow : PlayerListWindow
 {
-    private readonly CheckBox _enabled = new() { Text = "Allowlist on: only players on this list can join", AutoSize = true };
-    private readonly ListView _list = NewList(("Gamertag", 180), ("XUID", 150), ("Ignores player limit", 140));
-    private readonly TextBox _name = new() { Width = 200, PlaceholderText = "Xbox gamertag" };
-    private readonly CheckBox _ignoresLimit = new() { Text = "Ignores player limit", AutoSize = true };
-    private readonly Button _add = new() { Text = "Add Player", AutoSize = true };
-    private readonly Button _remove = new() { Text = "Remove Selected", AutoSize = true };
-    private readonly Button _toggleLimit = new() { Text = "Player Limit On/Off", AutoSize = true };
+    private readonly OreCheckBox _enabled = new() { Text = "Allowlist on: only players on this list can join", AutoSize = true, Switch = true };
+    private readonly OreListView _list = NewList(("Gamertag", 180), ("XUID", 150), ("Ignores player limit", 140));
+    private readonly OreTextBox _name = new() { Width = 200, PlaceholderText = "Xbox gamertag" };
+    private readonly OreCheckBox _ignoresLimit = new() { Text = "Ignores player limit", AutoSize = true };
+    private readonly OreButton _add = new() { Text = "Add Player", AutoSize = true, Kind = ButtonKind.Primary };
+    private readonly OreButton _remove = new() { Text = "Remove Selected", AutoSize = true, Kind = ButtonKind.Destructive };
+    private readonly OreButton _toggleLimit = new() { Text = "Player Limit On/Off", AutoSize = true };
     private bool _loading;
 
     public AllowlistWindow(IPlayerListHost host, Icon icon) : base(host, "Allowlist", icon)
@@ -161,15 +143,14 @@ public sealed class AllowlistWindow : PlayerListWindow
             "player's XUID (Xbox user ID) the first time they join. \"Ignores player limit\" lets that player join even " +
             "when the server is full (max-players)."));
         var enabledNote = Note("allow-list in server.properties. Takes effect when the server restarts.");
-        enabledNote.Margin = new Padding(22, 0, 3, 8);
+        enabledNote.Margin = new Padding(60, 0, 3, 8);
         var enabledBox = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.TopDown, WrapContents = false, Margin = Padding.Empty };
         enabledBox.Controls.Add(_enabled);
         enabledBox.Controls.Add(enabledNote);
         grid.Controls.Add(enabledBox);
-        grid.Controls.Add(_list);
+        grid.Controls.Add(new OreFrame(_list));
 
-        var addLabel = new Label { Text = "Add player:", AutoSize = true, Margin = new Padding(3, 7, 6, 3) };
-        _name.Margin = new Padding(3, 4, 3, 3);
+        var addLabel = new Label { Text = "Add player:", AutoSize = true, Font = Ore.Label, Margin = new Padding(3, 3, 6, 3) };
         grid.Controls.Add(Line(addLabel, _name, _ignoresLimit, _add));
         grid.Controls.Add(Line(_remove, _toggleLimit));
         grid.Controls.Add(Status);
@@ -207,7 +188,7 @@ public sealed class AllowlistWindow : PlayerListWindow
                     if (e.Name == keep) item.Selected = true;
                 }
             }
-            FitColumns(_list);
+            _list.FitColumns();
             _list.EndUpdate();
             ShowStatus(_list.Items.Count == 0
                 ? "The allowlist is empty." + (enabled == true ? " While it's on, nobody can join." : "")

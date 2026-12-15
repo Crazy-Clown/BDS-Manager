@@ -147,8 +147,8 @@ public sealed partial class MainForm
                        ? "It was started once in the background to create its settings and permission files, then stopped." +
                          (string.IsNullOrEmpty(level) ? "" : $" It also created the default world \"{level}\".")
                        : "It couldn't be started in the background, so it will create its remaining files the first time it starts. " +
-                         "The Console tab has the details.") +
-                   "\n\nCreate a new world with your own settings now? You can also do this later with New World… on the Worlds tab.",
+                         "The Console page has the details.") +
+                   "\n\nCreate a new world with your own settings now? You can also do this later with New World… on the Worlds page.",
             Icon = TaskDialogIcon.ShieldSuccessGreenBar,
             Buttons = { createWorld, start, TaskDialogButton.Close },
             DefaultButton = createWorld,

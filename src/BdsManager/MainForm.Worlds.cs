@@ -2,32 +2,29 @@ using System.Globalization;
 
 namespace BdsManager;
 
-// Worlds tab: every world in the server's worlds folder, loading one, and creating new ones.
+// Worlds page: every world in the server's worlds folder, loading one, and creating new ones.
 public sealed partial class MainForm
 {
-    private readonly ListView _worldList = new()
+    private readonly OreListView _worldList = new()
     {
-        View = View.Details,
-        FullRowSelect = true,
         MultiSelect = false,
-        HideSelection = false,
         Dock = DockStyle.Fill,
         MinimumSize = new Size(0, 90),
     };
-    private readonly Label _worldListNote = new() { AutoSize = true, ForeColor = SystemColors.GrayText, Margin = new Padding(3, 4, 3, 3) };
-    private readonly Button _loadWorldButton = new() { Text = "Load World", AutoSize = true }; // short texts, so it never grows wide
-    private readonly Button _refreshWorldsButton = new() { Text = "Refresh", AutoSize = true };
-    private readonly Button _openWorldFolderButton = new() { Text = "Open World Folder", AutoSize = true };
-    private readonly Button _editWorldButton = new() { Text = "Edit World…", AutoSize = true };
-    private readonly Button _deleteWorldButton = new() { Text = "Delete World…", AutoSize = true };
+    private readonly Label _worldListNote = new() { AutoSize = true, ForeColor = Ore.Muted, Margin = new Padding(3, 4, 3, 3) };
+    private readonly OreButton _loadWorldButton = new() { Text = "Load World", AutoSize = true, Kind = ButtonKind.Primary }; // short texts, so it never grows wide
+    private readonly OreButton _refreshWorldsButton = new() { Text = "Refresh", AutoSize = true };
+    private readonly OreButton _openWorldFolderButton = new() { Text = "Open World Folder", AutoSize = true };
+    private readonly OreButton _editWorldButton = new() { Text = "Edit World…", AutoSize = true };
+    private readonly OreButton _deleteWorldButton = new() { Text = "Delete World…", AutoSize = true, Kind = ButtonKind.Destructive };
     private Font? _boldListFont;
 
     // ───────────────────────────── Layout ─────────────────────────────
 
-    /// <summary>The Worlds tab: the active world on top, and the world list filling the rest of the tab.</summary>
-    private TabPage BuildWorldsTab()
+    /// <summary>The Worlds page: the active world on top, and the world list filling the rest of the page.</summary>
+    private OrePage BuildWorldsTab()
     {
-        var page = new TabPage("Worlds") { Padding = new Padding(6), UseVisualStyleBackColor = true };
+        var page = new OrePage("Worlds", OreIcons.Worlds);
         var grid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 4 };
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -42,7 +39,7 @@ public sealed partial class MainForm
         grid.Controls.Add(activeLabel, 0, 0);
         _worldValue.Anchor = AnchorStyles.Left;
         grid.Controls.Add(_worldValue, 1, 0);
-        // Refresh sits on the top line (as on the Backups tab), so the button row below never runs out of width.
+        // Refresh sits on the top line (as on the Backups page), so the button row below never runs out of width.
         _refreshWorldsButton.Anchor = AnchorStyles.Right;
         grid.Controls.Add(_refreshWorldsButton, 2, 0);
 
@@ -51,8 +48,9 @@ public sealed partial class MainForm
         _worldList.Columns.Add("Created", 150);
         _worldList.Columns.Add("Last played", 150);
         _worldList.Columns.Add("Last backup", 200);
-        grid.Controls.Add(_worldList, 0, 1);
-        grid.SetColumnSpan(_worldList, 3);
+        var listFrame = new OreFrame(_worldList);
+        grid.Controls.Add(listFrame, 0, 1);
+        grid.SetColumnSpan(listFrame, 3);
         grid.Controls.Add(_worldListNote, 0, 2);
         grid.SetColumnSpan(_worldListNote, 3);
 
@@ -76,14 +74,13 @@ public sealed partial class MainForm
         for (var i = 0; i < buttonOrder.Length; i++)
         {
             buttonOrder[i].Anchor = AnchorStyles.Left | AnchorStyles.Right; // full column width, natural height
-            buttonOrder[i].Margin = new Padding(3);
             buttons.Controls.Add(buttonOrder[i], i % 3, i / 3);
         }
         grid.Controls.Add(buttons, 0, 3);
         grid.SetColumnSpan(buttons, 3);
 
         var group = Group("Worlds", grid);
-        group.AutoSize = false; // fills the tab
+        group.AutoSize = false; // fills the page
         page.Controls.Add(group);
 
         _loadWorldButton.Click += async (_, _) => await SwitchWorldAsync();
@@ -120,7 +117,7 @@ public sealed partial class MainForm
 
     // ───────────────────────────── Right-click menus ─────────────────────────────
 
-    private readonly Button _backUpWorldButton = new() { Text = "Back Up World", AutoSize = true };
+    private readonly OreButton _backUpWorldButton = new() { Text = "Back Up World", AutoSize = true };
     private readonly ContextMenuStrip _worldMenu = new() { ShowItemToolTips = true }; // right-click on a world
     private readonly ContextMenuStrip _worldListMenu = new();  // right-click on the list's empty area
     private readonly ToolStripMenuItem _menuLoadWorld = new("Load World");
@@ -284,7 +281,7 @@ public sealed partial class MainForm
         foreach (var (key, value) in UdpPortsSetting.PortChanges(current, udp, local)) values[key] = value;
     }
 
-    /// <summary>Keeps the Public Access tab (and the firewall rules) in step with what the world form wrote.</summary>
+    /// <summary>Keeps the Public Access page (and the firewall rules) in step with what the world form wrote.</summary>
     private async Task SyncPortsFromWorldDialogAsync(NewWorldDialog dialog, IReadOnlyDictionary<string, string> current,
         IReadOnlyDictionary<string, string> values)
     {
@@ -345,14 +342,14 @@ public sealed partial class MainForm
                 item.Font = _boldListFont;
                 item.Text += "  (active)";
             }
-            if (!row.Exists) item.ForeColor = SystemColors.GrayText;
+            if (!row.Exists) item.ForeColor = Ore.Muted;
             _worldList.Items.Add(item);
             if (string.Equals(row.Name, keep, StringComparison.OrdinalIgnoreCase)) item.Selected = true;
         }
-        FitColumns(_worldList);
+        _worldList.FitColumns();
         _worldList.EndUpdate();
 
-        _worldListNote.Text = ServerDirectory == null ? "Choose the server folder first (Browse…)." :
+        _worldListNote.Text = ServerDirectory == null ? "Choose the server folder first (Browse… on the Server page)." :
             rows.Count == 0 ? "No worlds yet. Click New World… to create one, or start the server to create the default world." :
             $"{worlds.Count} world(s) in {WorldsDirectory}. Select one and click Load World (or double-click it) to play it, or Open World Folder to see its files.";
         UpdateWorldButtons();
@@ -498,20 +495,6 @@ public sealed partial class MainForm
             return;
         }
         System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", $"\"{folder}\"") { UseShellExecute = true });
-    }
-
-    /// <summary>Sizes columns to fit their header and contents (column widths don't follow the display scaling).</summary>
-    private static void FitColumns(ListView list)
-    {
-        var padding = list.LogicalToDeviceUnits(14);
-        foreach (ColumnHeader column in list.Columns)
-        {
-            // Measured rather than auto-sized to the header: that stretches the last column to the list's full width.
-            var header = TextRenderer.MeasureText(column.Text, list.Font).Width;
-            if (list.Items.Count > 0) list.AutoResizeColumn(column.Index, ColumnHeaderAutoResizeStyle.ColumnContent);
-            else column.Width = 0;
-            column.Width = Math.Max(column.Width, header) + padding;
-        }
     }
 
     private async Task SwitchWorldAsync()
