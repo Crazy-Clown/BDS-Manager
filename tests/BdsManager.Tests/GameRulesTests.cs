@@ -99,6 +99,14 @@ public sealed class GameRulesTests
     }
 
     [Fact]
+    public void Changed_rules_start_with_the_one_that_silences_the_server()
+    {
+        var values = new Dictionary<string, long> { ["keepinventory"] = 1, ["pvp"] = 1, ["randomtickspeed"] = 3, ["sendcommandfeedback"] = 0, ["new"] = 5 };
+        var rules = GameRules.All().Append(GameRules.Unknown("new", isNumber: true));
+        Assert.Equal(["sendcommandfeedback", "keepinventory", "randomtickspeed"], GameRules.Changed(rules, values).Select(r => r.Id));
+    }
+
+    [Fact]
     public void Search_puts_names_before_descriptions()
     {
         var found = GameRules.Search(GameRules.All(), "damage").Select(r => r.Id).ToList();

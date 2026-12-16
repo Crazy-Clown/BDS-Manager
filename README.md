@@ -462,6 +462,7 @@ The **Game Rules** page shows the rules of the loaded world, such as Keep Invent
 
 - **Search** filters the list with every letter you type. It looks in the names, ids and descriptions; Esc clears it. The drop-down beside it shows one kind of rule, or only those **changed from the default**.
 - **Switches** are for rules that are on or off. For rules with a number, type it and click **Apply**, or click one of the buttons with common values.
+- **Reset to Defaults…** sets every rule that was changed back to Minecraft's default. It lists them and asks first.
 - Changes are sent to the server as `gamerule` commands and apply at once. The page shows the new value when the server has confirmed it; if the server refuses, the page says why.
 - The server must be running to change rules. While it is stopped, the page shows the rules saved in the world.
 - A `gamerule` command typed on the **Console** page shows on this page too. Changes an operator makes in the game show when you open the page again or click **Refresh**.

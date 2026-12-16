@@ -92,6 +92,13 @@ internal static partial class GameRules
     /// <summary>Rules that aren't in every version of the server.</summary>
     public static bool IsNew(string id) => id is PlayerWaypoints or "invisiblearmor";
 
+    /// <summary>
+    /// The rules whose value isn't the default. "sendcommandfeedback" comes first: while it is off, the server changes rules
+    /// without confirming it.
+    /// </summary>
+    public static IEnumerable<GameRule> Changed(IEnumerable<GameRule> rules, IReadOnlyDictionary<string, long> values) =>
+        rules.Where(r => r.Default is { } normal && values.TryGetValue(r.Id, out var value) && value != normal).OrderBy(r => r.Id != "sendcommandfeedback");
+
     /// <summary>A rule this version of BDS Manager doesn't know, as the server listed it.</summary>
     public static GameRule Unknown(string id, bool isNumber) =>
         new(id, RuleKind.Other, id, T("BDS Manager has no description for this game rule."), null, isNumber, isNumber ? int.MinValue : 0, isNumber ? int.MaxValue : 1);
