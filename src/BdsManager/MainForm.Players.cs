@@ -11,6 +11,9 @@ public sealed partial class MainForm : IPlayerListHost
     private readonly Label _playersPerWorldNote = PlainLabel("");
     private AllowlistWindow? _allowlistWindow;
     private PlayersPanel? _playersPanel;
+    private OrePage? _permissionsTab;
+    private readonly EmptyAllowlistBanner _emptyAllowlist = new();
+    private bool _askingEmptyAllowlist;
 
     private Control[] BuildPermissionsGroups()
     {
@@ -184,6 +187,60 @@ public sealed partial class MainForm : IPlayerListHost
         _allowlistState.Text = state;
         _allowlistSummary.Text = meaning;
         _allowlistSummary.Visible = meaning.Length > 0;
+    }
+
+    /// <summary>The server started with the allowlist on and nobody on it: says so, and offers the two ways out.</summary>
+    private async Task WarnEmptyAllowlistAsync()
+    {
+        if (_askingEmptyAllowlist || !_server.IsRunning) return;
+        _askingEmptyAllowlist = true;
+        try
+        {
+            var world = RunningWorldName() ?? "";
+            var add = new TaskDialogButton(T("Add Players"));
+            var off = new TaskDialogButton(T("Turn Off and Restart Server"));
+            var answer = Prompt.Show(this, new TaskDialogPage
+            {
+                Heading = T("Nobody can join yet"),
+                Text = T($"The server is running \"{world}\", but the allowlist is on and empty.\n\nAdd the players who may join, or turn the allowlist off so anyone can join. " +
+                         $"Turning it off restarts the server."),
+                Icon = TaskDialogIcon.Warning,
+                Buttons = { add, off, TaskDialogButton.Close },
+                DefaultButton = add,
+                AllowCancel = true,
+            });
+            if (answer == add)
+            {
+                ShowMainWindow();
+                _tabs.SelectedTab = _permissionsTab;
+                if (_allowlistWindow is { IsDisposed: false, Visible: true }) _allowlistWindow.Activate();
+                else ToggleAllowlistWindow();
+            }
+            else if (answer == off) await TurnAllowlistOffAsync();
+        }
+        finally
+        {
+            _askingEmptyAllowlist = false;
+        }
+    }
+
+    /// <summary>The server reads allow-list only when it starts, so it is restarted.</summary>
+    private async Task TurnAllowlistOffAsync()
+    {
+        if (_busy || !((IPlayerListHost)this).SetAllowListEnabled(false)) return;
+        RefreshWorld();
+        _allowlistWindow?.Reload();
+        if (!_server.IsRunning) return; // stopped meanwhile
+        SetBusy(true);
+        try
+        {
+            if (!await StopServerAsync(T("Restarting the server to turn the allowlist off"))) return;
+        }
+        finally
+        {
+            SetBusy(false);
+        }
+        StartServer();
     }
 
     /// <summary>Remembers players from "Player connected: Name, xuid: 123" lines, so operators can be shown by name.</summary>

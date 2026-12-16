@@ -1033,6 +1033,11 @@
     "warnings.errors-errors": "{errors} Fehler",
     "warnings.the-server-hasnt-reported-any-warnings": "Der Server hat keine Warnungen oder Fehler gemeldet.",
     "warnings.the-server-reported-warningtext": "Der Server hat {warningText} gemeldet.",
-    "warnings.the-server-reported-warningtext-and-errortext": "Der Server hat {warningText} und {errorText} gemeldet."
+    "warnings.the-server-reported-warningtext-and-errortext": "Der Server hat {warningText} und {errorText} gemeldet.",
+    "warnings.add-players": "Spieler hinzufügen",
+    "warnings.turn-off-and-restart-server": "Ausschalten und Server neu starten",
+    "warnings.nobody-can-join-yet": "Noch kann niemand beitreten",
+    "warnings.allowlist-on-and-empty": "Der Server führt \"{world}\" aus, aber die Zulassungsliste ist an und leer.\n\nFüge die Spieler hinzu, die beitreten dürfen, oder schalte die Zulassungsliste aus, damit jeder beitreten kann. Beim Ausschalten wird der Server neu gestartet.",
+    "warnings.restarting-to-turn-allowlist-off": "Neustart des Servers, um die Zulassungsliste auszuschalten"
   }
 }

@@ -84,4 +84,39 @@ public sealed class ActivityLogTests : IDisposable
         var problem = ServerProblems.Parse("[2026-12-13 09:05:07:001 WARN] x", _now);
         Assert.Equal(new DateTime(2026, 12, 13, 9, 5, 7), problem!.Time);
     }
+
+    private static readonly string[] Banner =
+    [
+        "================ ALLOW LIST WARNING ===================",
+        "Allow list is enabled but contains no entries.",
+        "Use allowlist add <playername> for you and your friends so that they can access the server, or modify allowlist.json manually.",
+        "",
+        "=======================================================",
+    ];
+
+    private ServerProblem Warn(string message, string level = "WARN") => ServerProblems.Parse($"[2026-12-15 20:13:20:123 {level}] {message}", _now)!;
+
+    [Fact]
+    public void The_empty_allowlist_banner_is_one_warning()
+    {
+        var banner = new EmptyAllowlistBanner();
+        for (var i = 0; i < Banner.Length; i++)
+        {
+            Assert.True(banner.Includes(Warn(Banner[i]), out var complete), Banner[i]);
+            Assert.Equal(i == Banner.Length - 1, complete);
+        }
+        Assert.False(banner.Includes(Warn(Banner[^1]), out _)); // over
+        Assert.False(banner.Includes(Warn("Something odd"), out _));
+    }
+
+    [Fact]
+    public void Other_problems_inside_the_banner_are_still_shown()
+    {
+        var banner = new EmptyAllowlistBanner();
+        Assert.True(banner.Includes(Warn(Banner[0]), out _));
+        Assert.False(banner.Includes(Warn("Something odd"), out _));
+        Assert.False(banner.Includes(Warn("", "ERROR"), out _));
+        Assert.True(banner.Includes(Warn(Banner[^1]), out var complete));
+        Assert.True(complete);
+    }
 }

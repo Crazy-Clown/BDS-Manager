@@ -370,6 +370,8 @@ When the server prints a warning or an error (a `WARN` or `ERROR` line in its co
 
 The list starts empty each time the server starts. The warning the server prints on every normal start ("Content logging to console is disabled") isn't shown in the window.
 
+If the server starts with the allowlist on and nobody on it, it prints a warning of several lines. BDS Manager shows one message for that instead: **Add Players** opens the allowlist, and **Turn Off and Restart Server** lets anyone join. The server's own lines stay in the console and the log file.
+
 ### Servers started outside BDS Manager
 
 If `bedrock_server.exe` is already running from your server folder, BDS Manager offers to type `stop` into that server's console window. If that doesn't work (for example, the server runs as administrator or as a service), it asks before force-closing the server. You can also cancel and stop the server yourself.

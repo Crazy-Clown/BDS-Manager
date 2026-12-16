@@ -1033,6 +1033,11 @@
     "warnings.errors-errors": "{errors} errors",
     "warnings.the-server-hasnt-reported-any-warnings": "The server hasn't reported any warnings or errors.",
     "warnings.the-server-reported-warningtext": "The server reported {warningText}.",
-    "warnings.the-server-reported-warningtext-and-errortext": "The server reported {warningText} and {errorText}."
+    "warnings.the-server-reported-warningtext-and-errortext": "The server reported {warningText} and {errorText}.",
+    "warnings.add-players": "Add Players",
+    "warnings.turn-off-and-restart-server": "Turn Off and Restart Server",
+    "warnings.nobody-can-join-yet": "Nobody can join yet",
+    "warnings.allowlist-on-and-empty": "The server is running \"{world}\", but the allowlist is on and empty.\n\nAdd the players who may join, or turn the allowlist off so anyone can join. Turning it off restarts the server.",
+    "warnings.restarting-to-turn-allowlist-off": "Restarting the server to turn the allowlist off"
   }
 }

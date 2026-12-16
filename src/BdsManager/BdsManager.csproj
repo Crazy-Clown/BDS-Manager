@@ -9,7 +9,7 @@
     <AssemblyName>BDS-Manager</AssemblyName>
     <RootNamespace>BdsManager</RootNamespace>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
-    <Version>3.4.0</Version>
+    <Version>3.4.1</Version>
     <Product>BDS Manager</Product>
     <Description>Manages a Minecraft Bedrock Dedicated Server: updates, worlds, add-ons, backups and players.</Description>
     <!-- Builds record /_/ instead of this PC's folder paths (in the exe's debug info and stack traces). -->

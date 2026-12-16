@@ -41,6 +41,36 @@ public static partial class ServerProblems
 }
 
 /// <summary>
+/// Recognises the banner the server prints when it starts with the allowlist on and nobody on it. It takes several WARN
+/// lines, from "==== ALLOW LIST WARNING ====" to a line of "=". BDS Manager shows one message of its own instead.
+/// </summary>
+public sealed class EmptyAllowlistBanner
+{
+    private bool _inside;
+
+    /// <summary>True if this warning is a line of the banner. <paramref name="complete"/> is true on its last line.</summary>
+    public bool Includes(ServerProblem problem, out bool complete)
+    {
+        complete = false;
+        if (problem.IsError) return false;
+        var text = problem.Message;
+        if (text.Contains("ALLOW LIST WARNING", StringComparison.OrdinalIgnoreCase)) return _inside = true;
+        if (!_inside) return false;
+        if (text.All(c => c == '='))
+        {
+            _inside = false;
+            return complete = true;
+        }
+        // Another warning can come in between; that one is shown as usual.
+        return text.Contains("Allow list is enabled", StringComparison.OrdinalIgnoreCase) ||
+               text.Contains("Use allowlist add", StringComparison.OrdinalIgnoreCase) || text == T("(no message)");
+    }
+
+    /// <summary>For a new run of the server.</summary>
+    public void Reset() => _inside = false;
+}
+
+/// <summary>
 /// Lists the warnings and errors the server reported. It stays open (without blocking BDS Manager) and new ones are
 /// added to it. Close hides it until the next warning; Ignore Until Restart hides it until the server is started again.
 /// </summary>

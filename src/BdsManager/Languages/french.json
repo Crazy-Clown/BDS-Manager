@@ -1033,6 +1033,11 @@
     "warnings.errors-errors": "{errors} erreurs",
     "warnings.the-server-hasnt-reported-any-warnings": "Le serveur n'a signalé aucun avertissement ni erreur.",
     "warnings.the-server-reported-warningtext": "Le serveur a signalé {warningText}.",
-    "warnings.the-server-reported-warningtext-and-errortext": "Le serveur a signalé {warningText} et {errorText}."
+    "warnings.the-server-reported-warningtext-and-errortext": "Le serveur a signalé {warningText} et {errorText}.",
+    "warnings.add-players": "Ajouter des joueurs",
+    "warnings.turn-off-and-restart-server": "Désactiver et redémarrer le serveur",
+    "warnings.nobody-can-join-yet": "Personne ne peut encore rejoindre",
+    "warnings.allowlist-on-and-empty": "Le serveur fait tourner \"{world}\", mais la liste d'autorisation est activée et vide.\n\nAjoutez les joueurs qui peuvent rejoindre, ou désactivez la liste pour que tout le monde puisse rejoindre. La désactiver redémarre le serveur.",
+    "warnings.restarting-to-turn-allowlist-off": "Redémarrage du serveur pour désactiver la liste d'autorisation"
   }
 }

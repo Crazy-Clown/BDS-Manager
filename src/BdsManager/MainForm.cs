@@ -236,7 +236,7 @@ public sealed partial class MainForm : OreForm
         _tabs.Add(TabWith(T("Server"), OreIcons.Server, folderGroup, statusGroup, updateGroup, BuildSettingsGroup()));
         _tabs.Add(_consoleTab = new OrePage(T("Console"), OreIcons.Console));
         _tabs.Add(_worldsTab = BuildWorldsTab());
-        _tabs.Add(TabWith(T("Permissions"), OreIcons.Permissions, BuildPermissionsGroups()));
+        _tabs.Add(_permissionsTab = TabWith(T("Permissions"), OreIcons.Permissions, BuildPermissionsGroups()));
         _tabs.Add(BuildAddonsTab());
         _tabs.Add(TabWith(T("Public Access"), OreIcons.PublicAccess, BuildInternetGroup(), BuildRouterGroup()));
         _tabs.Add(BuildBackupsTab());
@@ -1358,6 +1358,12 @@ public sealed partial class MainForm : OreForm
     /// </summary>
     private void ReportServerProblem(ServerProblem problem)
     {
+        if (_emptyAllowlist.Includes(problem, out var complete))
+        {
+            // Not while the server only runs for a moment to create its files: it is said again when it really starts.
+            if (complete && !_busy) BeginInvoke((Action)(async () => await WarnEmptyAllowlistAsync()));
+            return;
+        }
         _warningsForm ??= new ServerWarningsForm(_appIcon, _activityLog.Directory, () =>
         {
             _warningsIgnored = true;
@@ -1372,6 +1378,7 @@ public sealed partial class MainForm : OreForm
     private void ResetServerProblems()
     {
         _warningsIgnored = false;
+        _emptyAllowlist.Reset();
         _warningsForm?.Clear();
         _warningsForm?.Hide();
     }
