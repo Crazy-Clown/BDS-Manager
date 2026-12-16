@@ -17,10 +17,10 @@ internal sealed class PlayersPanel : TableLayoutPanel
     private readonly OreComboBox _level = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 130 };
     private readonly OreButton _set = new() { Text = T("Modify"), AutoSize = true };
     private readonly OreButton _add = new() { Text = T("Add Player"), AutoSize = true };
-    private readonly OreButton _allow = new() { Text = T("Allow"), AutoSize = true };
+    private readonly OreButton _allow = new() { Text = T("Add to Allowlist"), OtherTexts = [T("Remove from Allowlist")], AutoSize = true };
     private readonly OreButton _apply = new() { Text = T("Apply Changes"), AutoSize = true, Kind = ButtonKind.Primary };
-    private readonly OreButton _discard = new() { Text = T("Discard"), AutoSize = true };
-    private readonly OreButton _remove = new() { Text = T("Reset Permission"), AutoSize = true };
+    private readonly OreButton _discard = new() { Text = T("Discard Changes"), AutoSize = true, Kind = ButtonKind.Caution };
+    private readonly OreButton _remove = new() { Text = T("Set Default Permission"), AutoSize = true };
     private readonly OreButton _delete = new() { Text = T("Remove Player"), AutoSize = true, Kind = ButtonKind.Destructive };
     private readonly OreButton _kick = new() { Text = T("Kick…"), AutoSize = true, Kind = ButtonKind.Destructive };
     private readonly Label _status = new() { AutoSize = true, MaximumSize = new Size(820, 0), Margin = new Padding(3, 6, 3, 0) };
@@ -30,8 +30,8 @@ internal sealed class PlayersPanel : TableLayoutPanel
 
     /// <summary>The menu for a right-click on a player.</summary>
     internal ToolStrip Menu => _menu;
-    private readonly ToolStripMenuItem _menuRemove = new(T("Reset Permission (use default)"));
-    private readonly ToolStripMenuItem _menuAllow = new(T("On the allowlist"));
+    private readonly ToolStripMenuItem _menuRemove = new(T("Set Default Permission"));
+    private readonly ToolStripMenuItem _menuAllow = new(T("Add to Allowlist"));
     private readonly ToolStripMenuItem _menuLimit = new(T("Ignores player limit"));
     private readonly ToolStripMenuItem _menuDelete = new(T("Remove Player"));
     private readonly ToolStripMenuItem _menuKick = new(T("Kick…"));
@@ -61,13 +61,13 @@ internal sealed class PlayersPanel : TableLayoutPanel
         Dock = DockStyle.Fill;
         ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
 
-        Controls.Add(new OreFrame(_list) { Dock = DockStyle.None, Anchor = AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Top, Height = 290 });
+        Controls.Add(new OreFrame(_list) { Dock = DockStyle.None, Anchor = AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Top, Height = 246 });
 
         foreach (var level in PlayerLists.PermissionLevels) _level.Items.Add(Capitalize(level));
         _level.SelectedIndex = LevelIndex(PlayerLists.Member);
         var playerLabel = new Label { Text = T("Player:"), AutoSize = true, Font = Ore.Label, Margin = new Padding(3, 3, 6, 3) };
         var levelLabel = new Label { Text = T("Permission:"), AutoSize = true, Font = Ore.Label, Margin = new Padding(12, 3, 6, 3) };
-        _lines = [Line(playerLabel, _player, _add, levelLabel, _level, _set), Line(_remove, _allow, _discard, _delete, _apply, _kick)];
+        _lines = [Line(playerLabel, _player, _add, levelLabel, _level, _set), Line(_remove, _allow, _delete, _kick), Line(_discard, _apply)];
         foreach (var line in _lines) Controls.Add(line);
         Controls.Add(_status);
 
@@ -466,10 +466,14 @@ internal sealed class PlayersPanel : TableLayoutPanel
         _add.Enabled = ready && rows.Count <= 1 && _player.Text.Trim().Length > 0;
         var named = rows.Where(r => r.NameKnown).ToList(); // the allowlist is by gamertag
         _allow.Enabled = ready && named.Count > 0;
-        _allow.Text = named.Count > 0 && named.All(r => AllowOf(r.Id) != Allowed.No) ? T("Disallow") : T("Allow");
+        _allow.Text = AllowAction(named);
         _apply.Enabled = _discard.Enabled = ready && HasChanges;
         _kick.Enabled = Selected is { Online: true } && _host.CanKick;
     }
+
+    /// <summary>What the allowlist button and menu item do for these players: take them off it once all of them are on it.</summary>
+    private string AllowAction(List<PlayerRow> rows) =>
+        rows.Count > 0 && rows.All(r => AllowOf(r.Id) != Allowed.No) ? T("Remove from Allowlist") : T("Add to Allowlist");
 
     private void FillFromSelection()
     {
@@ -530,7 +534,7 @@ internal sealed class PlayersPanel : TableLayoutPanel
         _menuRemove.Enabled = canSet && rows.Any(r => LevelOf(r.Id) != null);
         var named = rows.Where(r => r.NameKnown).ToList();
         _menuAllow.Enabled = canSet && named.Count > 0;
-        _menuAllow.Checked = named.Count > 0 && named.All(r => AllowOf(r.Id) != Allowed.No);
+        _menuAllow.Text = AllowAction(named);
         _menuLimit.Enabled = canSet && named.Any(r => AllowOf(r.Id) != Allowed.No);
         _menuLimit.Checked = _menuLimit.Enabled && named.Where(r => AllowOf(r.Id) != Allowed.No).All(r => AllowOf(r.Id) == Allowed.Always);
         _menuDelete.Enabled = canSet;
@@ -540,7 +544,7 @@ internal sealed class PlayersPanel : TableLayoutPanel
     }
 
     // ───────────────────────────── Permissions ─────────────────────────────
-    // Modify, Reset Permission, Remove Player and the right-click menu only mark a change; Apply Changes saves all of them together.
+    // Modify, Set Default Permission, Remove Player and the right-click menu only mark a change; Apply Changes saves all of them together.
 
     // Players are known by XUID here too, or by "@gamertag" while they haven't joined yet: their permission waits for that.
 
@@ -728,14 +732,17 @@ internal sealed class PlayersPanel : TableLayoutPanel
         Show(changing[0]);
     }
 
-    /// <summary>Marks the selected players to be removed from the list, the allowlist and the permissions by Apply Changes.</summary>
+    /// <summary>
+    /// Marks the selected players to be removed from the list, the allowlist and the permissions by Apply Changes.
+    /// If some are online, they can be kicked and removed at once instead.
+    /// </summary>
     private void DeleteSelected()
     {
         var rows = SelectedRows;
         if (rows.Count == 0) return;
-        if (rows.Where(r => r.Online).Select(r => r.Label).ToList() is { Count: > 0 } online)
+        if (rows.Any(r => r.Online))
         {
-            ShowStatus(T($"Online now, so they can't be removed: {PlayerLists.NameList(online)}. Kick them first, or wait until they leave."), error: true);
+            KickAndRemove(rows);
             return;
         }
         foreach (var row in rows)
@@ -745,6 +752,77 @@ internal sealed class PlayersPanel : TableLayoutPanel
             _deleting.Add(row.Id);
         }
         Reload();
+    }
+
+    /// <summary>
+    /// Offers to kick those of these players who are online, and then removes all of them without Apply Changes. Every
+    /// question is asked before the first kick, so Cancel leaves everyone as they are.
+    /// </summary>
+    private void KickAndRemove(List<PlayerRow> rows)
+    {
+        var online = rows.Where(r => r.Online).ToList();
+        var kick = new TaskDialogButton(T("Kick and Remove"));
+        var answer = Prompt.Show(FindForm() as Form, new TaskDialogPage
+        {
+            Heading = T("Kick before removing?"),
+            Text = T($"Online now: {PlayerLists.NameList([.. online.Select(r => r.Label)])}.") + "\n\n" +
+                   T("Players can't be removed while they're online. Kick and remove them now, or cancel to change nothing."),
+            Icon = TaskDialogIcon.Warning,
+            Buttons = { kick, TaskDialogButton.Cancel },
+            DefaultButton = TaskDialogButton.Cancel,
+            AllowCancel = true,
+        });
+        if (answer != kick) return;
+
+        var answers = new List<(PlayerRow Row, KickAnswer How)>();
+        foreach (var row in online)
+        {
+            if (AskToKick(row, disallow: true, offerRemoval: true) is not { } how) return;
+            answers.Add((row, how));
+        }
+        var done = new List<string>();
+        var removing = new List<string>();
+        var ok = true;
+        foreach (var (row, how) in answers)
+        {
+            if (_host.OnlinePlayers().ContainsKey(row.Xuid!)) // not if they left meanwhile
+            {
+                (ok, var text) = Kick(row, how.Reason, how.Disallow, removing: how.Remove);
+                done.Add(text);
+                if (!ok) break;
+            }
+            if (how.Remove) removing.Add(row.Id);
+        }
+        if (ok) removing.AddRange(rows.Where(r => !r.Online).Select(r => r.Id));
+        if (removing.Count > 0)
+        {
+            ok &= RemoveNow(removing);
+            done.Add(_status.Text);
+        }
+        ShowStatus(string.Join(" ", done), error: !ok);
+    }
+
+    /// <summary>
+    /// Removes these players at once; changes marked for others stay marked. What was done, or why it didn't work, is under
+    /// the list then. If it didn't work, the players stay marked to be removed.
+    /// </summary>
+    private bool RemoveNow(IReadOnlyCollection<string> ids)
+    {
+        var levels = _pending.Where(p => !ids.Contains(p.Key)).ToList();
+        var allowed = _pendingAllow.Where(p => !ids.Contains(p.Key)).ToList();
+        var deleting = _deleting.Where(id => !ids.Contains(id)).ToList();
+        _pending.Clear();
+        _pendingAllow.Clear();
+        _deleting.Clear();
+        _deleting.UnionWith(ids);
+        var ok = ApplyChanges();
+        var text = _status.Text;
+        foreach (var (id, level) in levels) _pending[id] = level;
+        foreach (var (id, allow) in allowed) _pendingAllow[id] = allow;
+        _deleting.UnionWith(deleting);
+        if (HasChanges) Reload();
+        ShowStatus(text, error: !ok);
+        return ok;
     }
 
     private void DiscardChanges()
@@ -871,10 +949,24 @@ internal sealed class PlayersPanel : TableLayoutPanel
     private void KickSelected()
     {
         if (Selected is not { Online: true } row || !_host.CanKick) return;
-        if (KickDialog.Ask(FindForm(), row.Name, _savedAllow.GetValueOrDefault(row.Id) != Allowed.No, AllowOf(row.Id) == Allowed.No, _host.AllowListEnabled()) is not { } answer) return;
+        if (AskToKick(row, disallow: AllowOf(row.Id) == Allowed.No) is not { } answer) return;
+        var (kicked, text) = Kick(row, answer.Reason, answer.Disallow);
+        ShowStatus(text + (kicked ? T(" Their status updates once the server reports they left.") : ""), error: !kicked);
+    }
+
+    /// <summary>The Kick window; null if cancelled. <paramref name="disallow"/>: taking them off the allowlist is switched on at first.</summary>
+    private KickAnswer? AskToKick(PlayerRow row, bool disallow, bool offerRemoval = false) =>
+        KickDialog.Ask(FindForm(), row.Name, _savedAllow.GetValueOrDefault(row.Id) != Allowed.No, disallow, _host.AllowListEnabled(), offerRemoval);
+
+    /// <summary>
+    /// Kicks a player at once, and takes them off the allowlist if asked. Returns whether they were kicked, and what to say
+    /// about it: not the allowlist when they are being removed, as that is said then.
+    /// </summary>
+    private (bool Kicked, string Text) Kick(PlayerRow row, string reason, bool disallow, bool removing = false)
+    {
         var done = new List<string>();
         var reload = false;
-        if (answer.Disallow)
+        if (disallow)
         {
             // Saved before the kick, so that nobody is kicked if it can't be; the server reloads it right after, so the
             // player leaves with the reason typed here and can't come back.
@@ -890,37 +982,40 @@ internal sealed class PlayersPanel : TableLayoutPanel
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
             {
-                ShowStatus(T($"{row.Name} was not kicked, because the allowlist couldn't be changed: {ex.Message}"), error: true);
-                return;
+                return (false, T($"{row.Name} was not kicked, because the allowlist couldn't be changed: {ex.Message}"));
             }
             _pendingAllow.Remove(row.Id);
             _host.KeepPlayers(new Dictionary<string, string> { [row.Xuid!] = row.Name }); // still listed
         }
-        var problem = _host.Kick(row.Name, answer.Reason);
+        var problem = _host.Kick(row.Name, reason);
         if (problem != null) done.Add(problem);
-        else done.Add(T($"Kicked {row.Name}") + (answer.Reason.Length == 0 ? "." : $": {answer.Reason}" + (".!?".Contains(answer.Reason[^1]) ? "" : ".")));
+        else done.Add(T($"Kicked {row.Name}") + (reason.Length == 0 ? "." : $": {reason}" + (".!?".Contains(reason[^1]) ? "" : ".")));
         if (reload)
         {
             var removed = T($"Removed {row.Name} from the allowlist.") + " " + _host.ReloadServerList("allowlist reload");
             _host.Log(removed);
-            done.Add(removed);
+            if (!removing || problem != null) done.Add(removed);
             _host.PlayerListsChanged(); // reloads this list too
         }
-        ShowStatus(string.Join(" ", done) + (problem == null ? T(" Their status updates once the server reports they left.") : ""), error: problem != null);
+        return (problem == null, string.Join(" ", done));
     }
 }
 
+/// <summary>What was chosen in the Kick window. Remove: from the players list, with their permission and from the allowlist.</summary>
+internal sealed record KickAnswer(string Reason, bool Disallow, bool Remove);
+
 /// <summary>
 /// Asks for the reason a kicked player sees (may be empty), and whether to take them off the allowlist too, and says
-/// whether they can join again. Returns null if cancelled.
+/// whether they can join again. After Remove Player it also asks whether to remove them. Returns null if cancelled.
 /// </summary>
 internal sealed class KickDialog : OreForm
 {
     private readonly OreTextBox _reason = new() { Width = 360, MaxLength = 200 };
+    private readonly OreCheckBox _remove = new() { Text = T("Remove them from the players list"), Switch = true, AutoSize = true, Margin = new Padding(3, 12, 3, 0) };
     private readonly OreCheckBox _disallow = new() { Text = T("Also remove them from the allowlist"), Switch = true, AutoSize = true, Margin = new Padding(3, 12, 3, 0) };
     private readonly Label _after = new() { AutoSize = true, MaximumSize = new Size(360, 0), ForeColor = Ore.Muted, Margin = new Padding(3, 6, 3, 3) };
 
-    private KickDialog(string player, bool onAllowlist, bool disallow, bool? allowlistOn, Icon? icon)
+    private KickDialog(string player, bool onAllowlist, bool disallow, bool? allowlistOn, bool offerRemoval, Icon? icon)
     {
         SuspendLayout();
         AutoScaleDimensions = new SizeF(96f, 96f);
@@ -934,7 +1029,7 @@ internal sealed class KickDialog : OreForm
         AutoSize = true;
         AutoSizeMode = AutoSizeMode.GrowAndShrink;
 
-        var kick = new OreButton { Text = T("Kick"), AutoSize = true, MinimumSize = new Size(100, 0), DialogResult = DialogResult.OK, Kind = ButtonKind.Destructive };
+        var kick = new OreButton { Text = offerRemoval ? T("Kick and Remove") : T("Kick"), AutoSize = true, MinimumSize = new Size(100, 0), DialogResult = DialogResult.OK, Kind = ButtonKind.Destructive };
         var cancel = new OreButton { Text = T("Cancel"), AutoSize = true, MinimumSize = new Size(100, 0), DialogResult = DialogResult.Cancel };
         var buttons = new FlowLayoutPanel
         {
@@ -947,12 +1042,21 @@ internal sealed class KickDialog : OreForm
         grid.Controls.Add(new Label { Text = T($"Kick \"{player}\"?"), AutoSize = true, Font = Ore.Heading, UseMnemonic = false, Margin = new Padding(3, 0, 3, 8) });
         grid.Controls.Add(new Label { Text = T("Reason (shown to the player, optional):"), AutoSize = true });
         grid.Controls.Add(_reason);
+        _remove.Checked = offerRemoval;
+        if (offerRemoval) grid.Controls.Add(_remove);
         _disallow.Checked = onAllowlist && disallow;
+        _disallow.Enabled = !offerRemoval; // a removed player is off the allowlist too
+        _remove.CheckedChanged += (_, _) =>
+        {
+            kick.Text = _remove.Checked ? T("Kick and Remove") : T("Kick");
+            if (_remove.Checked) _disallow.Checked = onAllowlist;
+            _disallow.Enabled = !_remove.Checked;
+        };
         if (onAllowlist) grid.Controls.Add(_disallow);
         void ShowAfter() => _after.Text = allowlistOn switch
         {
             true when onAllowlist && !_disallow.Checked => T("They can join again at any time."),
-            true => T("They can't join again until you allow them."),
+            true => T("They can't join again until you add them to the allowlist."),
             _ => T("The allowlist is off, so they can join again at any time."),
         };
         ShowAfter();
@@ -965,9 +1069,9 @@ internal sealed class KickDialog : OreForm
         ResumeLayout(performLayout: true);
     }
 
-    public static (string Reason, bool Disallow)? Ask(IWin32Window? owner, string player, bool onAllowlist, bool disallow, bool? allowlistOn)
+    public static KickAnswer? Ask(IWin32Window? owner, string player, bool onAllowlist, bool disallow, bool? allowlistOn, bool offerRemoval)
     {
-        using var dialog = new KickDialog(player, onAllowlist, disallow, allowlistOn, (owner as Form)?.Icon);
-        return dialog.ShowDialog(owner) == DialogResult.OK ? (dialog._reason.Text.Trim(), onAllowlist && dialog._disallow.Checked) : null;
+        using var dialog = new KickDialog(player, onAllowlist, disallow, allowlistOn, offerRemoval, (owner as Form)?.Icon);
+        return dialog.ShowDialog(owner) == DialogResult.OK ? new KickAnswer(dialog._reason.Text.Trim(), onAllowlist && dialog._disallow.Checked, dialog._remove.Checked) : null;
     }
 }

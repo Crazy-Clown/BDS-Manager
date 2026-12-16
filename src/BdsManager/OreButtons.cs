@@ -5,9 +5,9 @@ namespace BdsManager;
 // Buttons, check boxes, switches and radio buttons in the Ore UI look (see Ore). Each one is the Windows Forms control
 // with its own painting, so the keyboard, focus and screen readers work as they always did.
 
-internal enum ButtonKind { Secondary, Primary, Destructive, Notice }
+internal enum ButtonKind { Secondary, Primary, Destructive, Caution, Notice }
 
-/// <summary>A raised button: light grey, green (the main action), red (stops or deletes something) or blue (a notice).</summary>
+/// <summary>A raised button: light grey, green (the main action), red (stops or deletes something), orange (forgets changes not saved yet) or blue (a notice).</summary>
 internal sealed class OreButton : Button
 {
     private bool _hover, _mouseDown, _keyDown;
@@ -46,9 +46,14 @@ internal sealed class OreButton : Button
 
     private Font TextFont => Text.Any(char.IsDigit) ? Ore.Number : Font; // version numbers stay easy to read
 
+    /// <summary>The other texts this button can have: it is wide enough for each, so it keeps its size when the text changes.</summary>
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public IReadOnlyList<string> OtherTexts { get; init; } = [];
+
     public override Size GetPreferredSize(Size proposedSize)
     {
         var text = TextRenderer.MeasureText(Text.Length == 0 ? " " : Text, TextFont, Size.Empty, TextFormatFlags.HidePrefix);
+        foreach (var other in OtherTexts) text.Width = Math.Max(text.Width, TextRenderer.MeasureText(other, TextFont, Size.Empty, TextFormatFlags.HidePrefix).Width);
         return new Size(Math.Max(MinimumSize.Width, text.Width + U(Shield || Picture != null ? 50 : 24)), Math.Max(MinimumSize.Height, text.Height + U(16)));
     }
 
@@ -62,6 +67,7 @@ internal sealed class OreButton : Button
         {
             ButtonKind.Primary => lit ? Ore.GreenHover : Ore.GreenSkin,
             ButtonKind.Destructive => lit ? Ore.RedHover : Ore.RedSkin,
+            ButtonKind.Caution => lit ? Ore.OrangeHover : Ore.OrangeSkin,
             ButtonKind.Notice => lit ? Ore.BlueHover : Ore.BlueSkin,
             _ => lit ? Ore.GreyHover : Ore.GreySkin,
         };

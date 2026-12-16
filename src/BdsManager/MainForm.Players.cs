@@ -223,6 +223,7 @@ public sealed partial class MainForm : IPlayerListHost
     private void RememberPlayer(string line)
     {
         if (PlayerLists.ParsePlayerLine(line) is not { } player) return;
+        if (line.Contains("disconnected", StringComparison.OrdinalIgnoreCase)) return; // known since they joined, or just kicked and removed
         var newHere = WorldsDirectory is { } worlds && RunningWorldName() is { } world && WorldNames.Validate(world) == null &&
                       WorldPlayers.NoteJoined(_settings.WorldJoined, Path.Combine(worlds, world), player.Xuid);
         if (!newHere && _settings.KnownPlayers.TryGetValue(player.Xuid, out var name) && name == player.Name) return;

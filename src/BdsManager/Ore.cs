@@ -46,6 +46,8 @@ internal static class Ore
     public static readonly Skin GreyHover = new(Hex(0xB1B2B5), Hex(0xD8D9DB), Hex(0xC8C9CB), Hex(0x48494A), Hex(0x1E1E1F));
     public static readonly Skin RedSkin = new(Hex(0xCA3636), Hex(0xD55E5E), Hex(0xCF4A4A), Hex(0xAD1D1D), Color.White);
     public static readonly Skin RedHover = new(Hex(0xA62B2B), Hex(0xBC5555), Hex(0xB14141), Hex(0x7E1515), Color.White);
+    public static readonly Skin OrangeSkin = new(Orange, Hex(0xFFD794), Hex(0xFFC86E), Hex(0xB0741A), Hex(0x1E1E1F));
+    public static readonly Skin OrangeHover = new(Hex(0xF0A52E), Hex(0xF7C474), Hex(0xF3B450), Hex(0x935E10), Hex(0x1E1E1F));
     public static readonly Skin BlueSkin = new(Notice, NoticeLight, Hex(0x4279E8), Hex(0x1B469B), Color.White);
     public static readonly Skin BlueHover = new(Hex(0x2257C4), Hex(0x4E7FDD), Hex(0x3668D0), Hex(0x153A82), Color.White);
     public static readonly Skin OffSkin = new(Hex(0x5E5F61), Hex(0x6C6D6F), Hex(0x666769), Hex(0x3C3D3E), Hex(0xA9AAAD));

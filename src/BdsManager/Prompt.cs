@@ -56,7 +56,7 @@ internal static class Prompt
         const int most = 10;
         if (changes.Count > most) changes = [.. changes.Take(most - 1), T($"and {changes.Count - most + 1} more")];
         var apply = new TaskDialogButton(T("Apply Changes"));
-        var discard = new TaskDialogButton(T("Discard"));
+        var discard = new TaskDialogButton(T("Discard Changes"));
         var answer = Show(owner, new TaskDialogPage
         {
             Heading = heading,
