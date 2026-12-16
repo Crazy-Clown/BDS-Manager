@@ -61,6 +61,13 @@ public sealed partial class MainForm
     private async Task OfferSetupAtStartupAsync()
     {
         ShowMainWindow();
+        await AskAboutMovedAsync();
+        if (!ServerNeedsSetup)
+        {
+            await OfferFirewallForInstanceAsync();
+            await CheckOpenedInstanceAsync();
+            return;
+        }
         if (ServerDirectory is not { } dir)
         {
             var create = new TaskDialogButton(T("New Instance…"));

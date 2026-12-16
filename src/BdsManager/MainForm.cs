@@ -905,7 +905,12 @@ public sealed partial class MainForm : OreForm
     private async Task<bool> EnsureServerStoppedAsync(string serverDir, string? action = null)
     {
         if (_server.IsRunning && !await StopServerAsync(action)) return false;
+        return await StopExternalServersAsync(serverDir);
+    }
 
+    /// <summary>Stops the servers using the folder that BDS Manager didn't start, after asking.</summary>
+    private async Task<bool> StopExternalServersAsync(string serverDir)
+    {
         foreach (var (process, locationKnown) in _server.FindExternalServers(serverDir))
         {
             using var owned = process;

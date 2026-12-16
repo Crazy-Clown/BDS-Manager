@@ -20,7 +20,8 @@ public sealed partial class MainForm
         try
         {
             log.AddRange(Store.Upgrade(_settings));
-            if (Instances.Discover(AllInstances, AppSettings.InstancesDirectory)) _settings.Save();
+            log.AddRange(Store.FollowMoved(_settings)); // before looking for new ones, or a moved one would be listed twice
+            if (Instances.Discover(AllInstances, AppSettings.InstancesDirectory, _settings.HiddenInstances)) _settings.Save();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { log.Add($"The list of instances could not be saved: {ex.Message}"); }
         return log;
@@ -28,7 +29,92 @@ public sealed partial class MainForm
 
     private void FindNewInstances()
     {
-        if (Instances.Discover(AllInstances, AppSettings.InstancesDirectory)) SaveSettings();
+        var before = ServerDirectory;
+        try { foreach (var line in Store.FollowMoved(_settings)) Log(line); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Log($"A moved instance could not be updated: {ex.Message}"); }
+        if (ServerDirectory != before) ShowInstance();
+        if (Instances.Discover(AllInstances, AppSettings.InstancesDirectory, _settings.HiddenInstances)) SaveSettings();
+    }
+
+    // ───────────────────────────── Moved instances ─────────────────────────────
+
+    private readonly HashSet<string> _notMoved = new(StringComparer.OrdinalIgnoreCase); // folders the user said no to, until BDS Manager restarts
+
+    /// <summary>
+    /// Asks about missing instances that seem to be in the Instances folder now. It only asks where it can't be sure:
+    /// after a move from another drive, or one from before BDS Manager kept track of the folders.
+    /// </summary>
+    private async Task AskAboutMovedAsync()
+    {
+        foreach (var missing in AllInstances.Where(i => !Instances.HasServer(i.Folder)).ToList())
+        {
+            if (Instances.LooksMoved(missing, AllInstances, AppSettings.InstancesDirectory) is not { } found || !_notMoved.Add($"{missing.Folder}|{found}")) continue;
+            var other = Instances.Find(AllInstances, found);
+            var (name, folder) = (missing.Name, missing.Folder);
+            var use = new TaskDialogButton(T("Use This Folder"));
+            if (Prompt.Show(this, new TaskDialogPage
+            {
+                Heading = T($"Was \"{name}\" moved?"),
+                Text = T($"It is missing from:\n{folder}\n\nA server that looks like it is in:\n{found}") + "\n\n" +
+                       T("Use This Folder keeps the instance with its settings, players and backups, in the new place.") + ListedText(other),
+                Icon = TaskDialogIcon.Information,
+                Buttons = { use, new TaskDialogButton(T("No")) },
+                DefaultButton = use,
+                AllowCancel = true,
+            }) == use) await RelocateInstanceAsync(missing, found);
+        }
+    }
+
+    private static string ListedText(Instance? other) => other is not { Name: var listed } ? ""
+        : "\n\n" + T($"That folder is listed as the instance \"{listed}\" now. \"{listed}\" is taken off the list; no files are deleted.");
+
+    /// <summary>For Locate: the folder the user chose for a missing instance. Asks first if it is listed as another one.</summary>
+    private async Task LocateInstanceAsync(Instance instance, string folder)
+    {
+        if (Instances.Find(AllInstances, folder) is { } other && other != instance)
+        {
+            var name = instance.Name;
+            var use = new TaskDialogButton(T("Use This Folder"));
+            if (Prompt.Show(this, new TaskDialogPage
+            {
+                Heading = T($"Use this folder for \"{name}\"?"),
+                Text = folder + ListedText(other),
+                Icon = TaskDialogIcon.Information,
+                Buttons = { use, TaskDialogButton.Cancel },
+                DefaultButton = use,
+                AllowCancel = true,
+            }) != use) return;
+        }
+        await RelocateInstanceAsync(instance, folder);
+    }
+
+    private async Task RelocateInstanceAsync(Instance instance, string folder)
+    {
+        if (_busy || _startChecking) return;
+        var from = instance.Folder;
+        var otherOpen = instance != _settings.CurrentInstance && Instances.Find(AllInstances, folder) is { } other && other == _settings.CurrentInstance;
+        try
+        {
+            if (otherOpen)
+            {
+                if (!ConfirmPlayerChanges() || !await ConfirmNetworkChangesAsync()) return;
+                if (_server.IsRunning)
+                {
+                    SetBusy(true);
+                    try { if (!await StopServerAsync(T($"Opening the instance \"{instance.Name}\""))) return; }
+                    finally { SetBusy(false); }
+                }
+            }
+            Store.Relocate(_settings, instance, folder);
+            Log($"The instance \"{instance.Name}\" is in {folder} now (it was in {from}).");
+            if (otherOpen) UseServerFolder(folder); // it was open under its other name
+            else if (instance == _settings.CurrentInstance) ShowInstance();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Log($"The folder of the instance \"{instance.Name}\" could not be changed: {ex.Message}");
+            Error(T($"The list of instances could not be changed.\n\n{ex.Message}"));
+        }
     }
 
     // ───────────────────────────── Switching ─────────────────────────────
@@ -110,6 +196,7 @@ public sealed partial class MainForm
             return false;
         }
         SortBackups(ask: true);
+        await OfferFirewallForInstanceAsync(); // one without a server gets its rules when it is set up
         return true;
     }
 
@@ -212,24 +299,56 @@ public sealed partial class MainForm
         instance.Created, instance == _settings.CurrentInstance);
 
     /// <summary>The window with the instances: the open one first, then the ones opened last.</summary>
-    private InstancesDialog InstancesWindow(bool manage)
+    private InstancesDialog InstancesWindow(bool manage, string? select)
     {
         FindNewInstances();
         var rows = AllInstances.OrderByDescending(i => i == _settings.CurrentInstance).ThenByDescending(i => i.LastOpened ?? DateTime.MinValue)
             .ThenBy(i => i.Name, StringComparer.CurrentCultureIgnoreCase).Select(Describe).ToList();
-        return new InstancesDialog(rows, manage, AppSettings.InstancesDirectory, _appIcon, folder => Describe(Instances.Add([.. AllInstances], folder)));
+        return new InstancesDialog(rows, manage, AppSettings.InstancesDirectory, _appIcon, select, ConfirmDeleteInstance);
+    }
+
+    /// <summary>Shows Open Instance or Manage Instances until an instance is chosen to open, which is returned, or the window is closed.</summary>
+    private async Task<string?> ChooseInstanceAsync(bool manage)
+    {
+        FindNewInstances();
+        await AskAboutMovedAsync();
+        for (string? select = null; ;)
+        {
+            InstancesDialog.Choice action;
+            string folder, located;
+            using (var dialog = InstancesWindow(manage, select))
+            {
+                if (dialog.ShowDialog(this) != DialogResult.OK) return null;
+                (action, folder, located) = (dialog.Action, dialog.ChosenFolder, dialog.LocatedFolder);
+            }
+            select = null;
+            switch (action)
+            {
+                case InstancesDialog.Choice.Open:
+                    return folder;
+                case InstancesDialog.Choice.Locate:
+                    if (Instances.Find(AllInstances, folder) is { } missing)
+                    {
+                        await LocateInstanceAsync(missing, located);
+                        select = missing.Folder;
+                    }
+                    break;
+                case InstancesDialog.Choice.Add:
+                    try { Store.Add(_settings, folder); }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Error(T($"The list of instances could not be changed.\n\n{ex.Message}")); }
+                    select = folder;
+                    break;
+                default:
+                    if (Instances.Find(AllInstances, folder) is { } instance && !await DeleteInstanceAsync(instance, files: action == InstancesDialog.Choice.DeleteFiles)) select = folder;
+                    break;
+            }
+        }
     }
 
     private async Task OpenInstanceAsync()
     {
         if (_busy || _startChecking) return;
-        string folder;
-        using (var dialog = InstancesWindow(manage: false))
-        {
-            if (dialog.ShowDialog(this) != DialogResult.OK || dialog.ChosenFolder is not { } chosen) return;
-            folder = chosen;
-        }
-        await OpenInstanceAsync(folder);
+        if (await ChooseInstanceAsync(manage: false) is { } folder) await OpenInstanceAsync(folder);
     }
 
     private async Task OpenInstanceAsync(string folder)
@@ -293,26 +412,141 @@ public sealed partial class MainForm
     private async Task ManageInstancesAsync()
     {
         if (_busy || _startChecking) return;
-        string? open;
-        using (var dialog = InstancesWindow(manage: true))
+        if (await ChooseInstanceAsync(manage: true) is { } folder) await OpenInstanceAsync(folder);
+    }
+
+    // ───────────────────────────── Deleting ─────────────────────────────
+
+    private string BackupLocationOf(Instance instance) =>
+        (instance == _settings.CurrentInstance ? _settings : Store.ReadInstance(instance)).BackupLocation ?? AppSettings.AppDataDirectory;
+
+    /// <summary>What to delete to delete the server of an instance: never BDS Manager itself, other instances or backups. Null if it can't be deleted.</summary>
+    private IReadOnlyList<string>? FilesToDelete(string folder)
+    {
+        string[] backups = [WorldBackup.FolderName, WorldBackup.PreviewFolderName];
+        var keep = new List<string> { Environment.ProcessPath!, AppSettings.AppDataDirectory, AppSettings.InstancesDirectory };
+        keep.AddRange(AllInstances.Select(i => i.Folder).Where(f => !Instances.Same(f, folder)));
+        keep.AddRange(AllInstances.Select(BackupLocationOf).Append(folder).SelectMany(place => backups.Select(b => Path.Combine(place, b))));
+        try { return Instances.ToDelete(folder, keep); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
+    }
+
+    private static bool HasRecycleBin(string folder)
+    {
+        try { return new DriveInfo(Path.GetPathRoot(folder)!).DriveType == DriveType.Fixed; }
+        catch (ArgumentException) { return false; } // a network folder
+    }
+
+    /// <summary>Asks whether to take an instance off the list or to delete its files too, and once more before deleting files.</summary>
+    private InstancesDialog.Choice ConfirmDeleteInstance(Form owner, InstanceRow row)
+    {
+        var (name, folder) = (row.Name, row.Folder);
+        var remove = new TaskDialogButton(T("Remove from List"));
+        var opened = row.Loaded ? "\n\n" + (_server.IsRunning ? T("It is running. BDS Manager stops it safely first.") : T("It is open now. Afterwards, no instance is open.")) : "";
+        if (!Instances.HasServer(folder))
         {
-            if (dialog.ShowDialog(this) != DialogResult.OK) return;
-            open = dialog.ChosenFolder;
-            var removed = dialog.Removed.Select(f => Instances.Find(AllInstances, f)).OfType<Instance>().ToList();
-            var hadOne = _settings.CurrentInstance != null;
-            try
+            return Prompt.Show(owner, new TaskDialogPage
             {
-                foreach (var folder in dialog.Added) Store.Add(_settings, folder);
-                if (removed.Count > 0)
-                {
-                    Store.Remove(_settings, removed);
-                    Log($"Taken off the list of instances (no files were deleted): {string.Join(", ", removed.Select(i => $"\"{i.Name}\" ({i.Folder})"))}");
-                }
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Error(T($"The list of instances could not be changed.\n\n{ex.Message}")); }
-            if (hadOne && _settings.CurrentInstance == null) ShowInstance();
+                Heading = T($"Take \"{name}\" off the list?"),
+                Text = T($"Its bedrock_server.exe is missing from:\n{folder}\n\nNo files are deleted. If you open it again later, its settings are still there.") + opened,
+                Icon = TaskDialogIcon.Information,
+                Buttons = { remove, TaskDialogButton.Cancel },
+                DefaultButton = remove,
+                AllowCancel = true,
+            }) == remove ? InstancesDialog.Choice.Remove : InstancesDialog.Choice.None;
         }
-        if (open != null) await OpenInstanceAsync(open);
+
+        var delete = new TaskDialogButton(T("Delete Server Files…"));
+        var files = FilesToDelete(folder);
+        var first = new TaskDialogPage
+        {
+            Heading = T($"Delete the instance \"{name}\"?"),
+            Text = folder + opened + "\n\n" +
+                   T("Remove from List keeps all its files, and its settings are there if you open it again later.") + "\n\n" +
+                   (files != null ? T("Delete Server Files deletes the server and its worlds too. You are asked once more before that.")
+                       : T("Its files can't be deleted here, because the folder isn't only a server folder. You can delete them in File Explorer.")),
+            Icon = TaskDialogIcon.Warning,
+            Buttons = { remove },
+            AllowCancel = true,
+        };
+        if (files != null) first.Buttons.Add(delete);
+        first.Buttons.Add(TaskDialogButton.Cancel);
+        first.DefaultButton = TaskDialogButton.Cancel;
+        var answer = Prompt.Show(owner, first);
+        if (answer == remove) return InstancesDialog.Choice.Remove;
+        if (answer != delete || files == null) return InstancesDialog.Choice.None;
+
+        List<string> worlds = [], kept = [];
+        try
+        {
+            if (Path.Combine(folder, "worlds") is var place && Directory.Exists(place)) worlds = [.. Directory.GetDirectories(place).Select(w => Path.GetFileName(w))];
+            if (files is not [var only] || !Instances.Same(only, folder)) kept = [.. Directory.GetFileSystemEntries(folder).Where(e => !files.Contains(e, StringComparer.OrdinalIgnoreCase)).Select(e => Path.GetFileName(e))];
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        const int most = 8;
+        var listed = string.Join(", ", worlds.Take(most)) + (worlds.Count > most ? ", " + T($"and {worlds.Count - most} more") : "");
+        var staying = string.Join(", ", kept);
+        var yes = new TaskDialogButton(T("Yes, Delete It"));
+        return Prompt.Show(owner, new TaskDialogPage
+        {
+            Heading = T($"Are you sure you want to delete the server \"{name}\"?"),
+            Text = (HasRecycleBin(folder) ? T($"Everything in this folder is moved to the Recycle Bin:\n{folder}")
+                       : T($"Everything in this folder is deleted for good, because its drive has no Recycle Bin:\n{folder}")) + "\n\n" +
+                   (worlds.Count > 0 ? T($"Worlds that are deleted with it: {listed}") : T("There are no worlds in it.")) +
+                   (kept.Count > 0 ? "\n\n" + T($"These stay in the folder: {staying}") : "") + "\n\n" +
+                   T("The backups BDS Manager made of its worlds are kept. Another instance can take them with Import… on the Backups page."),
+            Icon = TaskDialogIcon.ShieldWarningYellowBar,
+            Buttons = { yes, TaskDialogButton.Cancel },
+            DefaultButton = TaskDialogButton.Cancel,
+            AllowCancel = true,
+        }) == yes ? InstancesDialog.Choice.DeleteFiles : InstancesDialog.Choice.None;
+    }
+
+    /// <summary>
+    /// Takes an instance off the list, and deletes its server and settings too with <paramref name="files"/>. If it is open,
+    /// its server is stopped first and no instance is open afterwards. False if it stays.
+    /// </summary>
+    private async Task<bool> DeleteInstanceAsync(Instance instance, bool files)
+    {
+        if (_busy || _startChecking) return false;
+        var (name, folder, open) = (instance.Name, instance.Folder, instance == _settings.CurrentInstance);
+        if (open && !files && (!ConfirmPlayerChanges() || !await ConfirmNetworkChangesAsync())) return false;
+        SetBusy(true);
+        try
+        {
+            if (open && _server.IsRunning && !await StopServerAsync(T($"Deleting the instance \"{name}\""))) return false;
+            if (files && !await StopExternalServersAsync(folder)) return false;
+            if (files)
+            {
+                SetStatus(T($"Deleting the instance \"{name}\""), marquee: true);
+                if (open) UseServerFolder(null); // nothing of it is in use any more
+                foreach (var path in FilesToDelete(folder) ?? throw new IOException(T("Its files can't be deleted here, because the folder isn't only a server folder. You can delete them in File Explorer.")))
+                    await Task.Run(() => RecycleBin.Delete(path, isFolder: Directory.Exists(path)));
+                Log($"Deleted the server of the instance \"{name}\" in {folder}" + (HasRecycleBin(folder) ? " (moved to the Recycle Bin)." : "."));
+            }
+            Store.Remove(_settings, [instance]);
+            if (open) ShowInstance();
+            if (!files) Log($"Taken off the list of instances (no files were deleted): \"{name}\" ({folder})");
+            else
+            {
+                SetPreviewServer(folder, false);
+                if (Store.FolderOf(instance) is var own && Directory.Exists(own)) await Task.Run(() => RecycleBin.Delete(own, isFolder: true));
+            }
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or OperationCanceledException)
+        {
+            Log($"Deleting the instance \"{name}\" failed: {ex.Message}");
+            var listed = AllInstances.Contains(instance);
+            if (listed && open && _settings.CurrentInstance == null && Instances.HasServer(folder)) UseServerFolder(folder);
+            Error(T($"The instance \"{name}\" could not be deleted completely.\n\n{ex.Message}"));
+            return !listed;
+        }
+        finally
+        {
+            SetStatus(T("Idle"));
+            SetBusy(false);
+        }
     }
 
     // ───────────────────────────── Backups from before there were instances ─────────────────────────────
@@ -324,7 +558,6 @@ public sealed partial class MainForm
     private void SortBackups(bool ask)
     {
         if (_busy) return;
-        string LocationOf(Instance i) => (i == _settings.CurrentInstance ? _settings : Store.ReadInstance(i)).BackupLocation ?? AppSettings.AppDataDirectory;
         var moved = false;
         var unclear = new List<(UnsortedBackups Backups, List<Instance> Instances)>();
         void Move(UnsortedBackups backups, Instance instance)
@@ -340,7 +573,7 @@ public sealed partial class MainForm
             }
         }
 
-        foreach (var place in AllInstances.GroupBy(i => Instances.Full(LocationOf(i)), StringComparer.OrdinalIgnoreCase))
+        foreach (var place in AllInstances.GroupBy(i => Instances.Full(BackupLocationOf(i)), StringComparer.OrdinalIgnoreCase))
         {
             IReadOnlyList<UnsortedBackups> found;
             try { found = InstanceBackups.Find(place.Key); }

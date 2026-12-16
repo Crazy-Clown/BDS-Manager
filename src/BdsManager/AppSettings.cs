@@ -14,6 +14,10 @@ public sealed class AppSettings
     [System.Text.Json.Serialization.JsonIgnore]
     public Instance? CurrentInstance => Instances is { } all ? BdsManager.Instances.Find(all, ServerDirectory) : null;
 
+    /// <summary>Servers in the Instances folder that the user took off the list: they aren't listed again until they are opened or added.</summary>
+    [AppWide]
+    public List<string> HiddenInstances { get; set; } = [];
+
     /// <summary>World folders in "world_backups" that the user chose to leave where they are, instead of giving them to an instance.</summary>
     [AppWide]
     public List<string> BackupsLeft { get; set; } = [];

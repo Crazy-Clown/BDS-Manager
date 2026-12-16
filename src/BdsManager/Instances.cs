@@ -17,6 +17,9 @@ public sealed class Instance
     public DateTime? Created { get; set; }
 
     public DateTime? LastOpened { get; set; }
+
+    /// <summary>Finds the folder again after it was moved; see <see cref="FolderTracker"/>.</summary>
+    public string? FolderId { get; set; }
 }
 
 /// <summary>The list of instances: names, folders, and what can be one.</summary>
@@ -60,17 +63,62 @@ public static class Instances
     }
 
     /// <summary>Adds the servers in the Instances folder that aren't listed yet, such as one copied there. True if there were any.</summary>
-    public static bool Discover(List<Instance> all, string instancesFolder)
+    /// <param name="hidden">Folders that were taken off the list.</param>
+    public static bool Discover(List<Instance> all, string instancesFolder, IReadOnlyCollection<string>? hidden = null)
     {
         var before = all.Count;
         try
         {
             if (Directory.Exists(instancesFolder))
                 foreach (var folder in Directory.GetDirectories(instancesFolder))
-                    if (HasServer(folder)) Add(all, folder);
+                    if (HasServer(folder) && hidden?.Any(h => Same(h, folder)) != true) Add(all, folder);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         return all.Count > before;
+    }
+
+    /// <summary>
+    /// A folder directly in <paramref name="instancesFolder"/> that looks like the missing one, moved there: it has the same
+    /// name, or was created at the same moment (moving a folder on a drive keeps that). Null if there isn't just one.
+    /// A folder that is another instance's doesn't count, unless that one was only found there and never used.
+    /// </summary>
+    public static string? LooksMoved(Instance missing, IReadOnlyCollection<Instance> all, string instancesFolder)
+    {
+        try
+        {
+            if (!Directory.Exists(instancesFolder)) return null;
+            var servers = Directory.GetDirectories(instancesFolder).Where(f => HasServer(f) &&
+                (Find(all, f) is not { } other || other.LastOpened == null && other.Name.StartsWith(Path.GetFileName(f), StringComparison.OrdinalIgnoreCase))).ToList();
+            if (servers.Find(f => Path.GetFileName(f).Equals(Path.GetFileName(Full(missing.Folder)), StringComparison.OrdinalIgnoreCase)) is { } sameName) return sameName;
+            var sameTime = servers.Where(f => missing.Created is { } created && Math.Abs((CreatedAt(f)!.Value - created).TotalSeconds) < 1).ToList();
+            return sameTime is [var only] ? only : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException) { return null; }
+    }
+
+    /// <summary>
+    /// What to delete to delete the server in a folder: the folder, or what is in it except for anything that is, or holds,
+    /// one of <paramref name="keep"/>. Null if the folder is more than a server folder, such as a drive or the desktop.
+    /// </summary>
+    public static IReadOnlyList<string>? ToDelete(string folder, IEnumerable<string> keep)
+    {
+        folder = Full(folder);
+        if (Path.GetDirectoryName(folder) == null || SystemFolders().Any(s => Same(s, folder) || Inside(s, folder))) return null;
+        var kept = keep.Where(k => Exists(k) && (Same(k, folder) || Inside(k, folder))).ToList();
+        if (kept.Any(k => Same(k, folder))) return null;
+        return kept.Count == 0 ? [folder] : [.. Directory.EnumerateFileSystemEntries(folder).Where(e => !kept.Any(k => Same(k, e) || Inside(k, e)))];
+    }
+
+    private static IEnumerable<string> SystemFolders()
+    {
+        var profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        return new[]
+        {
+            Environment.SpecialFolder.Desktop, Environment.SpecialFolder.CommonDesktopDirectory, Environment.SpecialFolder.MyDocuments,
+            Environment.SpecialFolder.CommonDocuments, Environment.SpecialFolder.ApplicationData, Environment.SpecialFolder.LocalApplicationData,
+            Environment.SpecialFolder.CommonApplicationData, Environment.SpecialFolder.ProgramFiles, Environment.SpecialFolder.ProgramFilesX86,
+            Environment.SpecialFolder.Windows, Environment.SpecialFolder.System,
+        }.Select(Environment.GetFolderPath).Append(profile).Append(Path.Combine(profile, "Downloads")).Where(Path.IsPathFullyQualified);
     }
 
     /// <summary>"Instance 1", or the next number for which there is no instance and nothing in the folder.</summary>

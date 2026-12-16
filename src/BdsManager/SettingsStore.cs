@@ -106,6 +106,7 @@ public sealed class SettingsStore(string dataDirectory)
         if (folder != null)
         {
             instance = Instances.Find(all, folder) ?? AddNew(all, folder, name);
+            Show(settings, folder);
             instance.LastOpened = DateTime.Now;
         }
         settings.ServerDirectory = instance?.Folder;
@@ -120,8 +121,11 @@ public sealed class SettingsStore(string dataDirectory)
         var all = settings.Instances ??= [];
         if (Instances.Find(all, folder) != null) return;
         AddNew(all, folder, null);
+        Show(settings, folder);
         Save(settings);
     }
+
+    private static void Show(AppSettings settings, string folder) => settings.HiddenInstances.RemoveAll(h => Instances.Same(h, folder));
 
     private Instance AddNew(List<Instance> all, string folder, string? name)
     {
@@ -160,7 +164,87 @@ public sealed class SettingsStore(string dataDirectory)
             if (Directory.Exists(FolderOf(instance))) File.WriteAllText(Path.Combine(FolderOf(instance), OwnerFile), instance.Folder);
             if (settings.CurrentInstance == instance) Open(settings, null);
             settings.Instances!.Remove(instance);
+            Show(settings, instance.Folder);
+            if (Instances.HasServer(instance.Folder)) settings.HiddenInstances.Add(instance.Folder); // or it would be found again
         }
+        Save(settings);
+    }
+
+    // ───────────────────────────── Moved server folders ─────────────────────────────
+
+    /// <summary>
+    /// Finds instances whose folder was moved or renamed on its drive and uses the new place, and notes where the others are
+    /// so they can be found later. One whose new place is listed as another instance is left for the user to decide.
+    /// Returns messages for the log.
+    /// </summary>
+    public IReadOnlyList<string> FollowMoved(AppSettings settings)
+    {
+        var log = new List<string>();
+        var changed = false;
+        foreach (var instance in settings.Instances ?? [])
+        {
+            if (Instances.HasServer(instance.Folder))
+            {
+                if (FolderTracker.IdOf(instance.Folder) is not { } id || id == instance.FolderId) continue;
+                instance.FolderId = id;
+                changed = true;
+            }
+            else if (FolderTracker.Find(instance.FolderId) is { } found && Instances.HasServer(found) && Instances.Find(settings.Instances!, found) == null)
+            {
+                log.Add($"The instance \"{instance.Name}\" was moved from {instance.Folder} to {found}.");
+                Relocate(settings, instance, found);
+            }
+        }
+        if (changed) Save(settings);
+        return log;
+    }
+
+    /// <summary>
+    /// Uses another folder for an instance, because its server was moved there. Everything saved for it under the old folder
+    /// goes along. If the new folder is listed as another instance, that one is taken off the list.
+    /// </summary>
+    public void Relocate(AppSettings settings, Instance instance, string folder)
+    {
+        var (from, to) = (Instances.Full(instance.Folder), Instances.Full(folder));
+        if (Instances.Find(settings.Instances!, to) is { } other && other != instance) Remove(settings, [other]);
+
+        string Moved(string path) => Instances.Same(path, from) ? to : Instances.Inside(path, from) ? Path.Combine(to, Path.GetRelativePath(from, path)) : path;
+        Dictionary<string, T> Rekeyed<T>(Dictionary<string, T> saved)
+        {
+            var result = new Dictionary<string, T>(saved.Comparer);
+            foreach (var (path, value) in saved) result[Moved(path)] = value;
+            return result;
+        }
+
+        var current = settings.CurrentInstance;
+        foreach (var each in settings.Instances!)
+        {
+            var own = each == current ? settings : ReadInstance(each);
+            // Any instance may keep its backups in the folder that was moved.
+            var backups = own.BackupLocation is { } place && Moved(place) is var now && now != place && !Directory.Exists(place) && Directory.Exists(now);
+            if (backups) own.BackupLocation = Moved(own.BackupLocation!);
+            if (each == instance)
+            {
+                own.WorldSettings = Rekeyed(own.WorldSettings);
+                own.NewWorlds = Rekeyed(own.NewWorlds);
+                own.ImportedWorlds = Rekeyed(own.ImportedWorlds);
+                own.WaitingPermissions = Rekeyed(own.WaitingPermissions);
+                own.WorldPlayers = Rekeyed(own.WorldPlayers);
+                own.WorldJoined = Rekeyed(own.WorldJoined);
+            }
+            if (each != current && (backups || each == instance)) SaveInstance(each, own);
+        }
+
+        var (oldHashes, newHashes) = (FileHashStore.PathFor(FolderOf(instance), from), FileHashStore.PathFor(FolderOf(instance), to));
+        if (File.Exists(oldHashes)) File.Move(oldHashes, newHashes, overwrite: true);
+        if (PreviewServers.Contains(settings.PreviewServers, from))
+            settings.PreviewServers = PreviewServers.With(PreviewServers.With(settings.PreviewServers, from, false), to, true);
+        settings.BackupsLeft = [.. settings.BackupsLeft.Select(Moved)];
+        Show(settings, from);
+        Show(settings, to);
+        if (current == instance) settings.ServerDirectory = to;
+        instance.Folder = to;
+        instance.FolderId = FolderTracker.IdOf(to);
         Save(settings);
     }
 

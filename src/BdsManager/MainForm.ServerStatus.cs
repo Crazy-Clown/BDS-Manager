@@ -435,6 +435,56 @@ public sealed partial class MainForm
     }
 
     /// <summary>
+    /// After another instance was opened: the firewall rules are for one server at a time, so this offers to set them for
+    /// this one. Nothing is asked if they allow it already.
+    /// </summary>
+    private async Task OfferFirewallForInstanceAsync()
+    {
+        if (ServerExePath is not { } program || !File.Exists(program) || _settings.CurrentInstance is not { Name: var name }) return;
+        SetBusy(true);
+        try
+        {
+            SetStatus(T("Checking the Windows Firewall rules…"), marquee: true);
+            var (check, tcp, udp) = await CheckFirewallAsync(program);
+            SetStatus(T("Idle"));
+            if (check == null) Log("The Windows Firewall rules couldn't be read after opening the instance.");
+            if (check == null || check.State == FirewallState.Allowed) return;
+            Log($"Windows Firewall check for \"{name}\": {check.Summary}");
+
+            bool update;
+            if (check.State == FirewallState.Blocked) update = AskFirewallRepair(check, program, tcp, udp, starting: false) == FirewallRepairChoice.Repair;
+            else
+            {
+                var admin = FirewallRules.IsAdministrator();
+                var rules = T($"TCP {tcp}") + (udp is { } u ? T($" and UDP {u}") : "");
+                var set = new TaskDialogButton(T("Update Rules")) { ShowShieldIcon = !admin };
+                update = Prompt.Show(this, new TaskDialogPage
+                {
+                    Caption = T("BDS Manager: Windows Firewall"),
+                    Heading = T($"Update the Windows Firewall rules for \"{name}\"?"),
+                    Text = T($"So that players can connect, BDS Manager allows incoming connections on {rules}, only for:\n{program}\n\n" +
+                             $"Rules that BDS Manager set for another server folder are replaced.") +
+                           (admin ? "" : "\n\n" + FirewallPermissionText) +
+                           "\n\n" + T("With Not Now, the rules stay as they are and BDS Manager asks again when you start the server."),
+                    Icon = TaskDialogIcon.Shield,
+                    AllowCancel = true,
+                    Buttons = { set, new TaskDialogButton(T("Not Now")) },
+                    DefaultButton = set,
+                }) == set;
+            }
+            if (!update)
+            {
+                Log($"The Windows Firewall rules were not changed for \"{name}\".");
+                return;
+            }
+            SetStatus(T("Updating the Windows Firewall rules…"), marquee: true);
+            await RepairFirewallAsync(program, tcp, udp);
+            SetStatus(T("Idle"));
+        }
+        finally { SetBusy(false); }
+    }
+
+    /// <summary>
     /// For a newly set-up server folder: points the firewall rules at its bedrock_server.exe before it first runs,
     /// so players can connect and Windows doesn't ask about the firewall itself.
     /// </summary>

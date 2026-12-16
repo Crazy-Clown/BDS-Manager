@@ -131,12 +131,22 @@ BDS Manager in English, German, French or Spanish, switched straight away with t
 
 Each Bedrock Dedicated Server you run with BDS Manager is an instance. **BDS Instance Manager**, at the top of the Server page, shows the name of the open one and has three buttons:
 - **New Instance** asks for a name (the next free one, such as `Instance 2`, is filled in), and whether you want the official release or the Preview version. The server goes into a folder with that name in `Instances`, next to `BDS-Manager.exe`; **Other Place…** puts it somewhere else. BDS Manager then downloads it, sets it up and opens it. If that fails, it goes back to the instance you had.
-- **Open Instance** lists your instances with their folder and when they were created. **Browse Folder…** or **Choose bedrock_server.exe…** opens a server that isn't in the list, wherever it is: it stays there, gets the name of its folder and is remembered. BDS Manager then looks on minecraft.net for a newer version of its kind, official or Preview, and asks whether to update if there is one.
-- **Manage Instances** lists them all with the path of their `bedrock_server.exe`, official or Preview, and the server version. Instances whose `bedrock_server.exe` is missing are shown in red. **Remove** takes one off the list when you click **Close**; **Cancel** keeps it. No files are ever deleted, and an instance you open again later gets its settings back. Working instances in the `Instances` folder can't be removed, because BDS Manager lists every server it finds there.
+- **Open Instance** lists your instances with their folder, official or Preview, the server version and when they were created. **Browse Folder…** or **Choose bedrock_server.exe…** opens a server that isn't in the list, wherever it is: it stays there, gets the name of its folder and is remembered. BDS Manager then offers to set the Windows Firewall rules for that server if they don't allow it yet, looks on minecraft.net for a newer version of its kind, official or Preview, and asks whether to update if there is one.
+- **Manage Instances** lists them all with the path of their `bedrock_server.exe`, official or Preview, and the server version. Instances whose `bedrock_server.exe` is missing are shown in red.
+
+In both windows, the green **Open Instance** button (or a double-click) opens the selected one.
+
+**If you move or rename a server folder,** BDS Manager follows it: on the same drive it finds the folder again by itself, and the instance keeps its name, settings, players and backups. After a move from another drive into the `Instances` folder, it asks whether the server it finds there is the one that is missing. Anywhere else, select the missing instance in **Open Instance** or **Manage Instances**, click **Locate…** and choose its new folder.
+
+**To delete an instance,** use **Delete…** in either window, or right-click it. If it is open and running, BDS Manager stops it first. You choose what happens:
+- **Remove from List** deletes no files. If you open the instance again later, it gets its settings back.
+- **Delete Server Files…** moves the server folder, with its worlds and settings, to the Recycle Bin, after asking once more. A drive without a Recycle Bin, such as a network drive, deletes them for good, and the question says so. World backups are always kept, and so are BDS Manager itself and other instances if they are in that folder.
+
+The right-click menu can also open the instance or its folder, and copy its path.
 
 **What each instance has of its own:** everything in its server folder (worlds, `server.properties`, allowlist, permissions, add-ons), its backups, and every choice you make in BDS Manager: update checks and automatic installs, the backup folder and schedule, public access, the settings and players of each world, known players, and the saved copies of its settings files. Only the language, the console colours, the updates of BDS Manager itself and the log files are shared. To take players from one instance to another, use **Export…** and **Import…** on the [Permissions](#permissions-allowlist-players-and-kicking) page.
 
-BDS Manager runs one server at a time: opening another instance first stops the one that is running, after asking. The Windows Firewall rules also belong to one server at a time, so BDS Manager offers to repair them when you start the other one.
+BDS Manager runs one server at a time: opening another instance first stops the one that is running, after asking. The Windows Firewall rules also belong to one server at a time, so BDS Manager offers to update them when you open the other one, and again when you start it.
 
 **Upgrading from 3.14 or earlier:** the server folders BDS Manager knows become instances with the name of their folder. Nothing is moved. Each starts with the choices you had, and the old settings file is kept as `Data\settings-before-instances.json`. See [Backups](#backups) for what happens to your backups.
 
@@ -542,6 +552,7 @@ Run `BDS-Manager.exe --minimized` to start it in the tray, for example from your
 | `src/BdsManager/MainForm.Instances.cs` | BDS Instance Manager: creating, opening and managing instances, and sorting older backups |
 | `src/BdsManager/NewInstanceDialog.cs`, `InstancesDialog.cs` | Its windows |
 | `src/BdsManager/Instances.cs` | The list of instances: names, folders, and what can be one |
+| `src/BdsManager/FolderTracker.cs` | Finds the folder of an instance again after it was moved |
 | `src/BdsManager/SettingsStore.cs` | Saves the settings of BDS Manager and of each instance, and turns older settings into instances |
 | `src/BdsManager/InstanceBackups.cs` | The backups folder of each instance |
 | `src/BdsManager/MainForm.Setup.cs` | Setting up a new server: download, install, quiet first run, then New World |

@@ -157,6 +157,109 @@ public sealed class InstancesTests : IDisposable
     }
 
     [Fact]
+    public void One_taken_off_the_list_is_not_found_again_until_it_is_opened()
+    {
+        var place = Path.Combine(_root, "Instances");
+        var a = Server(@"Instances\A");
+        var settings = new AppSettings { Instances = [] };
+        Assert.True(Instances.Discover(settings.Instances, place, settings.HiddenInstances));
+        Store.Remove(settings, [settings.Instances[0]]);
+        settings = Store.Load();
+        Assert.False(Instances.Discover(settings.Instances!, place, settings.HiddenInstances));
+        Store.Open(settings, a);
+        Assert.Empty(settings.HiddenInstances);
+
+        File.Delete(Path.Combine(a, "bedrock_server.exe")); // one set up there later is a new one
+        Store.Remove(settings, [settings.CurrentInstance!]);
+        Assert.Empty(settings.HiddenInstances);
+    }
+
+    [Fact]
+    public void A_moved_folder_is_found_again_with_everything_saved_for_it()
+    {
+        var a = Server("A", "World");
+        var settings = new AppSettings { Instances = [], PreviewServers = [a] };
+        var instance = Store.Open(settings, a)!;
+        settings.WorldSettings[Path.Combine(a, "worlds", "World")] = new() { ["gamemode"] = "creative" };
+        settings.WaitingPermissions[a] = new() { ["1"] = "operator" };
+        settings.BackupLocation = a;
+        Store.Save(settings);
+        Assert.Empty(Store.FollowMoved(settings)); // notes where it is
+        var b = Store.Open(settings, Server("B"))!;
+        settings.BackupLocation = Path.Combine(a, "backups here");
+        Directory.CreateDirectory(settings.BackupLocation);
+        Store.Save(settings);
+
+        var moved = Path.Combine(_root, "Instances", "Renamed");
+        Directory.CreateDirectory(Path.GetDirectoryName(moved)!);
+        Directory.Move(a, moved);
+        settings = Store.Load();
+        Assert.Single(Store.FollowMoved(settings));
+        Assert.False(Instances.Discover(settings.Instances!, Path.Combine(_root, "Instances"), settings.HiddenInstances));
+        Assert.Equal(Path.Combine(moved, "backups here"), settings.BackupLocation);
+        Assert.Equal([moved], settings.PreviewServers);
+        Store.Open(settings, moved);
+        Assert.Equal("A", settings.CurrentInstance!.Name);
+        Assert.Equal("creative", settings.WorldSettings[Path.Combine(moved, "worlds", "World")]["gamemode"]);
+        Assert.Equal(moved, Assert.Single(settings.WaitingPermissions).Key);
+        Assert.Equal(moved, settings.BackupLocation);
+
+        Directory.Delete(moved, recursive: true);
+        Assert.Empty(Store.FollowMoved(settings));
+        Assert.Equal(moved, settings.ServerDirectory);
+    }
+
+    [Fact]
+    public void One_found_under_another_name_goes_back_to_the_missing_instance()
+    {
+        var place = Path.Combine(_root, "Instances");
+        var settings = new AppSettings { Instances = [] };
+        Store.Open(settings, Server("BDS"));
+        settings.BackupsToKeep = 5;
+        Store.Save(settings);
+        Directory.Delete(Path.Combine(_root, "BDS"), recursive: true); // moved from another drive: a new folder to Windows
+        var found = Server(@"Instances\BDS");
+        Server(@"Instances\Other");
+        Instances.Discover(settings.Instances!, place, settings.HiddenInstances);
+        Assert.NotNull(Instances.Named(settings.Instances!, "BDS (2)"));
+
+        var missing = settings.CurrentInstance!;
+        Assert.Equal(found, Instances.LooksMoved(missing, settings.Instances!, place));
+        Instances.Named(settings.Instances!, "BDS (2)")!.LastOpened = DateTime.Now; // used as an instance of its own
+        Assert.NotEqual(found, Instances.LooksMoved(missing, settings.Instances!, place));
+        Store.Relocate(settings, missing, found);
+        Assert.Equal((found, 5), (Store.Load().ServerDirectory, Store.Load().BackupsToKeep));
+        Assert.Equal(["BDS", "Other"], settings.Instances!.Select(i => i.Name));
+        Assert.False(Instances.Discover(settings.Instances!, place, settings.HiddenInstances));
+        Store.Open(settings, null);
+        Store.Open(settings, found);
+        Assert.Equal(5, settings.BackupsToKeep);
+    }
+
+    [Fact]
+    public void Deleting_a_server_leaves_what_is_not_part_of_it()
+    {
+        var folder = Server("BDS", "World");
+        var backups = Path.Combine(folder, "world_backups");
+        Assert.Equal([folder], Instances.ToDelete(folder + "\\", [backups, Path.Combine(_root, "BDS 2")])); // neither is there
+        Backup(Path.Combine(backups, "BDS", "World"));
+        Server(@"BDS\tools\Other");
+        Assert.Equal([Path.Combine(folder, "bedrock_server.exe"), Path.Combine(folder, "worlds")],
+            Instances.ToDelete(folder, [backups, Path.Combine(folder, "tools", "Other"), _root])!.Order());
+        Assert.Null(Instances.ToDelete(folder, [folder]));
+    }
+
+    [Fact]
+    public void A_folder_that_is_more_than_a_server_is_never_deleted()
+    {
+        Assert.Null(Instances.ToDelete(Path.GetPathRoot(_root)!, []));
+        var profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        Assert.Null(Instances.ToDelete(profile, []));
+        Assert.Null(Instances.ToDelete(Path.Combine(profile, "Downloads"), []));
+        Assert.Null(Instances.ToDelete(Path.GetDirectoryName(profile)!, []));
+    }
+
+    [Fact]
     public void Settings_from_before_instances_become_instances()
     {
         var (current, other, gone) = (Server("BDS", "World"), Server("Beta", "World"), Path.Combine(_root, "Gone"));

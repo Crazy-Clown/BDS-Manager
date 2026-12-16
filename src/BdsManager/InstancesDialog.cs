@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 
 namespace BdsManager;
@@ -8,40 +9,43 @@ internal sealed record InstanceRow(string Name, string Folder, bool Preview, str
 
 /// <summary>
 /// Open Instance: lists the instances to choose one. Manage Instances: shows what each one is and whether its server is
-/// still there, and takes instances off the list. Both can also use a server that isn't listed.
+/// still there. Both can also use a server that isn't listed, and delete one. The window closes with what to do in
+/// <see cref="Action"/>; MainForm does it and shows the window again if there is more to choose.
 /// </summary>
 internal sealed class InstancesDialog : OreForm
 {
+    public enum Choice { None, Open, Add, Locate, Remove, DeleteFiles }
+
     private readonly OreListView _list = new() { MultiSelect = false, MinimumSize = new Size(0, 140) };
     private readonly Label _problem = new() { AutoSize = true, ForeColor = Ore.Red, Margin = new Padding(4, 8, 4, 0), UseMnemonic = false };
-    private readonly OreButton _open = new() { Text = T("Open Instance"), AutoSize = true };
-    private readonly OreButton _remove = new() { Text = T("Remove"), AutoSize = true, Kind = ButtonKind.Destructive };
-    private readonly OreButton _cancel = new() { Text = T("Cancel"), AutoSize = true, DialogResult = DialogResult.Cancel };
+    private readonly OreButton _open = new() { Text = T("Open Instance"), AutoSize = true, Kind = ButtonKind.Primary };
+    private readonly OreButton _delete = new() { Text = T("Delete…"), AutoSize = true, Kind = ButtonKind.Destructive };
+    private readonly OreButton _locate = new() { Text = T("Locate…"), AutoSize = true, AccessibleDescription = T("Choose where the folder of this instance is now") };
+    private readonly ContextMenuStrip _menu = new();
     private readonly bool _manage;
     private readonly string _instancesFolder;
-    private readonly Func<string, InstanceRow> _describe;
-    private readonly List<InstanceRow> _rows;
-    private readonly List<InstanceRow> _removed = [];
-    private readonly List<string> _added = [];
+    private readonly Func<Form, InstanceRow, Choice> _confirmDelete;
+    private readonly IReadOnlyList<InstanceRow> _rows;
 
-    /// <summary>The server folder of the instance to open. It may have no server in it, or not be in the list yet. Null if none was chosen.</summary>
-    public string? ChosenFolder { get; private set; }
+    /// <summary>What to do with <see cref="ChosenFolder"/>.</summary>
+    public Choice Action { get; private set; }
 
-    /// <summary>Folders of the instances taken off the list.</summary>
-    public IReadOnlyList<string> Removed => [.. _removed.Select(r => r.Folder)];
+    /// <summary>The server folder that was chosen. One to open may have no server in it, or not be in the list yet.</summary>
+    public string ChosenFolder { get; private set; } = "";
 
-    /// <summary>Folders of servers added to the list.</summary>
-    public IReadOnlyList<string> Added => _added;
+    /// <summary>With <see cref="Choice.Locate"/>: where the server of the missing instance in <see cref="ChosenFolder"/> is now.</summary>
+    public string LocatedFolder { get; private set; } = "";
 
     private InstanceRow? Selected => _list.SelectedItems.Count == 1 ? (InstanceRow)_list.SelectedItems[0].Tag! : null;
 
-    /// <param name="describe">What to show for a folder that isn't in the list.</param>
-    public InstancesDialog(IReadOnlyList<InstanceRow> rows, bool manage, string instancesFolder, Icon icon, Func<string, InstanceRow> describe)
+    /// <param name="select">The folder of the instance to select first.</param>
+    /// <param name="confirmDelete">Asks whether to take an instance off the list, or to delete its files too.</param>
+    public InstancesDialog(IReadOnlyList<InstanceRow> rows, bool manage, string instancesFolder, Icon icon, string? select, Func<Form, InstanceRow, Choice> confirmDelete)
     {
-        _rows = [.. rows];
+        _rows = rows;
         _manage = manage;
         _instancesFolder = instancesFolder;
-        _describe = describe;
+        _confirmDelete = confirmDelete;
         SuspendLayout();
         AutoScaleDimensions = new SizeF(96F, 96F);
         AutoScaleMode = AutoScaleMode.Dpi;
@@ -49,48 +53,48 @@ internal sealed class InstancesDialog : OreForm
         Icon = icon;
         MaximizeBox = MinimizeBox = ShowInTaskbar = false;
         StartPosition = FormStartPosition.Manual; // see OnLoad
-        ClientSize = new Size(1000, 480);
-        MinimumSize = new Size(980, 380);
+        ClientSize = new Size(1080, 480);
+        MinimumSize = new Size(1000, 380);
 
         _list.AccessibleName = T("Instances");
         _list.Columns.Add(T("Instance Name"), 200);
-        if (manage)
-        {
-            _list.Columns.Add(T("Server program"), 340);
-            _list.Columns.Add(T("Release"), 100);
-            _list.Columns.Add(T("Server version"), 120);
-        }
-        else
-        {
-            _list.Columns.Add(T("Folder"), 400);
-            _list.Columns.Add(T("Created"), 150);
-        }
+        _list.Columns.Add(manage ? T("Server program") : T("Folder"), 340);
+        _list.Columns.Add(T("Release"), 100);
+        _list.Columns.Add(T("Server version"), 120);
+        if (!manage) _list.Columns.Add(T("Created"), 150);
         _list.SelectedIndexChanged += (_, _) => UpdateButtons();
-        _list.DoubleClick += (_, _) => OpenSelected();
+        _list.DoubleClick += (_, _) =>
+        {
+            if (_locate.Visible) LocateSelected();
+            else OpenSelected();
+        };
+        _locate.Click += (_, _) => LocateSelected();
 
         _open.Click += (_, _) => OpenSelected();
-        _remove.Click += (_, _) => RemoveSelected();
-        _remove.Visible = manage;
+        _delete.Click += (_, _) => DeleteSelected();
+        _list.KeyDown += (_, e) => { if (e.KeyData == Keys.Delete) DeleteSelected(); };
+        BuildMenu();
+        _list.ContextMenuStrip = _menu;
         var browse = new OreButton { Text = T("Browse Folder…"), AutoSize = true, AccessibleDescription = T("Choose the folder of a server that isn't in the list") };
         browse.Click += (_, _) => BrowseFolder();
         var exe = new OreButton { Text = T("Choose bedrock_server.exe…"), AutoSize = true, AccessibleDescription = T("Choose the program of a server that isn't in the list") };
         exe.Click += (_, _) => BrowseExe();
-        var left = Flow(FlowDirection.LeftToRight, browse, exe, _remove);
+        var left = Flow(FlowDirection.LeftToRight, _open, browse, exe, _locate);
         FlowLayoutPanel right;
         if (manage)
         {
-            var close = new OreButton { Text = T("Close"), AutoSize = true, Kind = ButtonKind.Primary, DialogResult = DialogResult.OK };
-            right = Flow(FlowDirection.RightToLeft, _cancel, close, _open);
-            AcceptButton = close;
+            var close = new OreButton { Text = T("Close"), AutoSize = true, DialogResult = DialogResult.Cancel };
+            right = Flow(FlowDirection.RightToLeft, close, _delete);
+            AcceptButton = CancelButton = close;
         }
         else
         {
-            _open.Kind = ButtonKind.Primary;
-            right = Flow(FlowDirection.RightToLeft, _cancel, _open);
+            var cancel = new OreButton { Text = T("Cancel"), AutoSize = true, DialogResult = DialogResult.Cancel };
+            right = Flow(FlowDirection.RightToLeft, cancel, _delete);
             AcceptButton = _open;
+            CancelButton = cancel;
         }
         right.Anchor = AnchorStyles.Right;
-        CancelButton = _cancel;
 
         var bottom = new TableLayoutPanel { ColumnCount = 2, RowCount = 1, Dock = DockStyle.Fill, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Margin = new Padding(0, 10, 0, 0) };
         bottom.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -106,7 +110,7 @@ internal sealed class InstancesDialog : OreForm
         var intro = new Label
         {
             Text = manage
-                ? T("These are all the servers BDS Manager knows. Remove only takes an instance off this list when you click Close: no files are deleted.")
+                ? T("These are all the servers BDS Manager knows. Delete asks whether to take an instance off this list only, or to delete its files too.")
                 : T("Choose the instance to open. A server that isn't in the list can be opened by its folder or its bedrock_server.exe."),
             AutoSize = true, ForeColor = Ore.Muted, Margin = new Padding(4, 0, 4, 8),
         };
@@ -116,7 +120,7 @@ internal sealed class InstancesDialog : OreForm
         all.Controls.Add(bottom);
         all.SizeChanged += (_, _) => intro.MaximumSize = _problem.MaximumSize = new Size(all.ClientSize.Width - all.Padding.Horizontal - 8, 0);
         Controls.Add(all);
-        Fill(_rows.FirstOrDefault(r => !r.Loaded)?.Folder);
+        Fill(select ?? _rows.FirstOrDefault(r => !r.Loaded)?.Folder);
         ActiveControl = _list;
         ResumeLayout(performLayout: true);
     }
@@ -138,9 +142,9 @@ internal sealed class InstancesDialog : OreForm
             var valid = Instances.HasServer(row.Folder);
             if (!valid) missing++;
             var name = row.Loaded ? T($"{row.Name} (open now)") : row.Name;
-            var item = new ListViewItem(_manage
-                ? [name, Path.Combine(row.Folder, ServerInstaller.ServerExe), row.Preview ? T("Preview (beta)") : T("Official"), valid ? row.Version ?? T("Unknown") : T("Missing")]
-                : [name, row.Folder, row.Created?.ToString("g", CultureInfo.CurrentCulture) ?? "—"]) { Tag = row };
+            var item = new ListViewItem([name, _manage ? Path.Combine(row.Folder, ServerInstaller.ServerExe) : row.Folder,
+                row.Preview ? T("Preview (beta)") : T("Official"), valid ? row.Version ?? T("Unknown") : T("Missing")]) { Tag = row };
+            if (!_manage) item.SubItems.Add(row.Created?.ToString("g", CultureInfo.CurrentCulture) ?? "—");
             if (!valid) item.ForeColor = Ore.Red;
             _list.Items.Add(item);
             if (select != null && Instances.Same(row.Folder, select)) item.Selected = item.Focused = true;
@@ -151,34 +155,103 @@ internal sealed class InstancesDialog : OreForm
         _problem.Visible = missing > 0 || _rows.Count == 0;
         _problem.ForeColor = missing > 0 ? Ore.Red : Ore.Muted;
         _problem.Text = _rows.Count == 0 ? T("There are no instances yet.")
-            : _manage ? T($"Error: bedrock_server.exe is missing from {missing} instance(s), shown in red. Their folder was moved or deleted, or is on a drive that isn't connected. Remove takes the selected one off the list.")
-            : T($"bedrock_server.exe is missing from {missing} instance(s), shown in red. Their folder was moved or deleted, or is on a drive that isn't connected.");
+            : _manage ? T($"Error: bedrock_server.exe is missing from {missing} instance(s), shown in red. Their folder was moved or deleted, or is on a drive that isn't connected. Select one and use Locate if you know where it is now, or Remove to take it off the list.")
+            : T($"bedrock_server.exe is missing from {missing} instance(s), shown in red. Their folder was moved or deleted, or is on a drive that isn't connected. Select one and use Locate if you know where it is now.");
         UpdateButtons();
     }
 
     private void UpdateButtons()
     {
         _open.Enabled = Selected is { Loaded: false };
-        // The open instance stays listed while it works. One in the Instances folder would be found again straight away.
-        _remove.Enabled = Selected is { } row && (!Instances.HasServer(row.Folder) || !row.Loaded && !Instances.Inside(row.Folder, _instancesFolder));
-        _cancel.Visible = !_manage || _removed.Count + _added.Count > 0;
+        _delete.Enabled = Selected != null;
+        var missing = Selected is { } row && !Instances.HasServer(row.Folder);
+        _locate.Visible = missing;
+        _delete.Text = missing ? T("Remove") : T("Delete…"); // nothing to delete if it's missing
     }
 
     private void OpenSelected()
     {
         if (Selected is not { Loaded: false } row) return;
-        ChosenFolder = row.Folder;
+        Finish(Choice.Open, row.Folder);
+    }
+
+    private void Finish(Choice action, string folder)
+    {
+        (Action, ChosenFolder) = (action, folder);
         DialogResult = DialogResult.OK;
     }
 
-    private void RemoveSelected()
+    private void LocateSelected()
     {
-        if (Selected is not { } row || !_remove.Enabled) return;
-        var at = _rows.IndexOf(row);
-        _rows.Remove(row);
-        if (_added.RemoveAll(f => Instances.Same(f, row.Folder)) == 0) _removed.Add(row);
-        Fill(_rows.Count == 0 ? null : _rows[Math.Min(at, _rows.Count - 1)].Folder);
-        _list.Focus();
+        if (Selected is not { } row) return;
+        var name = row.Name;
+        using var dialog = new FolderBrowserDialog
+        {
+            Description = T($"Choose the folder where \"{name}\" is now"),
+            UseDescriptionForTitle = true,
+            ShowNewFolderButton = false,
+            SelectedPath = Directory.Exists(_instancesFolder) ? _instancesFolder : Path.GetDirectoryName(row.Folder) is { } parent && Directory.Exists(parent) ? parent : "",
+        };
+        if (dialog.ShowDialog(this) != DialogResult.OK) return;
+        if (Instances.Locate(dialog.SelectedPath) is not { } folder)
+        {
+            Prompt.Message(this, T($"There is no {ServerInstaller.ServerExe} in:\n{dialog.SelectedPath}"), TaskDialogIcon.Error);
+            return;
+        }
+        LocatedFolder = folder;
+        Finish(Choice.Locate, row.Folder);
+    }
+
+    private void DeleteSelected()
+    {
+        if (Selected is not { } row) return;
+        if (_confirmDelete(this, row) is var choice and not Choice.None) Finish(choice, row.Folder);
+    }
+
+    /// <summary>Right-click menu: what can be done with the instance under the mouse, or on the empty area with the list.</summary>
+    private void BuildMenu()
+    {
+        var open = new ToolStripMenuItem(T("Open Instance"), null, (_, _) => OpenSelected()) { Font = new Font(_menu.Font, FontStyle.Bold) };
+        var locate = new ToolStripMenuItem(T("Locate…"), null, (_, _) => LocateSelected());
+        var show = new ToolStripMenuItem(T("Open Folder"), null, (_, _) =>
+        {
+            if (Selected is { } row && Directory.Exists(row.Folder))
+                Process.Start(new ProcessStartInfo("explorer.exe", $"\"{row.Folder}\"") { UseShellExecute = true })?.Dispose();
+        });
+        var copy = new ToolStripMenuItem(T("Copy Path"), null, (_, _) =>
+        {
+            if (Selected is not { } row) return;
+            try { Clipboard.SetText(_manage ? Path.Combine(row.Folder, ServerInstaller.ServerExe) : row.Folder); }
+            catch (System.Runtime.InteropServices.ExternalException) { } // another program is using the clipboard
+        });
+        var delete = new ToolStripMenuItem(T("Delete…"), null, (_, _) => DeleteSelected());
+        var browse = new ToolStripMenuItem(T("Browse Folder…"), null, (_, _) => BrowseFolder());
+        var exe = new ToolStripMenuItem(T("Choose bedrock_server.exe…"), null, (_, _) => BrowseExe());
+        var line = new ToolStripSeparator();
+        _menu.Items.AddRange([open, locate, show, copy, line, delete, browse, exe]);
+        var clicked = false; // otherwise it was opened with the menu key, for the selected instance
+        _list.MouseDown += (_, e) => clicked = e.Button == MouseButtons.Right;
+        _menu.Opening += (_, _) =>
+        {
+            var at = _list.PointToClient(Cursor.Position);
+            var item = clicked ? _list.GetItemAt(at.X, at.Y) : null;
+            if (item != null) item.Selected = item.Focused = true;
+            var row = item != null || !clicked ? Selected : null;
+            clicked = false;
+            open.Visible = show.Visible = copy.Visible = line.Visible = delete.Visible = row != null;
+            browse.Visible = exe.Visible = row == null;
+            locate.Visible = row != null && !Instances.HasServer(row.Folder);
+            if (row == null) return;
+            open.Enabled = _open.Enabled;
+            show.Enabled = Directory.Exists(row.Folder);
+            delete.Text = _delete.Text;
+        };
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) _menu.Dispose();
+        base.Dispose(disposing);
     }
 
     private void BrowseFolder()
@@ -212,22 +285,8 @@ internal sealed class InstancesDialog : OreForm
             Prompt.Message(this, T($"There is no {ServerInstaller.ServerExe} in:\n{chosen}"), TaskDialogIcon.Error);
             return;
         }
-        folder ??= chosen; // BDS Manager offers to install a server there
-        if (!_manage)
-        {
-            ChosenFolder = folder;
-            DialogResult = DialogResult.OK;
-            return;
-        }
-        if (!_rows.Any(r => Instances.Same(r.Folder, folder)))
-        {
-            var back = _removed.Find(r => Instances.Same(r.Folder, folder));
-            if (back != null) _removed.Remove(back);
-            else _added.Add(folder);
-            _rows.Add(back ?? _describe(folder));
-        }
-        Fill(folder);
-        _list.Focus();
+        // In a folder without a server, BDS Manager offers to install one.
+        Finish(_manage ? Choice.Add : Choice.Open, folder ?? chosen);
     }
 
     protected override void OnLoad(EventArgs e)
