@@ -227,7 +227,7 @@ public sealed partial class MainForm
         }
 
         using var dialog = new NewWorldDialog(worldsDir, _appIcon, current,
-            _udpPortsBox.Text.Trim(), _localPortsBox.Text.Trim(), editWorld: name);
+            _network.Udp, _network.Local, editWorld: name);
         if (dialog.ShowDialog(this) != DialogResult.OK) return;
 
         var values = new Dictionary<string, string>(dialog.Settings);
@@ -236,7 +236,7 @@ public sealed partial class MainForm
 
         string Was(string key) => current.TryGetValue(key, out var v) ? v : "";
         var changes = values.Where(kv => Was(kv.Key) != kv.Value).ToList();
-        var portsDiffer = _udpPortsBox.Text.Trim() != dialog.UdpPorts || _localPortsBox.Text.Trim() != dialog.LocalPorts;
+        var portsDiffer = _network.Udp != dialog.UdpPorts || _network.Local != dialog.LocalPorts;
         if (changes.Count == 0 && !portsDiffer)
         {
             Log($"No settings changed for \"{name}\".");
@@ -319,18 +319,15 @@ public sealed partial class MainForm
         var oldPort = current.TryGetValue(ServerProperties.ServerPort, out var p) ? p : "";
         var newPort = values.TryGetValue(ServerProperties.ServerPort, out var n) ? n : oldPort;
         var portsChanged = oldPort != newPort ||
-                           _udpPortsBox.Text.Trim() != udpPorts || _localPortsBox.Text.Trim() != localPorts;
-        _udpPortsBox.Text = udpPorts;
-        _localPortsBox.Text = localPorts;
+                           _network.Udp != udpPorts || _network.Local != localPorts;
         if (udpPorts.Length > 0)
         {
             _settings.UdpPorts = udpPorts;
             _settings.LocalUdpPorts = localPorts.Length > 0 ? localPorts : null;
             SaveSettings();
         }
-        _serverPortBox.Text = newPort;
         RefreshWorld();
-        RefreshInternet();
+        RefreshInternet(reset: true);
         if (portsChanged) await UpdateFirewallAsync();
     }
 
@@ -755,7 +752,7 @@ public sealed partial class MainForm
         {
             // Now in server.properties. Only the seed is kept, in case another world is loaded before the server creates this one.
             var portsChanged = fresh.UdpPorts != null || fresh.Shared.ContainsKey(ServerProperties.ServerPort);
-            var (udp, local) = (fresh.UdpPorts ?? _udpPortsBox.Text.Trim(), fresh.LocalPorts ?? _localPortsBox.Text.Trim());
+            var (udp, local) = (fresh.UdpPorts ?? _network.Udp, fresh.LocalPorts ?? _network.Local);
             fresh.Shared = [];
             fresh.UdpPorts = fresh.LocalPorts = null;
             SaveSettings();

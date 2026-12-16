@@ -30,6 +30,7 @@ public sealed partial class MainForm
         public OreButton Down { get; } = new() { Text = T("Move Down"), AutoSize = true, Dock = DockStyle.Fill };
         public OreButton Toggle { get; } = new() { Text = T("Disable"), AutoSize = true, Dock = DockStyle.Fill };
         public OreButton Remove { get; } = new() { Text = T("Remove…"), AutoSize = true, Dock = DockStyle.Fill, Kind = ButtonKind.Destructive };
+        public OreButton OpenFolder { get; } = new() { Text = T("Open Pack Folder"), AutoSize = true, Dock = DockStyle.Fill };
         public TableLayoutPanel Buttons { get; }
         public OreSection Group { get; }
 
@@ -45,11 +46,11 @@ public sealed partial class MainForm
             if (kind == PackKind.Resource) List.Columns.Add(T("Subpack"), 100);
             List.Columns.Add(T("Folder"), 120);
 
-            // Two by two, so the four buttons take no more height than the list needs.
+            // Two by two, so the buttons take no more height than the list needs, and the wide one below them.
             Buttons = new TableLayoutPanel
             {
                 ColumnCount = 2,
-                RowCount = 2,
+                RowCount = 3,
                 AutoSize = true,
                 AutoSizeMode = AutoSizeMode.GrowAndShrink,
                 Margin = new Padding(6, 0, 0, 0),
@@ -60,6 +61,8 @@ public sealed partial class MainForm
             Buttons.Controls.Add(Toggle, 1, 0);
             Buttons.Controls.Add(Down, 0, 1);
             Buttons.Controls.Add(Remove, 1, 1);
+            Buttons.Controls.Add(OpenFolder, 0, 2);
+            Buttons.SetColumnSpan(OpenFolder, 2);
 
             var grid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1 };
             grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -118,6 +121,7 @@ public sealed partial class MainForm
             list.Up.Click += (_, _) => MovePack(list, -1);
             list.Down.Click += (_, _) => MovePack(list, +1);
             list.Remove.Click += async (_, _) => await RemovePackAsync(list);
+            list.OpenFolder.Click += (_, _) => OpenPackFolder(list);
             list.Toggle.Click += (_, _) => { if (list.Selected is { } p) SetPackEnabled(list, p, !p.Enabled); };
             // Ticking or unticking a pack enables or disables it. The tick itself follows from the file once it's
             // written (the list is filled again), so it is never left showing a state that wasn't saved.
@@ -271,6 +275,7 @@ public sealed partial class MainForm
         ui.Down.Enabled = !_busy && index >= 0 && index < ui.List.Items.Count - 1;
         ui.Remove.Enabled = !_busy && index >= 0;
         ui.Toggle.Enabled = !_busy && index >= 0;
+        ui.OpenFolder.Enabled = ui.Selected is { Folder: not null }; // a pack in the list whose files are gone has none
         ui.Toggle.Text = ui.Selected is { Enabled: false } ? T("Enable") : T("Disable");
     }
 
@@ -307,6 +312,18 @@ public sealed partial class MainForm
             Error((enabled ? T($"\"{pack.DisplayName}\" could not be enabled.") : T($"\"{pack.DisplayName}\" could not be disabled.")) + $"\n\n{ex.Message}");
             RefreshAddons();
         }
+    }
+
+    /// <summary>Shows the selected pack's files in Explorer.</summary>
+    private void OpenPackFolder(PackListUi ui)
+    {
+        if (ui.Selected is not { Folder: { } folder }) return;
+        if (!Directory.Exists(folder))
+        {
+            RefreshAddons(); // deleted or renamed meanwhile: the list shows what is there now
+            return;
+        }
+        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", $"\"{folder}\"") { UseShellExecute = true })?.Dispose();
     }
 
     private bool ServerIsRunning => _server.IsRunning || HasExternalServer();
@@ -632,6 +649,8 @@ public sealed partial class MainForm
         menu.Items.Add(new ToolStripMenuItem(T("Move Up"), null, (_, _) => ui.Up.PerformClick()) { Enabled = ui.Up.Enabled });
         menu.Items.Add(new ToolStripMenuItem(T("Move Down"), null, (_, _) => ui.Down.PerformClick()) { Enabled = ui.Down.Enabled });
         menu.Items.Add(new ToolStripMenuItem(ui.Toggle.Text, null, (_, _) => ui.Toggle.PerformClick()) { Enabled = ui.Toggle.Enabled });
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add(new ToolStripMenuItem(T("Open Pack Folder"), null, (_, _) => ui.OpenFolder.PerformClick()) { Enabled = ui.OpenFolder.Enabled });
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(new ToolStripMenuItem(T("Remove…"), null, (_, _) => ui.Remove.PerformClick()) { Enabled = ui.Remove.Enabled });
         menu.Closed += (_, _) => BeginInvoke(menu.Dispose);

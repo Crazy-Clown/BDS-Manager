@@ -51,7 +51,7 @@ internal static class Prompt
     }
 
     /// <summary>Asks about changes that aren't saved yet. True: apply them, false: discard them, null: go back to them.</summary>
-    public static bool? ApplyChanges(Form? owner, string heading, IReadOnlyList<string> changes)
+    public static bool? ApplyChanges(Form? owner, string heading, IReadOnlyList<string> changes, string note = "")
     {
         const int most = 10;
         if (changes.Count > most) changes = [.. changes.Take(most - 1), T($"and {changes.Count - most + 1} more")];
@@ -60,7 +60,7 @@ internal static class Prompt
         var answer = Show(owner, new TaskDialogPage
         {
             Heading = heading,
-            Text = T("These changes aren't saved yet:") + "\n\n" + string.Join("\n", changes),
+            Text = T("These changes aren't saved yet:") + "\n\n" + string.Join("\n", changes) + (note.Length > 0 ? "\n\n" + note : ""),
             Icon = TaskDialogIcon.Warning,
             Buttons = { apply, discard, TaskDialogButton.Cancel },
             DefaultButton = apply,

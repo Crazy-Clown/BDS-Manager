@@ -28,10 +28,12 @@ public sealed partial class MainForm
     private readonly OreButton _applyUdpPortsButton = new() { Text = T("Apply Ports"), AutoSize = true };
     private readonly OreButton _applyInternetButton = new()
     {
-        Text = T("Apply to server.properties"),
+        Text = T("Apply Settings"),
         AutoSize = true,
         Kind = ButtonKind.Primary,
     };
+    private readonly OreButton _resetNetworkButton = new() { Text = T("Reset to Current"), AutoSize = true, Enabled = false, Kind = ButtonKind.Caution };
+    private OrePage _networkTab = null!;
     private readonly Label _internetCurrent = ValueLabel();
     private readonly Label _forwardingNote = new()
     {
@@ -72,8 +74,9 @@ public sealed partial class MainForm
 
         AddRow(T("Local ports:"), Row(_localPortsBox, Hint(T("Optional: only if your router maps to other ports"))));
 
-        _applyInternetButton.Margin = new Padding(3, 8, 3, 3);
-        grid.Controls.Add(_applyInternetButton, 1, row++);
+        var applyRow = Row(_resetNetworkButton, _applyInternetButton);
+        applyRow.Margin = new Padding(0, 5, 0, 0);
+        grid.Controls.Add(applyRow, 1, row++);
 
         grid.Controls.Add(NameLabel(T("In server.properties:")), 0, row);
         grid.Controls.Add(_internetCurrent, 1, row++);
@@ -81,6 +84,7 @@ public sealed partial class MainForm
 
         _udpPortsBox.Text = _settings.UdpPorts ?? "";
         _localPortsBox.Text = _settings.LocalUdpPorts ?? "";
+        _network = new NetworkValues(_serverPortBox.Text, _udpPortsBox.Text, _localPortsBox.Text, "");
         _ipv6Radio.Checked = _settings.PublicIpV6;
         _ipv4Radio.Checked = !_settings.PublicIpV6;
         ShowIpPlaceholder();
@@ -95,6 +99,8 @@ public sealed partial class MainForm
         // The firewall's UDP rule follows these boxes, so show "out of date" as soon as they change.
         _udpPortsBox.TextChanged += (_, _) => RefreshFirewallStatus();
         _localPortsBox.TextChanged += (_, _) => RefreshFirewallStatus();
+        foreach (var box in new[] { _serverPortBox, _publicIpBox, _udpPortsBox, _localPortsBox }) box.TextChanged += (_, _) => UpdateNetworkReset();
+        _resetNetworkButton.Click += (_, _) => ResetNetworkBoxes();
         return Group(T("Public access"), grid);
     }
 
@@ -105,6 +111,90 @@ public sealed partial class MainForm
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         grid.Controls.Add(_forwardingNote, 0, 0);
         return Group(T("Router configuration requirements"), grid);
+    }
+
+    // ───────────────────────────── Changes not saved yet ─────────────────────────────
+
+    /// <summary>The settings in use, as the boxes on this page show them until they are edited. Local is blank if it is the same as Udp.</summary>
+    private sealed record NetworkValues(string Port, string Udp, string Local, string Ip);
+
+    private NetworkValues _network = new("", "", "", "");
+
+    private bool PortEdited => _serverPortBox.Text.Trim() != _network.Port;
+
+    private bool UdpEdited => !SamePorts(_udpPortsBox.Text, _network.Udp) ||
+                              !SamePorts(LocalOr(_localPortsBox.Text, _udpPortsBox.Text), LocalOr(_network.Local, _network.Udp));
+
+    /// <summary>An empty box isn't an edit: it means the address is looked up when the settings are applied.</summary>
+    private bool IpEdited => _publicIpBox.Text.Trim() is { Length: > 0 } typed && typed != _network.Ip && !UdpPortsSetting.SameIp(typed, _network.Ip);
+
+    private bool NetworkEdited => PortEdited || UdpEdited || IpEdited;
+
+    private static string LocalOr(string local, string udp) => string.IsNullOrWhiteSpace(local) ? udp : local;
+
+    private static bool SamePorts(string a, string b) =>
+        a.Trim() == b.Trim() || (UdpPortRange.TryParse(a, out var first, out _) && UdpPortRange.TryParse(b, out var second, out _) && first == second);
+
+    private void UpdateNetworkReset() => _resetNetworkButton.Enabled = !_busy && NetworkEdited;
+
+    /// <summary>Reset to Current: the boxes show the settings in use again.</summary>
+    private void ResetNetworkBoxes()
+    {
+        // An address of the other kind was detected or typed: back to the kind in use as well.
+        if (IpEdited && UdpPortsSetting.ParseIp(_network.Ip) is { } ip && UdpPortsSetting.IsIPv6(ip) != _settings.PublicIpV6)
+            (_settings.PublicIpV6 ? _ipv4Radio : _ipv6Radio).Checked = true;
+        RefreshInternet(reset: true);
+    }
+
+    /// <summary>
+    /// Asks what to do with edits on this page that aren't saved yet. False: stay, with the edits still in the boxes.
+    /// <paramref name="finish"/> is what is left to do once they are saved: the firewall rules, and offering a restart if asked to.
+    /// </summary>
+    private bool ConfirmNetworkChanges(out Func<bool, Task>? finish)
+    {
+        finish = null;
+        if (_busy || !NetworkEdited) return true; // while busy nothing can be applied: asked the next time
+        string Line(string label, string from, string to) =>
+            $"{label} {(from.Length > 0 ? from : T("(not set)"))} → {(to.Trim().Length > 0 ? to.Trim() : T("(not set)"))}";
+        var lines = new List<string>();
+        if (PortEdited) lines.Add(Line(T("Server port, TCP:"), _network.Port, _serverPortBox.Text));
+        if (IpEdited) lines.Add(Line(T("Public IP address:"), _network.Ip, _publicIpBox.Text));
+        if (!SamePorts(_udpPortsBox.Text, _network.Udp)) lines.Add(Line(T("UDP ports:"), _network.Udp, _udpPortsBox.Text));
+        if (!SamePorts(_localPortsBox.Text, _network.Local)) lines.Add(Line(T("Local ports:"), _network.Local, _localPortsBox.Text));
+        var ports = PortEdited || UdpEdited;
+        switch (Prompt.ApplyChanges(this, T("Apply your changes to the network settings?"), lines,
+                    ports ? T("The Windows Firewall rules are updated too. Windows may ask for permission.") : ""))
+        {
+            case null: return false;
+            case false:
+                ResetNetworkBoxes();
+                return true;
+        }
+        if (ReadPropertiesToChange() is not { } current || CollectNetworkChanges(current, editedOnly: true) is not { } changes ||
+            !SaveNetworkSettings(changes, "internet")) return false;
+        finish = async offerRestart =>
+        {
+            if (ports) await UpdateFirewallAsync(ask: false);
+            if (offerRestart) await OfferRestartAsync(T("apply the new network settings"));
+        };
+        return true;
+    }
+
+    /// <summary>Before another page is shown or the window is hidden. False to stay.</summary>
+    private bool LeaveNetworkSettings()
+    {
+        if (!ConfirmNetworkChanges(out var finish)) return false;
+        if (finish != null) BeginInvoke(async () => await finish(true)); // once the other page is shown
+        return true;
+    }
+
+    /// <summary>Before quitting. False to keep BDS Manager open.</summary>
+    private async Task<bool> ConfirmNetworkChangesAsync()
+    {
+        if (NetworkEdited) ShowMainWindow();
+        if (!ConfirmNetworkChanges(out var finish)) return false;
+        if (finish != null) await finish(false);
+        return true;
     }
 
     // ───────────────────────────── Server port (TCP) ─────────────────────────────
@@ -190,7 +280,8 @@ public sealed partial class MainForm
     /// Replaces BDS Manager's firewall rules: TCP for server-port as written in server.properties, and UDP for the
     /// range in this page's boxes. Shows a notice first, and Windows asks for permission if BDS Manager isn't an administrator.
     /// </summary>
-    private async Task UpdateFirewallAsync()
+    /// <param name="ask">False if the user has just agreed to it: then only Windows asks for permission.</param>
+    private async Task UpdateFirewallAsync(bool ask = true)
     {
         if (ServerExePath is not { } program)
         {
@@ -226,7 +317,7 @@ public sealed partial class MainForm
             Buttons = { update, TaskDialogButton.Cancel },
             DefaultButton = update,
         };
-        if (Prompt.Show(this, page) != update)
+        if (ask && Prompt.Show(this, page) != update)
         {
             Log("Windows Firewall rules were not updated.");
             RefreshInternet();
@@ -369,7 +460,6 @@ public sealed partial class MainForm
                 var backup = ServerProperties.Update(path, changes, backupDir);
                 Log($"Automatic public IP update: set {Describe(changes, ", ")} (ports unchanged). Previous file saved to {backup}" +
                     (_server.IsRunning || HasExternalServer() ? ". Restart the server when convenient so players can use the new address." : ""));
-                if (!_publicIpBox.Focused) _publicIpBox.Text = ip.ToString();
                 RefreshInternet();
             }
             _settings.LastPublicIpCheck = DateTime.Now;
@@ -447,48 +537,77 @@ public sealed partial class MainForm
         }
         var moved = changes.ContainsKey(ServerProperties.ServerPublicIp)
             ? T($"The public IP moves from {ServerProperties.ServerUdpPorts} to its own setting. ") : "";
-        await WriteNetworkSettingsAsync(changes, ports, localPorts, T("Change the UDP ports?"), moved, "udp-ports", T("use the new ports"));
+        await WriteNetworkSettingsAsync(changes, T("Change the UDP ports?"), moved, "udp-ports", T("use the new ports"));
     }
 
-    /// <summary>Apply to server.properties: writes the public IP and the ports.</summary>
-    private async Task ApplyInternetSettingsAsync()
+    /// <summary>
+    /// What to write for what is in the boxes: all of it, or only what was edited. Null (after saying why) if something can't be used.
+    /// </summary>
+    private Dictionary<string, string>? CollectNetworkChanges(Dictionary<string, string> current, bool editedOnly)
     {
-        if (_busy || ReadPropertiesToChange() is not { } current || !TryGetTypedPorts(out var ports, out var localPorts)) return;
-
-        IPAddress? ip;
-        if (string.IsNullOrWhiteSpace(_publicIpBox.Text))
+        var changes = new Dictionary<string, string>();
+        if (PortEdited)
         {
-            ip = await DetectPublicIpAsync();
-            if (ip == null) return;
+            if (!int.TryParse(_serverPortBox.Text.Trim(), out var port) || port is < 1 or > 65535)
+            {
+                Info(T("The server port must be a number from 1 to 65535 (the default is 19132)."));
+                _serverPortBox.Focus();
+                return null;
+            }
+            changes[ServerProperties.ServerPort] = port.ToString();
         }
-        else
+        // Without UDP ports, the other settings can still be applied.
+        if (UdpEdited || (!editedOnly && (_udpPortsBox.Text.Trim().Length > 0 || !NetworkEdited)))
         {
-            ip = UdpPortsSetting.ParseIp(_publicIpBox.Text);
-            if (ip == null || UdpPortsSetting.IsIPv6(ip) != _settings.PublicIpV6)
+            if (!TryGetTypedPorts(out var ports, out var localPorts)) return null;
+            foreach (var (key, value) in UdpPortsSetting.PortChanges(current, ports, localPorts)) changes[key] = value;
+        }
+        if (editedOnly ? IpEdited : _publicIpBox.Text.Trim().Length > 0)
+        {
+            if (UdpPortsSetting.ParseIp(_publicIpBox.Text) is not { } ip || UdpPortsSetting.IsIPv6(ip) != _settings.PublicIpV6)
             {
                 Info(_settings.PublicIpV6
                     ? T("Enter a public IPv6 address (such as 2001:db8::10), click Detect Public IP, or choose IPv4.")
                     : T("Enter a valid IPv4 address (such as 203.0.113.10), click Detect Public IP, or choose IPv6."));
                 _publicIpBox.Focus();
-                return;
+                return null;
             }
+            foreach (var (key, value) in UdpPortsSetting.IpChanges(current, ip)) changes.TryAdd(key, value);
+            changes[ServerProperties.ServerPublicIp] = ip.ToString();
         }
+        return changes;
+    }
 
-        var changes = UdpPortsSetting.PortChanges(current, ports, localPorts);
-        changes[ServerProperties.ServerPublicIp] = ip.ToString();
-        await WriteNetworkSettingsAsync(changes, ports, localPorts,
+    /// <summary>Apply Settings: writes the server port, the public IP and the UDP ports.</summary>
+    private async Task ApplyInternetSettingsAsync()
+    {
+        if (_busy || ReadPropertiesToChange() is not { } current) return;
+        if (string.IsNullOrWhiteSpace(_publicIpBox.Text) && await DetectPublicIpAsync() == null && !NetworkEdited) return;
+        if (CollectNetworkChanges(current, editedOnly: false) is not { } changes) return;
+        if (changes.All(kv => current.TryGetValue(kv.Key, out var value) && value.Trim() == kv.Value))
+        {
+            Info(T($"{Describe(changes, "\n")}\n\nis already set in {ServerProperties.FileName}."));
+            return;
+        }
+        await WriteNetworkSettingsAsync(changes,
             T($"Update {ServerProperties.FileName} so players can connect over the internet?"),
             _settings.PublicIpV6 ? T("The server takes one public address. With an IPv6 address, players who only have IPv4 may not be able to join. ") : "",
             "internet", T("apply the new network settings"));
     }
 
     /// <summary>Asks, writes the settings (keeping a backup), then updates the firewall rules and offers a restart.</summary>
-    private async Task WriteNetworkSettingsAsync(Dictionary<string, string> changes, UdpPortRange ports, UdpPortRange localPorts,
-        string question, string note, string backupName, string restartPurpose)
+    private async Task WriteNetworkSettingsAsync(Dictionary<string, string> changes, string question, string note, string backupName, string restartPurpose)
     {
         if (Ask(T($"{question}\n\n    {Describe(changes, "\n    ")}\n\n{note}A backup of {ServerProperties.FileName} is kept.")) != DialogResult.Yes)
             return;
+        if (!SaveNetworkSettings(changes, backupName)) return;
+        await UpdateFirewallAsync();
+        await OfferRestartAsync(restartPurpose);
+    }
 
+    /// <summary>Writes the settings to server.properties, keeping a backup. False, after saying why, if that didn't work.</summary>
+    private bool SaveNetworkSettings(Dictionary<string, string> changes, string backupName)
+    {
         try
         {
             var backup = ServerProperties.Update(PropertiesPath!, changes, PropertiesBackupDirectory(backupName));
@@ -497,15 +616,16 @@ public sealed partial class MainForm
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             Error(T($"Could not update {ServerProperties.FileName}.\n\n{ex.Message}"));
-            return;
+            return false;
         }
-
-        _settings.UdpPorts = ports.ToString();
-        _settings.LocalUdpPorts = string.IsNullOrWhiteSpace(_localPortsBox.Text) ? null : localPorts.ToString();
-        SaveSettings();
+        if (changes.ContainsKey(ServerProperties.ServerUdpPorts) && UdpPortRange.TryParse(_udpPortsBox.Text, out var ports, out _))
+        {
+            _settings.UdpPorts = ports.ToString();
+            _settings.LocalUdpPorts = UdpPortRange.TryParse(_localPortsBox.Text, out var localPorts, out _) ? localPorts.ToString() : null;
+            SaveSettings();
+        }
         RefreshInternet();
-        await UpdateFirewallAsync();
-        await OfferRestartAsync(restartPurpose);
+        return true;
     }
 
     /// <summary>After a server.properties change: restart a server we run, or remind about one we don't.</summary>
@@ -531,7 +651,8 @@ public sealed partial class MainForm
         }
     }
 
-    private void RefreshInternet()
+    /// <summary>Shows the settings in server.properties. Boxes the user has edited keep what was typed, unless <paramref name="reset"/>.</summary>
+    private void RefreshInternet(bool reset = false)
     {
         Dictionary<string, string> props = new(StringComparer.OrdinalIgnoreCase);
         if (PropertiesPath is { } path && File.Exists(path))
@@ -546,16 +667,18 @@ public sealed partial class MainForm
         props.TryGetValue(ServerProperties.ServerPublicIp, out var publicIpValue);
         var serverPort = props.TryGetValue(ServerProperties.ServerPort, out var p) && p.Length > 0 ? p : DefaultServerPort.ToString();
 
-        // The port box shows what server.properties says unless the user is in the middle of typing a new one.
-        if (!_serverPortBox.Focused) _serverPortBox.Text = serverPort;
         _internetCurrent.Text =
             $"{ServerProperties.ServerPort}={serverPort}   " + $"{ServerProperties.ServerPublicIp}={(string.IsNullOrWhiteSpace(publicIpValue) ? T("(not set)") : publicIpValue)}\n" + $"{ServerProperties.ServerUdpPorts}={(string.IsNullOrEmpty(udpValue) ? T("(not set)") : udpValue)}";
         var publicAddress = UdpPortsSetting.ParseIp(publicIp);
         var isIPv6 = publicAddress != null && UdpPortsSetting.IsIPv6(publicAddress);
-        if (_publicIpBox.Text.Length == 0 && publicAddress != null && isIPv6 == _settings.PublicIpV6) _publicIpBox.Text = publicAddress.ToString();
-        if (_udpPortsBox.Text.Length == 0 && !string.IsNullOrEmpty(udpPorts)) _udpPortsBox.Text = udpPorts;
-        if (_localPortsBox.Text.Length == 0 && !string.IsNullOrEmpty(localPorts) && localPorts != udpPorts)
-            _localPortsBox.Text = localPorts;
+        var (port, udp, address) = (reset || !PortEdited, reset || !UdpEdited, reset || !IpEdited); // the boxes to fill
+        _network = string.IsNullOrEmpty(udpPorts) // not in the file: the ones used before
+            ? new NetworkValues(serverPort, _settings.UdpPorts ?? "", _settings.LocalUdpPorts ?? "", publicAddress?.ToString() ?? "")
+            : new NetworkValues(serverPort, udpPorts, string.IsNullOrEmpty(localPorts) || localPorts == udpPorts ? "" : localPorts, publicAddress?.ToString() ?? "");
+        if (port && _serverPortBox.Text != _network.Port) _serverPortBox.Text = _network.Port;
+        if (udp && (reset || UdpEdited)) (_udpPortsBox.Text, _localPortsBox.Text) = (_network.Udp, _network.Local);
+        var shownIp = publicAddress != null && isIPv6 == _settings.PublicIpV6 ? _network.Ip : "";
+        if (address && _publicIpBox.Text != shownIp) _publicIpBox.Text = shownIp;
 
         var localIp = NetworkInfo.GetLocalIPv4()?.ToString() ?? T("this PC");
         var ports = string.IsNullOrEmpty(udpPorts) ? "" :
@@ -572,6 +695,7 @@ public sealed partial class MainForm
         var hasProperties = !_busy && PropertiesPath is { } pp && File.Exists(pp);
         _applyInternetButton.Enabled = _applyPortButton.Enabled = _applyUdpPortsButton.Enabled = hasProperties;
         _firewallButton.Enabled = !_busy && ServerDirectory != null;
+        UpdateNetworkReset();
     }
 
     /// <summary>Shows the rules BDS Manager last created, and whether they still match the current ports.</summary>

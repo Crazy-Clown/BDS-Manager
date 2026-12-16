@@ -238,7 +238,7 @@ public sealed partial class MainForm : OreForm
         _tabs.Add(_worldsTab = BuildWorldsTab());
         _tabs.Add(_permissionsTab = TabWith(T("Permissions"), OreIcons.Permissions, BuildPermissionsGroups()));
         _tabs.Add(BuildAddonsTab());
-        _tabs.Add(TabWith(T("Public Access"), OreIcons.PublicAccess, BuildInternetGroup(), BuildRouterGroup()));
+        _tabs.Add(_networkTab = TabWith(T("Public Access"), OreIcons.PublicAccess, BuildInternetGroup(), BuildRouterGroup()));
         _tabs.Add(BuildBackupsTab());
         _tabs.Add(_aboutTab = BuildAboutTab());
         BuildShell();
@@ -388,7 +388,7 @@ public sealed partial class MainForm : OreForm
         if (!_exiting && e.CloseReason == CloseReason.UserClosing)
         {
             e.Cancel = true;
-            if (_playersPanel?.ConfirmLeave() != false) HideToTray();
+            if (_playersPanel?.ConfirmLeave() != false && LeaveNetworkSettings()) HideToTray();
             return;
         }
 
@@ -423,7 +423,7 @@ public sealed partial class MainForm : OreForm
             return;
         }
 
-        if (!ConfirmPlayerChanges()) return;
+        if (!ConfirmPlayerChanges() || !await ConfirmNetworkChangesAsync()) return;
 
         if (_server.IsRunning)
         {
@@ -456,7 +456,7 @@ public sealed partial class MainForm : OreForm
             Info(T("Please wait for the current download or install to finish before quitting."));
             return;
         }
-        if (!ConfirmPlayerChanges()) return;
+        if (!ConfirmPlayerChanges() || !await ConfirmNetworkChangesAsync()) return;
         if (ConfirmStopAndQuit() is not { } warned)
         {
             Log("Stop Server and Quit cancelled.");
@@ -1011,7 +1011,7 @@ public sealed partial class MainForm : OreForm
         List<string> taken = [.. NewWorlds.Names(_settings.NewWorlds, worldsDir)];
         if (!afterSetUp && !string.IsNullOrEmpty(oldName)) taken.Add(oldName); // in the list too, even if the server hasn't created it
         using var dialog = new NewWorldDialog(worldsDir, _appIcon, start,
-            _udpPortsBox.Text.Trim(), _localPortsBox.Text.Trim(), remembered, taken: taken);
+            _network.Udp, _network.Local, remembered, taken: taken);
         if (dialog.ShowDialog(this) != DialogResult.OK) return;
         var name = dialog.WorldName;
         var folder = Path.Combine(worldsDir, name);
@@ -1019,7 +1019,7 @@ public sealed partial class MainForm : OreForm
         // server.properties is for the world being played, so the choices wait until this one is loaded.
         var chosen = new Dictionary<string, string>(dialog.Settings);
         AddUdpPorts(dialog, current, chosen);
-        var portsDiffer = _udpPortsBox.Text.Trim() != dialog.UdpPorts || _localPortsBox.Text.Trim() != dialog.LocalPorts;
+        var portsDiffer = _network.Udp != dialog.UdpPorts || _network.Local != dialog.LocalPorts;
         var world = new NewWorld
         {
             Seed = dialog.Seed,

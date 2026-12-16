@@ -40,7 +40,7 @@ public sealed partial class MainForm
             (_header.Height - LogicalToDeviceUnits(6) - _appUpdateNotice.Height) / 2);
 
         _tabs.SelectedIndexChanged += (_, _) => ShowPage();
-        _tabs.MayLeave = _ => _playersPanel?.ConfirmLeave() ?? true;
+        _tabs.MayLeave = page => (_playersPanel?.ConfirmLeave() ?? true) && (page != _networkTab || LeaveNetworkSettings());
         _tabs.LeaveRefused += (_, _) => BeginInvoke(() =>
         {
             ShowPage(); // the sidebar has moved on already

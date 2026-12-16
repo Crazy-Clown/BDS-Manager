@@ -249,9 +249,9 @@ server-udp-ports=19135-19155
 
 If the local ports differ, both ranges are written (`server-udp-ports=21200-21220:19135-19155`, public then local). Older files with the IP in front of the ports still work in BDS Manager; the IP moves to `server-public-ip` the next time the IP or the ports are written, because the server refuses to start with two different addresses.
 
-- **Detect Public IP** looks up your address (via api.ipify.org, with checkip.amazonaws.com and icanhazip.com as fallbacks). **Address type** (**IPv4** or **IPv6**) chooses which kind of address is looked up and applied (IPv4 unless you change it; IPv6 uses api6.ipify.org, ipv6.icanhazip.com and v6.ident.me). You can also type it in. It fills in the box; **Apply to server.properties** writes it.
+- **Detect Public IP** looks up your address (via api.ipify.org, with checkip.amazonaws.com and icanhazip.com as fallbacks). **Address type** (**IPv4** or **IPv6**) chooses which kind of address is looked up and applied (IPv4 unless you change it; IPv6 uses api6.ipify.org, ipv6.icanhazip.com and v6.ident.me). You can also type it in. It fills in the box; **Apply Settings** writes it.
   - Both kinds go in `server-public-ip`, which holds one address. With an IPv6 address there, players who only have IPv4 may not be able to join, so IPv4 suits most servers.
-  - Switching doesn't change `server.properties` by itself; click **Apply to server.properties**. If automatic updates are on, the next check writes the kind you chose.
+  - Switching doesn't change `server.properties` by itself; click **Apply Settings**. If automatic updates are on, the next check writes the kind you chose.
   - An IPv6 address belongs to one PC, so detect it on the PC that runs the server. Allow the ports in the router's IPv6 firewall instead of forwarding them. Windows may use a temporary IPv6 address that changes regularly; if so, type in the PC's permanent one and leave automatic updates off.
 - **Keep the public IP up to date automatically** (off by default): when ticked, BDS Manager looks up your public IP each time it starts and every 24 hours while it runs. If the IP has changed, it updates `server-public-ip` silently (uncommenting the line if needed), without asking. When unticked, `server-public-ip` is never changed automatically. (BDS Manager still looks up the IP once when it starts, only to show it on the **About** page.)
   - Only the IP is changed. The UDP port ranges are kept exactly as they are written, `server-port` is never touched, and no firewall rules are changed.
@@ -260,14 +260,16 @@ If the local ports differ, both ranges are written (`server-udp-ports=21200-2122
 - **UDP ports** takes a range such as `19135-19155`, or a single port.
 - **Local ports** is optional. Leave it blank to use the same range, or enter a range of the same size if your router maps to different ports on this PC.
 - **Apply Ports**, beside the UDP ports, writes only `server-udp-ports`, without looking up the public IP.
-- **Apply to server.properties** writes both the public IP and the ports.
-- Both ask first, uncomment the settings' lines in place and back up `server.properties`. If a setting is on more than one line, the extra lines are commented out. An existing backup copy is never overwritten.
+- **Apply Settings** writes everything on the page that goes in `server.properties`: the server port, the public IP and the UDP ports.
+- **Reset to Current**, the orange button beside it, puts the settings in use back in the boxes. It lights up once you change something.
+- **If you leave the page with changes you haven't applied** (or close the window, or quit), BDS Manager lists them and asks whether to apply or discard them, or to stay (**Cancel**). Applying them also updates the firewall rules if a port changed; Windows may ask for permission.
+- **Apply Ports** and **Apply Settings** ask first, uncomment the settings' lines in place and back up `server.properties`. If a setting is on more than one line, the extra lines are commented out. An existing backup copy is never overwritten.
 
 **Server port, TCP** shows `server-port` (19132 by default). **Apply Port** asks for confirmation, then writes `server-port=` immediately, backing up the file first.
 
 #### Windows Firewall
 
-After every port change (**Apply Port**, **Apply Ports** or **Apply to server.properties**), BDS Manager updates two inbound allow rules. You can also click **Update Firewall Rules** at any time.
+After every port change (**Apply Port**, **Apply Ports**, **Apply Settings**, or applying when you leave the page), BDS Manager updates two inbound allow rules. You can also click **Update Firewall Rules** at any time.
 
 | Rule name | Protocol and ports | Taken from |
 | --- | --- | --- |
@@ -403,7 +405,7 @@ The **Add-ons** page imports resource packs and behavior packs into the active w
 ]
 ```
 
-**Resource packs** and **Behavior packs** list the world's packs with their name (read from the pack's language file), version, subpack and folder. The top pack loads first. Select one and click **Move Up** or **Move Down** (or press Alt+↑ / Alt+↓) to change the order; the JSON file is rewritten in the new order straight away. **Remove…** (or Delete) takes the pack out of the list and moves its folders to the Recycle Bin, after asking. The server's copy is kept if another world also uses the pack.
+**Resource packs** and **Behavior packs** list the world's packs with their name (read from the pack's language file), version, subpack and folder. The top pack loads first. Select one and click **Move Up** or **Move Down** (or press Alt+↑ / Alt+↓) to change the order; the JSON file is rewritten in the new order straight away. **Remove…** (or Delete) takes the pack out of the list and moves its folders to the Recycle Bin, after asking. The server's copy is kept if another world also uses the pack. **Open Pack Folder** shows the selected pack's files in Explorer; it is gray if no pack is selected or its folder can't be found.
 
 Add-ons often come as a behavior pack and a resource pack that need each other, linked by the `dependencies` in their `manifest.json` files. When you remove a pack that is linked to another pack in the world (in either direction), the confirmation lists the linked packs, and **Also remove the linked pack** (ticked by default) removes them in the same step. Untick it to remove only the pack you selected.
 
@@ -425,7 +427,7 @@ Add-ons often come as a behavior pack and a resource pack that need each other, 
 
 Commas go only between enabled packs, so the file is always valid for the server. Linked packs are switched together: disabling (or enabling) a behavior pack also disables (or enables) the resource pack it's linked to, and the other way round, and a message lists what else changed.
 
-**Right-click a pack** for a menu with the same actions as the buttons: **Move Up**, **Move Down**, **Disable** (or **Enable**) and **Remove…**. A pack that has more than one subpack also gets **Change Subpack…** at the top. Packs without subpacks, such as behavior packs, don't get it.
+**Right-click a pack** for a menu with the same actions as the buttons: **Move Up**, **Move Down**, **Disable** (or **Enable**), **Open Pack Folder** and **Remove…**. A pack that has more than one subpack also gets **Change Subpack…** at the top. Packs without subpacks, such as behavior packs, don't get it.
 - **Change Subpack…** asks which subpack to use, starting from the current one, and writes it as `subpack` in the pack's line. The line keeps its place in the list, and a disabled pack stays disabled.
 - If a linked pack (the other half of the add-on) has subpacks too, you're then asked about it as well. Each one can be changed or kept.
 - The keyboard's menu key (or Shift+F10) opens the same menu.
