@@ -97,7 +97,7 @@ public sealed class BackupProgressForm : OreForm, IProgress<BackupProgress>
         _mirror?.Invoke(progress);
     }
 
-    private static string FormatBytes(long bytes) => bytes switch
+    internal static string FormatBytes(long bytes) => bytes switch
     {
         >= 1L << 30 => T($"{bytes / (double)(1L << 30):N2} GB"),
         >= 1L << 20 => T($"{bytes / (double)(1L << 20):N1} MB"),

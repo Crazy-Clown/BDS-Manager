@@ -1031,6 +1031,7 @@ public sealed partial class MainForm : OreForm
         WorldSettings.Remember(_settings.WorldSettings, folder, chosen);
         WorldPlayers.Remove(_settings.WorldPlayers, folder); // of an earlier world with this name
         WorldPlayers.Remove(_settings.WorldJoined, folder);
+        ImportedWorlds.Remove(_settings.ImportedWorlds, folder);
         _settings.NewWorldSettings = new Dictionary<string, string>(dialog.Settings); // the form's starting values next time
         SaveSettings();
         Log($"New world \"{name}\" added (seed: {(world.Seed.Length == 0 ? "random" : world.Seed)}). Its settings are used once it is loaded.");

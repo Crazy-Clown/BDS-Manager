@@ -165,7 +165,7 @@ The **Worlds** page lists every world in your `worlds` folder:
 | World Name | The world's folder name. The active world (`level-name`) is in bold. |
 | Status | **Running**: the server BDS Manager runs has this world open. **Loaded**: the active world, played the next time the server starts. **Not loaded yet**: a new world. Other worlds show nothing. It changes as soon as the server starts or stops. |
 | Seed | The world's seed, read from its `level.dat`. A world the server hasn't created yet shows `level-seed` from `server.properties`, or "Random". |
-| Created | When the world's folder was created. |
+| Created | When the world's folder was created. For an imported world, when it was imported. |
 | Last played | When the server last saved the world, from `LastPlayed` in its `level.dat`. |
 | Last backup | The newest backup and how many there are, or "No backups". |
 
@@ -175,7 +175,7 @@ The **Worlds** page lists every world in your `worlds` folder:
 
 **Each world has its own gameplay settings:** game mode, force game mode, difficulty, cheats, default player permission, force texture packs, view distance and tick distance. The server has one `server.properties` for all worlds, so BDS Manager notes these settings (in `Data\settings.json`) when you leave a world, and puts them back when you load it again. The message after loading lists what changed. A world you load for the first time since this was added has nothing noted yet; it starts with the settings in use, and you can change them with **Edit World…**. The server name, max players and ports are shared by all worlds. The allowlist and permissions are too, unless you [give each world its own](#permissions-allowlist-players-and-kicking).
 
-A new world you haven't loaded yet is listed in gray with the status "Not loaded yet" (see [New worlds](#new-worlds)). Once loaded, it shows "Created on next start" until the server has started with it. **Refresh** (at the top right, beside the active world) re-reads the folder. Pop-up windows and prompts open in the middle of BDS Manager, or in the middle of the screen when it's in the tray.
+A new world you haven't loaded yet is listed in gray with the status "Not loaded yet" (see [New worlds](#new-worlds)). Once loaded, it shows "Created on next start" until the server has started with it. The list keeps itself up to date: a world or backup that is added, removed or changed outside BDS Manager shows up within a couple of seconds. Pop-up windows and prompts open in the middle of BDS Manager, or in the middle of the screen when it's in the tray.
 
 The buttons under the list are in two rows of equal width:
 
@@ -187,10 +187,24 @@ The buttons under the list are in two rows of equal width:
 **Back Up World** works like **Back Up Now** on the Backups page, but for the selected world. For the active world it makes a live backup if the server is running. A world that isn't active isn't in use by the server, so its files are copied directly, even while the server runs. Each world's backups appear in the Backups list under its own name, with the usual full and incremental chain.
 
 **Right-click menus:**
-- Right-click a world to select it and choose **Start World**, **Stop World**, **Load World**, **Open World Folder**, **Edit World…**, **Back Up World** or **Delete World…**. **Load World** is greyed out for the world that's already loaded. **Edit World…** is available only for the active world, because it edits `server.properties`.
+- Right-click a world to select it and choose **Start World**, **Stop World**, **Load World**, **Open World Folder**, **Edit World…**, **Back Up World**, **Export World…** or **Delete World…**. **Load World** is greyed out for the world that's already loaded. **Edit World…** is available only for the active world, because it edits `server.properties`.
 - **Start World** starts the server with that world. If it isn't the active world, it's loaded first with its own settings; if the server is running another world, you're asked before that one is stopped. **Stop World** is available for the world the server is running, and stops the server safely, with the usual warning if players are online.
-- Right-click the empty area of the list for **Refresh** and **New World…**, which opens the New World form.
+- Right-click the empty area of the list, or anywhere else on the page, for **New World…**, **Import Local World…** and **Import World…**. Both import items are in a world's own menu too.
 - The keyboard's menu key (or Shift+F10) opens the same menus.
+
+**To import a world**, click **Import World…** (at the top right) and choose a `.mcworld` file, or a `.zip` of a world.
+- BDS Manager looks at what's in the file, not at its name. Resource packs, behavior packs, Java Edition worlds and damaged or incomplete worlds are refused, with the reason.
+- You see what the file holds and can change the world's name. An existing world is never replaced.
+- Resource and behavior packs that come with the world are put in the world's folder and copied to the server's `resource_packs` and `behavior_packs` folders. If the world uses packs that aren't in the file, you're told.
+- The world's own game mode, difficulty and cheats setting are used when you load it.
+- **Player data isn't carried over.** Everyone starts without their items, XP and ender chest. To keep items, open the world offline first, put them in a normal chest and export it again; then collect them from the chest on the server.
+- Afterwards you can load the world straight away. From there it works as for a new world: you're asked which players may join if each world has its own allowlist, and whether to start the server.
+
+**To import a world from Minecraft on the same PC**, click **Import Local World…**. It lists the worlds Minecraft has for the Windows user who is signed in (Minecraft for Windows, its older Microsoft Store version and Minecraft Preview), with the one played last on top. Choose one, and it's copied to the server under its own name, with the packs it uses. The original isn't changed. Everything else works as above, including the note about player data. Quit the world in Minecraft first. The button is only there if Minecraft is installed on this PC.
+
+If other people sign in to this PC with their own Windows account, the list has an **Other Windows Users…** button that adds their worlds. Windows keeps each user's files private, so it asks for administrator permission first. A separate helper then looks for the worlds and copies the one you choose; BDS Manager itself keeps running without administrator rights.
+
+**To play a world on another PC**, select it and click **Export World…**. It's saved as a `.mcworld` file with its packs, including packs that are only in the server's folders. Double-click the file on the other PC and Minecraft imports it. The world must not be in use: if the server is running it, the server is stopped safely first. Player data isn't carried over here either, so put items in a normal chest before you export.
 
 **To delete a world**, select it and click **Delete World…** (or press Delete). You're asked twice:
 1. The first prompt shows the world's details and has **Back up this world before deleting it** ticked. If it's the active world, or the server is running it, the prompt says so.

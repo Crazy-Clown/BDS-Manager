@@ -688,7 +688,7 @@ public static partial class WorldBackup
         CopyAndHash(input, Stream.Null, length, ct);
 
     /// <summary>ZIP entries hold local times from 1980 to 2107.</summary>
-    private static DateTimeOffset ZipTime(DateTime utc)
+    internal static DateTimeOffset ZipTime(DateTime utc)
     {
         var local = utc.ToLocalTime();
         return local.Year is < 1980 or > 2107 ? new DateTimeOffset(1980, 1, 1, 0, 0, 0, TimeSpan.Zero) : new DateTimeOffset(local);
@@ -795,11 +795,23 @@ public static partial class WorldBackup
         try
         {
             using var zip = ZipFile.OpenRead(zipPath);
-            if (zip.GetEntry(ManifestEntry) is not { } entry) return null;
+            return TryReadManifest(zip);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            return null;
+        }
+    }
+
+    public static BackupManifest? TryReadManifest(ZipArchive zip)
+    {
+        if (zip.GetEntry(ManifestEntry) is not { } entry) return null;
+        try
+        {
             using var stream = entry.Open();
             return JsonSerializer.Deserialize<BackupManifest>(stream, ManifestJson);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or JsonException)
+        catch (Exception ex) when (ex is IOException or InvalidDataException or JsonException)
         {
             return null;
         }

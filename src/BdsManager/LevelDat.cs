@@ -75,6 +75,36 @@ public static class LevelDat
         }
     }
 
+    /// <summary>All top-level numbers (as long) and texts (as string) in level.dat. Reads it to the end, so a damaged file throws.</summary>
+    public static Dictionary<string, object> ReadValues(Stream stream)
+    {
+        using var reader = new BinaryReader(stream, Encoding.UTF8, leaveOpen: true);
+        reader.ReadInt32(); // storage version
+        reader.ReadInt32(); // payload length
+        if (reader.ReadByte() != TagCompound) throw new InvalidDataException("level.dat does not start with a compound tag.");
+        ReadName(reader);
+
+        var values = new Dictionary<string, object>();
+        for (var type = reader.ReadByte(); type != TagEnd; type = reader.ReadByte())
+        {
+            var name = ReadName(reader);
+            switch (type)
+            {
+                case 1: values[name] = (long)reader.ReadByte(); break;
+                case 2: values[name] = (long)reader.ReadInt16(); break;
+                case 3: values[name] = (long)reader.ReadInt32(); break;
+                case TagLong: values[name] = reader.ReadInt64(); break;
+                case 8: values[name] = ReadName(reader); break;
+                default: Skip(reader, type, depth: 0); break;
+            }
+        }
+        return values;
+    }
+
+    public static LevelDetails ToDetails(IReadOnlyDictionary<string, object> values) =>
+        new(values.TryGetValue("RandomSeed", out var seed) && seed is long s ? s : null,
+            values.TryGetValue("LastPlayed", out var played) && played is long p ? FromUnixSeconds(p) : null);
+
     private static DateTime? FromUnixSeconds(long seconds) =>
         seconds is > 0 and < 253402300799 ? DateTimeOffset.FromUnixTimeSeconds(seconds).LocalDateTime : null;
     private const byte TagEnd = 0, TagLong = 4, TagCompound = 10;

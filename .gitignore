@@ -28,3 +28,7 @@ Data/
 # Add-on files used for testing (Marketplace content: never commit)
 *.mcaddon
 *.mcpack
+
+# Worlds used for testing
+*.mcworld
+*.mcworld.zip

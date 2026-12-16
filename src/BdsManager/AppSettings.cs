@@ -129,6 +129,9 @@ public sealed class AppSettings
     /// <summary>Worlds made with New World that the server hasn't created yet, by the full path of their folder.</summary>
     public Dictionary<string, NewWorld> NewWorlds { get; set; } = [];
 
+    /// <summary>When each imported world was imported, by the full path of its folder. See <see cref="BdsManager.ImportedWorlds"/>.</summary>
+    public Dictionary<string, DateTime> ImportedWorlds { get; set; } = [];
+
     /// <summary>Permissions for players who haven't joined yet. See <see cref="BdsManager.WaitingPermissions"/>.</summary>
     public Dictionary<string, Dictionary<string, string>> WaitingPermissions { get; set; } = [];
 

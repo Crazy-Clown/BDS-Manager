@@ -16,6 +16,13 @@ internal static class Program
             return;
         }
 
+        // Started as administrator by BDS Manager to look for the worlds of other Windows users: no window either.
+        if (args.Length > 0 && args[0] == OtherUsersWorlds.Argument)
+        {
+            Environment.ExitCode = OtherUsersWorlds.Run(args);
+            return;
+        }
+
         // A new version that was just downloaded: it replaces the old exe once that has closed, then starts it.
         if (args.Length > 0 && args[0] == AppUpdate.FinishArgument)
         {

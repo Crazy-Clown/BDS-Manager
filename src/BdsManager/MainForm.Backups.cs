@@ -492,6 +492,7 @@ public sealed partial class MainForm
 
     private void RefreshBackupList()
     {
+        _backupsSeen = BackupsStamp();
         try
         {
             _backups = BackupRoot is { } root ? WorldBackup.ListAllBackups(root) : [];

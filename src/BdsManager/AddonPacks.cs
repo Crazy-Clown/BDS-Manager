@@ -446,7 +446,7 @@ public static class AddonPacks
     }
 
     /// <summary>Copies a stream in blocks, reporting each block and stopping between blocks if cancelled.</summary>
-    private static void CopyStream(Stream source, Stream target, Action<long>? advanced, CancellationToken cancel)
+    internal static void CopyStream(Stream source, Stream target, Action<long>? advanced, CancellationToken cancel)
     {
         var buffer = new byte[1 << 20];
         int read;

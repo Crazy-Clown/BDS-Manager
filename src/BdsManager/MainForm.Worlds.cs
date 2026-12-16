@@ -13,7 +13,9 @@ public sealed partial class MainForm
     };
     private readonly Label _worldListNote = new() { AutoSize = true, ForeColor = Ore.Muted, Margin = new Padding(3, 4, 3, 3) };
     private readonly OreButton _loadWorldButton = new() { Text = T("Load World"), AutoSize = true, Kind = ButtonKind.Primary }; // short texts, so it never grows wide
-    private readonly OreButton _refreshWorldsButton = new() { Text = T("Refresh"), AutoSize = true };
+    private readonly OreButton _importWorldButton = new() { Text = T("Import World…"), AutoSize = true };
+    private readonly OreButton _importLocalButton = new() { Text = T("Import Local World…"), AutoSize = true };
+    private readonly OreButton _exportWorldButton = new() { Text = T("Export World…"), AutoSize = true };
     private readonly OreButton _openWorldFolderButton = new() { Text = T("Open World Folder"), AutoSize = true };
     private readonly OreButton _editWorldButton = new() { Text = T("Edit World…"), AutoSize = true };
     private readonly OreButton _deleteWorldButton = new() { Text = T("Delete World…"), AutoSize = true, Kind = ButtonKind.Destructive };
@@ -28,20 +30,21 @@ public sealed partial class MainForm
         var grid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 4 };
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize)); // Refresh, at the right of the active world line
+        grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize)); // Import and Export World, at the right of the active world line
         grid.RowStyles.Add(new RowStyle(SizeType.AutoSize));     // active world
         grid.RowStyles.Add(new RowStyle(SizeType.Percent, 100)); // list
         grid.RowStyles.Add(new RowStyle(SizeType.AutoSize));     // note
         grid.RowStyles.Add(new RowStyle(SizeType.AutoSize));     // buttons
 
         var activeLabel = NameLabel(T("Active world:"));
-        activeLabel.Anchor = AnchorStyles.Left; // centred beside the Refresh button
+        activeLabel.Anchor = AnchorStyles.Left; // centred beside the buttons
         grid.Controls.Add(activeLabel, 0, 0);
         _worldValue.Anchor = AnchorStyles.Left;
         grid.Controls.Add(_worldValue, 1, 0);
-        // Refresh sits on the top line (as on the Backups page), so the button row below never runs out of width.
-        _refreshWorldsButton.Anchor = AnchorStyles.Right;
-        grid.Controls.Add(_refreshWorldsButton, 2, 0);
+        // Import and Export World sit on the top line, so the button rows below never run out of width.
+        var files = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = false, Anchor = AnchorStyles.Right, Margin = Padding.Empty };
+        files.Controls.AddRange([_importLocalButton, _importWorldButton, _exportWorldButton]);
+        grid.Controls.Add(files, 2, 0);
 
         _worldList.Columns.Add(T("World Name"), 160);
         _worldList.Columns.Add(T("Status"), 100);
@@ -88,7 +91,9 @@ public sealed partial class MainForm
         _worldList.DoubleClick += async (_, _) => await SwitchWorldAsync();
         _worldList.SelectedIndexChanged += (_, _) => UpdateWorldButtons();
         _newWorldButton.Click += async (_, _) => await CreateNewWorldAsync();
-        _refreshWorldsButton.Click += (_, _) => RefreshBackupList(); // also refreshes the world list
+        _importLocalButton.Click += async (_, _) => await ImportLocalWorldAsync();
+        _importWorldButton.Click += async (_, _) => await ImportWorldAsync();
+        _exportWorldButton.Click += async (_, _) => await ExportWorldAsync();
         _openWorldFolderButton.Click += (_, _) => OpenSelectedWorldFolder();
         _editWorldButton.Click += async (_, _) => await EditActiveWorldAsync();
         _deleteWorldButton.Click += async (_, _) => await DeleteSelectedWorldsAsync();
@@ -118,6 +123,10 @@ public sealed partial class MainForm
             ShowWorldMenu(e.Location);
         };
         BuildWorldMenus();
+        // Right-clicking anywhere else on the page opens the same menu as the empty area of the list.
+        foreach (var control in new Control[] { page, group, grid, activeLabel, _worldValue, files, _worldListNote, buttons })
+            control.MouseUp += (_, e) => { if (e.Button == MouseButtons.Right) ShowWorldListMenu(control, e.Location); };
+        KeepWorldsFresh(page);
         return page;
     }
 
@@ -133,13 +142,17 @@ public sealed partial class MainForm
     private readonly ToolStripMenuItem _menuEditWorld = new(T("Edit World…"));
     private readonly ToolStripMenuItem _menuBackUpWorld = new(T("Back Up World"));
     private readonly ToolStripMenuItem _menuDeleteWorld = new(T("Delete World…"));
-    private readonly ToolStripMenuItem _menuRefreshWorlds = new(T("Refresh"));
+    private readonly ToolStripMenuItem _menuImportWorld = new(T("Import World…"));
+    private readonly ToolStripMenuItem _menuImportLocal = new(T("Import Local World…"));
+    private readonly ToolStripMenuItem _menuImportLocalHere = new(T("Import Local World…"));
+    private readonly ToolStripMenuItem _menuImportHere = new(T("Import World…")); // the same, in the menu of a world
+    private readonly ToolStripMenuItem _menuExportWorld = new(T("Export World…"));
     private readonly ToolStripMenuItem _menuNewWorld = new(T("New World…"));
 
     private void BuildWorldMenus()
     {
-        _worldMenu.Items.AddRange([_menuStartWorld, _menuStopWorld, new ToolStripSeparator(), _menuLoadWorld, new ToolStripSeparator(), _menuOpenFolder, _menuEditWorld, _menuBackUpWorld, new ToolStripSeparator(), _menuDeleteWorld]);
-        _worldListMenu.Items.AddRange([_menuRefreshWorlds, new ToolStripSeparator(), _menuNewWorld]);
+        _worldMenu.Items.AddRange([_menuStartWorld, _menuStopWorld, new ToolStripSeparator(), _menuLoadWorld, new ToolStripSeparator(), _menuOpenFolder, _menuEditWorld, _menuBackUpWorld, _menuExportWorld, new ToolStripSeparator(), _menuImportLocalHere, _menuImportHere, new ToolStripSeparator(), _menuDeleteWorld]);
+        _worldListMenu.Items.AddRange([_menuNewWorld, _menuImportLocal, _menuImportWorld]);
         _menuStartWorld.Click += async (_, _) => await StartSelectedWorldAsync();
         _menuStopWorld.Click += async (_, _) => await StopServerAsync();
         _menuLoadWorld.Click += async (_, _) => await SwitchWorldAsync();
@@ -147,7 +160,11 @@ public sealed partial class MainForm
         _menuEditWorld.Click += async (_, _) => await EditActiveWorldAsync();
         _menuBackUpWorld.Click += async (_, _) => await BackUpSelectedWorldAsync();
         _menuDeleteWorld.Click += async (_, _) => await DeleteSelectedWorldsAsync();
-        _menuRefreshWorlds.Click += (_, _) => RefreshBackupList(); // also refreshes the world list
+        _menuExportWorld.Click += async (_, _) => await ExportWorldAsync();
+        _menuImportLocal.Click += async (_, _) => await ImportLocalWorldAsync();
+        _menuImportLocalHere.Click += async (_, _) => await ImportLocalWorldAsync();
+        _menuImportHere.Click += async (_, _) => await ImportWorldAsync();
+        _menuImportWorld.Click += async (_, _) => await ImportWorldAsync();
         _menuNewWorld.Click += async (_, _) => await CreateNewWorldAsync();
     }
 
@@ -166,16 +183,23 @@ public sealed partial class MainForm
             _menuEditWorld.Enabled = !_busy && world is { Active: true };
             _menuEditWorld.ToolTipText = world is null or { Active: true } ? null : T("Only the active world can be edited. Load this world first.");
             _menuBackUpWorld.Enabled = !_busy && world is { Exists: true };
+            _menuExportWorld.Enabled = _exportWorldButton.Enabled;
+            _menuImportHere.Enabled = _menuImportLocalHere.Enabled = _importWorldButton.Enabled;
             _menuDeleteWorld.Enabled = !_busy;
             _menuDeleteWorld.Text = DeleteText(selected);
             _worldMenu.Show(_worldList, at);
         }
         else
         {
-            _menuRefreshWorlds.Enabled = ServerDirectory != null;
-            _menuNewWorld.Enabled = _newWorldButton.Enabled;
-            _worldListMenu.Show(_worldList, at);
+            ShowWorldListMenu(_worldList, at);
         }
+    }
+
+    private void ShowWorldListMenu(Control control, Point at)
+    {
+        _menuImportWorld.Enabled = _menuImportLocal.Enabled = _importWorldButton.Enabled;
+        _menuNewWorld.Enabled = _newWorldButton.Enabled;
+        _worldListMenu.Show(control, at);
     }
 
     /// <summary>The world the server BDS Manager runs has open, or null if it isn't running.</summary>
@@ -360,6 +384,7 @@ public sealed partial class MainForm
     /// <param name="select">The world to select; otherwise the same ones stay selected.</param>
     private void RefreshWorldList(string? select = null)
     {
+        _worldsSeen = WorldsStamp();
         if (NewWorlds.RemoveCreated(_settings.NewWorlds)) SaveSettings();
         var worlds = WorldsDirectory is { } dir ? LevelDat.ListWorlds(dir) : [];
         var active = ActiveWorldName();
@@ -378,6 +403,8 @@ public sealed partial class MainForm
         if (active != null && !rows.Any(r => r.Active) && WorldsDirectory is { } at && Directory.Exists(Path.Combine(at, active)))
             rows.Insert(0, new WorldRow(active, false, true));
 
+        var top = _worldList.TopItem?.Index ?? 0; // the list stays where it was scrolled to
+        var focused = (_worldList.FocusedItem?.Tag as WorldRow)?.Name;
         _worldList.BeginUpdate();
         _worldList.Items.Clear();
         foreach (var row in rows)
@@ -386,6 +413,7 @@ public sealed partial class MainForm
             if (row.Active) item.Font = _boldListFont;
             if (!row.Exists) item.ForeColor = Ore.Muted;
             _worldList.Items.Add(item);
+            if (row.Name.Equals(select ?? focused, StringComparison.OrdinalIgnoreCase)) item.Focused = true;
             if (!keep.Contains(row.Name)) continue;
             item.Selected = true;
             if (select != null) item.EnsureVisible();
@@ -393,6 +421,7 @@ public sealed partial class MainForm
         ShowWorldStatus();
         _worldList.FitColumns();
         _worldList.EndUpdate();
+        if (select == null && top > 0 && _worldList.Items.Count > 0) _worldList.TopItem = _worldList.Items[Math.Min(top, _worldList.Items.Count - 1)];
 
         _worldListNote.Text = ServerDirectory == null ? T("Choose the server folder first (Browse… on the Server page).") :
                         rows.Count == 0 ? T("No worlds yet. Click New World… to create one, or start the server to create the default world.") :
@@ -467,11 +496,12 @@ public sealed partial class MainForm
         var selected = SelectedWorld;
         _loadWorldButton.Enabled = !_busy && selected is { CanLoad: true };
         _loadWorldButton.Text = selected is { Active: true } ? T("Already Active") : T("Load World");
-        _refreshWorldsButton.Enabled = ServerDirectory != null;
+        _importWorldButton.Enabled = _importLocalButton.Enabled = !_busy && ServerDirectory != null;
         _openWorldFolderButton.Enabled = selected != null;
         _deleteWorldButton.Enabled = !_busy && SelectedWorlds.Count > 0;
         _deleteWorldButton.Text = DeleteText(SelectedWorlds);
         _backUpWorldButton.Enabled = !_busy && selected is { Exists: true };
+        _exportWorldButton.Enabled = !_busy && selected is { Exists: true };
         _editWorldButton.Enabled = !_busy && _worldList.Items.Cast<ListViewItem>().Any(i => ((WorldRow)i.Tag!).Active); // whichever row is selected
     }
 
@@ -580,7 +610,7 @@ public sealed partial class MainForm
                         Log($"Backed up \"{world.Name}\" to {backup.ArchivePath} before deleting it.");
                     }
                     if (world.Exists || Directory.Exists(folder)) await Task.Run(() => RecycleBin.Delete(folder, isFolder: true));
-                    if (NewWorlds.Remove(_settings.NewWorlds, folder)) SaveSettings();
+                    if (NewWorlds.Remove(_settings.NewWorlds, folder) | ImportedWorlds.Remove(_settings.ImportedWorlds, folder)) SaveSettings();
                     activeDeleted |= world.Active;
                     Log($"Deleted the world \"{world.Name}\"" + (world.Exists ? " (moved to the Recycle Bin)." : ", which the server hadn't created yet."));
                 }
@@ -725,7 +755,7 @@ public sealed partial class MainForm
             settingsText = own == null
                 ? T("\n\nThis world has no settings of its own yet, so it starts with the ones in use now. Use Edit World… to change them.")
                 : changes.Count == 0 ? ""
-                : (isNew ? T("\n\nThese settings changed for it:\n") : T("\n\nIts own settings are back:\n")) +
+                : (isNew || ImportedWorlds.Contains(_settings.ImportedWorlds, folder) ? T("\n\nThese settings changed for it:\n") : T("\n\nIts own settings are back:\n")) +
                   string.Join("\n", changes.Select(kv => "    " + WorldSettings.Describe(kv.Key, kv.Value)));
             if (startEmpty)
                 settingsText += T("\n\nIts allowlist and permissions are empty.") +
