@@ -324,6 +324,26 @@ public sealed partial class MainForm : IPlayerListHost
             ? WorldPlayers.JoinedIn(_settings.WorldJoined, Path.Combine(worlds, world))
             : null;
 
+    string? IPlayerListHost.LoadedWorld =>
+        WorldsDirectory is { } worlds && ActiveWorldName() is { } world && WorldNames.Validate(world) == null &&
+        (Directory.Exists(Path.Combine(worlds, world)) || NewWorlds.Find(_settings.NewWorlds, Path.Combine(worlds, world)) != null)
+            ? world : null;
+
+    bool IPlayerListHost.PlayersPerWorld => _settings.PlayersPerWorld;
+
+    void IPlayerListHost.SeparatePlayersPerWorld()
+    {
+        if (_settings.PlayersPerWorld || ServerDirectory is not { } dir || WorldsDirectory is not { } worlds) return;
+        var now = WorldPlayers.Read(dir, ServerProperties.Read(Path.Combine(dir, ServerProperties.FileName)), WaitingPermissions.Get(_settings.WaitingPermissions, dir));
+        WorldPlayers.KeepForOthers(_settings.WorldPlayers, LevelDat.ListWorlds(worlds).Concat(NewWorlds.Names(_settings.NewWorlds, worlds)).Select(w => Path.Combine(worlds, w)),
+            ActiveWorldName() is { } loaded ? Path.Combine(worlds, loaded) : null, now);
+        _settings.PlayersPerWorld = true;
+        SaveSettings();
+        _playersPerWorldBox.Checked = true;
+    }
+
+    void IPlayerListHost.ShowWorlds() => _tabs.SelectedTab = _worldsTab;
+
     bool IPlayerListHost.OnlineKnown => _server.IsRunning || _external == null;
 
     bool IPlayerListHost.CanKick => _server.IsRunning;

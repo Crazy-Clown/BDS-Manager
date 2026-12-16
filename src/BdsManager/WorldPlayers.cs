@@ -65,6 +65,21 @@ public sealed class WorldPlayers
         worlds[Path.GetFullPath(worldFolder)] = players;
     }
 
+    /// <summary>Notes these lists for every world but the loaded one, unless it has lists of its own from before.</summary>
+    public static void KeepForOthers(Dictionary<string, WorldPlayers> worlds, IEnumerable<string> folders, string? loaded, WorldPlayers players)
+    {
+        foreach (var folder in folders)
+        {
+            if (loaded != null && Path.GetFullPath(folder).Equals(Path.GetFullPath(loaded), StringComparison.OrdinalIgnoreCase)) continue;
+            if (Find(worlds, folder) != null) continue;
+            Keep(worlds, folder, new WorldPlayers
+            {
+                Allowlist = [.. players.Allowlist], Permissions = [.. players.Permissions],
+                AllowListOn = players.AllowListOn, Waiting = new Dictionary<string, string>(players.Waiting),
+            });
+        }
+    }
+
     /// <summary>Forgets the world's lists, or who joined it.</summary>
     public static bool Remove<T>(Dictionary<string, T> worlds, string worldFolder) =>
         KeyOf(worlds, worldFolder) is { } key && worlds.Remove(key);

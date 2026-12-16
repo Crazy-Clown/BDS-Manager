@@ -97,9 +97,12 @@ internal sealed class OreMessage : OreForm
 
     private Control BuildVerification(TaskDialogVerificationCheckBox box)
     {
-        _verification = new OreCheckBox { Text = box.Text ?? "", Checked = box.Checked, AutoSize = true, Margin = Padding.Empty };
+        _verification = new OreCheckBox { Text = box.Text ?? "", Checked = box.Checked, AutoSize = true, MaximumSize = new Size(TextWidth, 0), Margin = Padding.Empty };
         _verification.CheckedChanged += (_, _) => box.Checked = _verification.Checked;
-        var strip = new Strip { Size = new Size(TextWidth + 40, 48), Margin = Padding.Empty };
+        var strip = new Strip
+        {
+            AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, MinimumSize = new Size(TextWidth + 40, 48), Margin = Padding.Empty, Padding = new Padding(0, 0, 0, 9),
+        };
         _verification.Location = new Point(20, 9);
         strip.Controls.Add(_verification);
         return strip;

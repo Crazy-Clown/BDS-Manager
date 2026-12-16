@@ -141,11 +141,14 @@ internal sealed class OreCheckBox : CheckBox
     public bool Switch { get; init; }
 
     private int U(int units) => LogicalToDeviceUnits(units);
+    private bool Wraps => MaximumSize.Width > 0;
     private Size BoxSize => Switch ? new Size(U(50), U(26)) : new Size(U(22), U(22));
 
     public override Size GetPreferredSize(Size proposedSize)
     {
-        var text = TextRenderer.MeasureText(Text, Font, Size.Empty, TextFormatFlags.HidePrefix);
+        var text = Wraps
+            ? TextRenderer.MeasureText(Text, Font, new Size(MaximumSize.Width - BoxSize.Width - U(12), 0), TextFormatFlags.HidePrefix | TextFormatFlags.WordBreak)
+            : TextRenderer.MeasureText(Text, Font, Size.Empty, TextFormatFlags.HidePrefix);
         return new Size(BoxSize.Width + U(8) + text.Width + U(4), Math.Max(BoxSize.Height, text.Height) + U(6));
     }
 
@@ -159,7 +162,8 @@ internal sealed class OreCheckBox : CheckBox
         if (Focused && KeyboardFocus.Shown) Ore.Frame(g, Color.White, Rectangle.Inflate(box, U(1), U(1)), U(2));
         var text = new Rectangle(box.Right + U(8), 0, Width - box.Right - U(8), Height);
         Ore.DrawText(g, Text, Font, text, Enabled ? ForeColor : Ore.Faint,
-            TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.HidePrefix);
+            TextFormatFlags.VerticalCenter | TextFormatFlags.HidePrefix |
+            (Wraps ? TextFormatFlags.WordBreak : TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis));
     }
 
     public static void PaintBox(Graphics g, Rectangle box, bool ticked, bool enabled, bool hover, int t)

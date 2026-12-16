@@ -179,7 +179,7 @@ public static partial class PlayerLists
 
     // ───────────────────────────── Helpers ─────────────────────────────
 
-    private static JsonArray ReadArray(string path)
+    internal static JsonArray ReadArray(string path)
     {
         if (!File.Exists(path)) return [];
         var text = File.ReadAllText(path);
@@ -195,9 +195,9 @@ public static partial class PlayerLists
         }
     }
 
-    private static byte[] Content(JsonArray array) => System.Text.Encoding.UTF8.GetBytes(array.ToJsonString(Indented) + Environment.NewLine);
+    internal static byte[] Content(JsonArray array) => System.Text.Encoding.UTF8.GetBytes(array.ToJsonString(Indented) + Environment.NewLine);
 
-    private static void WriteContent(string path, byte[] content, string? backupDir)
+    internal static void WriteContent(string path, byte[] content, string? backupDir)
     {
         if (backupDir != null && File.Exists(path))
         {
@@ -209,6 +209,6 @@ public static partial class PlayerLists
         File.Move(temp, path, overwrite: true);
     }
 
-    private static string? Text(JsonObject obj, string key) =>
+    internal static string? Text(JsonObject obj, string key) =>
         obj[key] is JsonValue v ? (v.TryGetValue<string>(out var s) ? s : v.ToJsonString().Trim('"')) : null;
 }

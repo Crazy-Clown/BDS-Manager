@@ -43,7 +43,7 @@ The main `server.properties` settings in one form, each with a short explanation
 
 **Permissions**
 
-Turn players into operators, members or visitors, even before they first join; see who is online and who is on the allowlist, and kick players. The allowlist is part of the same list. Worlds can share one allowlist and set of permissions, or each have their own.
+Turn players into operators, members or visitors, even before they first join; see who is online and who is on the allowlist, and kick players. Import and export permissions and the allowlist as one file. The allowlist is part of the same list. Worlds can share one allowlist and set of permissions, or each have their own.
 
 <img src="docs/screenshots/permissions.png" alt="BDS Manager: Permissions" width="700">
 
@@ -356,6 +356,14 @@ Changes are only marked at first, and saved to the file when you click **Apply C
 - **To change several players at once,** select them with Ctrl+click or Shift+click (Ctrl+A selects everyone). The **Player** box then says **Multiple Selected**, and **Modify**, **Set Default Permission**, **Add to Allowlist**, **Remove Player** and the right-click menu apply to all of them. Kicking is one player at a time.
 - **Right-click a player** to set **Operator**, **Member** or **Visitor**, set the default permission, put them on the allowlist or take them off it, remove or kick them.
 - **Kick…** (the button, or the right-click menu) removes an online player from the server, while BDS Manager runs it. One window asks for a reason, which the player sees (optional), and whether to take the player off the allowlist too; below that it says whether they can join again. **Kick** then does both at once, without **Apply Changes**: the allowlist is saved first (the previous one is backed up), the player is kicked, and the server reloads the allowlist. Their permission is kept, and they stay in the players list. It sends, for example, `kick "Steve" Breaking server rules` to the server console. A kicked player can join again unless the allowlist is on and they are no longer on it.
+- **Export…** (at the bottom right) saves everyone with a permission or on the allowlist to one `.json` file: gamertag, XUID, permission, and whether they're on the allowlist. Permissions waiting for players who haven't joined yet are in it too. Changes you haven't applied are not.
+- **Import…** reads such a file. It also reads `permissions.json` and `allowlist.json` from any server; select both to import them together. One window says which players are new, which differ and which aren't in the file:
+  - **Merge** adds the players from the file and uses the file's permissions where they differ. Players who aren't in it keep theirs.
+  - **Overwrite** makes the permissions and allowlist the same as in the file. Players who aren't in it get the default permission, are taken off the allowlist and stay in the list. With `permissions.json` alone the allowlist isn't touched, and the other way round.
+  - If nothing differs and everyone here is in the file, there is just **Import**.
+  - **Reset the imported permissions to the server default** gives the players from the file the default permission instead of the one in the file. Whether they're on the allowlist still comes from the file.
+  - An import is **only for the loaded world**. If no world is loaded, BDS Manager asks you to load one first. If your worlds share one allowlist and set of permissions, applying the import turns on **Separate allowlist and permissions for each world**, and your other worlds keep the lists they had.
+  - The changes are then shown in orange like any other; **Apply Changes** saves them, **Discard Changes** forgets them.
 
 ### New worlds
 
@@ -564,6 +572,8 @@ Run `BDS-Manager.exe --minimized` to start it in the tray, for example from your
 | `src/BdsManager/PlayerLists.cs` | Reads and writes `allowlist.json` and `permissions.json` |
 | `src/BdsManager/IPlayerListHost.cs` | What the players list needs from the main window |
 | `src/BdsManager/PlayersPanel.cs` | The Players list on the Permissions page, and the Kick window |
+| `src/BdsManager/PlayersPanel.Transfer.cs` | Import and export of player permissions |
+| `src/BdsManager/PlayerTransfer.cs` | The file that player permissions are exported to |
 | `tests/BdsManager.Tests` | Tests for the installer's safety rules and the update check |
 
 ## Fonts and artwork

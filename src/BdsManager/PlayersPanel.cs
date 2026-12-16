@@ -7,7 +7,7 @@ namespace BdsManager;
 /// With several players selected, the player box says so and a permission is set for all of them.
 /// Nothing is saved until Apply Changes is clicked.
 /// </summary>
-internal sealed class PlayersPanel : TableLayoutPanel
+internal sealed partial class PlayersPanel : TableLayoutPanel
 {
     private static string NoXuid => T("(set when they first join)");
 
@@ -68,7 +68,8 @@ internal sealed class PlayersPanel : TableLayoutPanel
         var playerLabel = new Label { Text = T("Player:"), AutoSize = true, Font = Ore.Label, Margin = new Padding(3, 3, 6, 3) };
         var levelLabel = new Label { Text = T("Permission:"), AutoSize = true, Font = Ore.Label, Margin = new Padding(12, 3, 6, 3) };
         _lines = [Line(playerLabel, _player, _add, levelLabel, _level, _set), Line(_remove, _allow, _delete, _kick), Line(_discard, _apply)];
-        foreach (var line in _lines) Controls.Add(line);
+        foreach (var line in _lines[..^1]) Controls.Add(line);
+        Controls.Add(BottomLine(_lines[^1]));
         Controls.Add(_status);
 
         _tips.SetToolTip(_player, T("Pick a known player, or type a gamertag or an XUID.") + "\n" + T("Tab fills in the name suggested in gray."));
@@ -269,7 +270,10 @@ internal sealed class PlayersPanel : TableLayoutPanel
         var width = Math.Min(LogicalToDeviceUnits(820), ClientSize.Width - _status.Margin.Horizontal);
         if (ClientSize.Width > 0)
             foreach (var line in _lines)
-                if (line.MaximumSize.Width != ClientSize.Width) line.MaximumSize = new Size(ClientSize.Width, 0);
+            {
+                var room = ClientSize.Width - (line == _lines[^1] ? _transferButtons.GetPreferredSize(Size.Empty).Width : 0);
+                if (line.MaximumSize.Width != room) line.MaximumSize = new Size(Math.Max(1, room), 0);
+            }
         if (width > 0 && _status.MaximumSize.Width != width) _status.MaximumSize = new Size(width, 0);
     }
 
@@ -290,16 +294,17 @@ internal sealed class PlayersPanel : TableLayoutPanel
     /// <summary>Re-reads permissions.json, the allowlist and who is online.</summary>
     public void Reload()
     {
-        if (_pendingFolder != _host.ServerDirectory)
+        if (_pendingFolder != _host.ServerDirectory || _importedFor != null && _importedFor != _host.LoadedWorld)
         {
             _pending.Clear(); // they were for another server
             _deleting.Clear();
             _pendingAllow.Clear();
             _savedAllow.Clear();
             _saved.Clear();
+            ForgetImport();
             _pendingFolder = _host.ServerDirectory;
         }
-        var known = _host.KnownPlayers();
+        var known = KnownWithImported();
         var online = _host.OnlinePlayers();
 
         if (!_player.DroppedDown)
@@ -419,6 +424,7 @@ internal sealed class PlayersPanel : TableLayoutPanel
             }
             operators = rows.Values.Count(r => r.Permission == PlayerLists.Operator);
         }
+        if (!HasChanges) ForgetImport();
         _list.FitColumns();
         _list.EndUpdate();
         _filling = false;
@@ -467,6 +473,8 @@ internal sealed class PlayersPanel : TableLayoutPanel
         var named = rows.Where(r => r.NameKnown).ToList(); // the allowlist is by gamertag
         _allow.Enabled = ready && named.Count > 0;
         _allow.Text = AllowAction(named);
+        _import.Enabled = ready;
+        _export.Enabled = ready && HasPlayersToExport;
         _apply.Enabled = _discard.Enabled = ready && HasChanges;
         _kick.Enabled = Selected is { Online: true } && _host.CanKick;
     }
@@ -598,7 +606,7 @@ internal sealed class PlayersPanel : TableLayoutPanel
     {
         if (_player.SelectedItem is KnownPlayer chosen && _player.Text == chosen.ToString()) return (chosen.Xuid, chosen.Name);
         var text = _player.Text.Trim();
-        var known = _host.KnownPlayers();
+        var known = KnownWithImported();
         if (PlayerLists.IsXuid(text)) return (text, known.GetValueOrDefault(text) ?? T($"XUID {text}"));
         var byName = known.FirstOrDefault(p => p.Value.Equals(text, StringComparison.OrdinalIgnoreCase));
         if (byName.Key != null) return (byName.Key, byName.Value);
@@ -620,7 +628,7 @@ internal sealed class PlayersPanel : TableLayoutPanel
     private void AddPlayer()
     {
         if (ResolvePlayer() is not { } player) return;
-        if (!IsWaiting(player.Id) && !_host.KnownPlayers().ContainsKey(player.Id))
+        if (!IsWaiting(player.Id) && !KnownWithImported().ContainsKey(player.Id))
         {
             ShowStatus(T("Type the player's Xbox gamertag."), error: true); // an XUID alone: the allowlist needs the name
             return;
@@ -830,6 +838,7 @@ internal sealed class PlayersPanel : TableLayoutPanel
         _deleting.Clear();
         _pendingAllow.Clear();
         _pending.Clear();
+        ForgetImport();
         Reload();
     }
 
@@ -837,6 +846,12 @@ internal sealed class PlayersPanel : TableLayoutPanel
     private bool ApplyChanges()
     {
         if (!HasChanges) return true;
+        if (_importedFor is { } world && world != _host.LoadedWorld)
+        {
+            Reload(); // forgets the import: it was for a world that isn't loaded any more
+            ShowStatus(T($"Nothing was saved: the import was for \"{world}\", which isn't loaded any more. Load a world and import again."), error: true);
+            return false;
+        }
         if (PathOf(PlayerLists.PermissionsFile) is not { } permissionsPath || PathOf(PlayerLists.AllowlistFile) is not { } allowlistPath) return false;
         try
         {
@@ -851,6 +866,12 @@ internal sealed class PlayersPanel : TableLayoutPanel
             var goneNames = gone.Where(r => r.NameKnown).Select(r => r.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
             var done = new List<string>();
+            if (_importedFor != null && !_host.PlayersPerWorld)
+            {
+                // Before the lists are changed: an import is for the loaded world only.
+                _host.SeparatePlayersPerWorld();
+                done.Add(T("Each world now has its own allowlist and permissions. The other worlds keep the ones they had."));
+            }
             string Names(Func<KeyValuePair<string, AllowlistEntry?>, bool> which) => PlayerLists.NameList([.. allow.Where(which).Select(p => p.Key)]);
             bool WasOn(string name) => allowlist.Any(a => a.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
             var (added, removed) = (Names(p => p.Value != null && !WasOn(p.Key)), Names(p => p.Value == null));
@@ -892,6 +913,11 @@ internal sealed class PlayersPanel : TableLayoutPanel
             var stay = Rows.Where(r => r.NameKnown && LevelOf(r.Id) == null &&
                 (_pendingAllow.TryGetValue(r.Id, out var a) && a == Allowed.No || _pending.ContainsKey(r.Id))).ToList();
             foreach (var row in stay.Where(r => r.Xuid == null)) later[row.Name] = WaitingPermissions.ListedOnly;
+            // Their XUID came with an import, so nothing has to wait for them to join any more.
+            var imported = _imported.Where(p => now.ContainsKey(p.Key) || _pendingAllow.ContainsKey(p.Key)).ToList();
+            foreach (var (_, player) in imported)
+                if (player.Permission && _host.WaitingPermissions().ContainsKey(player.Name)) later[player.Name] = null;
+            if (imported.Count > 0) _host.KeepPlayers(imported.ToDictionary(p => p.Key, p => _host.KnownPlayers().GetValueOrDefault(p.Key) ?? p.Value.Name));
             if (later.Count > 0) _host.ChangeWaitingPermissions(later);
             if (stay.Any(r => r.Xuid != null)) _host.KeepPlayers(stay.Where(r => r.Xuid != null).ToDictionary(r => r.Xuid!, r => r.Name));
             if (gone.Count > 0)
@@ -903,6 +929,7 @@ internal sealed class PlayersPanel : TableLayoutPanel
             _pending.Clear();
             _pendingAllow.Clear();
             _deleting.Clear();
+            ForgetImport();
 
             var text = string.Join(" ", done);
             _host.Log(text);

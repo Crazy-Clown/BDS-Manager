@@ -671,7 +671,7 @@ public sealed partial class MainForm
             return false;
         }
 
-        if (_settings.PlayersPerWorld && !ConfirmPlayerChanges()) return false; // they are for the world being left
+        if ((_settings.PlayersPerWorld || _playersPanel?.ImportWaiting == true) && !ConfirmPlayerChanges()) return false; // they are for the world being left
         var startEmpty = false;
         if (_settings.PlayersPerWorld && !target.Equals(ActiveWorldName(), StringComparison.OrdinalIgnoreCase) &&
             WorldPlayers.Find(_settings.WorldPlayers, Path.Combine(dir, "worlds", target)) == null)

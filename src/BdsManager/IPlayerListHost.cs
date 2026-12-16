@@ -34,6 +34,20 @@ public interface IPlayerListHost
     /// </summary>
     IReadOnlySet<string>? JoinedThisWorld();
 
+    /// <summary>The loaded world, which the lists are for. Null if no world is loaded.</summary>
+    string? LoadedWorld { get; }
+
+    /// <summary>True if each world has its own allowlist and permissions.</summary>
+    bool PlayersPerWorld { get; }
+
+    /// <summary>
+    /// Gives each world its own lists from now on; every other world keeps the lists in use until now. Throws if they can't be read.
+    /// </summary>
+    void SeparatePlayersPerWorld();
+
+    /// <summary>Opens the Worlds page.</summary>
+    void ShowWorlds();
+
     /// <summary>allow-list in server.properties: true, false, or null if it can't be read.</summary>
     bool? AllowListEnabled();
 
