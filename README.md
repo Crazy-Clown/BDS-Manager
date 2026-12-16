@@ -402,7 +402,7 @@ If `bedrock_server.exe` is already running from your server folder, BDS Manager 
 
 ### Add-ons
 
-The **Add-ons** page imports resource packs and behavior packs into the active world and sets the order they load in.
+The **Add-ons** page imports resource packs and behavior packs into the loaded world and sets the order they load in. The page names that world, and says whether the server is running it now or loads it at the next start. A world you imported but didn't load isn't shown here until you load it.
 
 **To import**, click **Browse…**, choose one `.mcaddon`, `.mcpack` or `.zip` file, and check what it contains (shown under the file name). Then click **Import** and confirm:
 

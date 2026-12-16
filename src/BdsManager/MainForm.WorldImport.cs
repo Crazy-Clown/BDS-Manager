@@ -261,7 +261,6 @@ public sealed partial class MainForm
     private async Task OfferImportedWorldAsync(string name, string folder, string dir, int packs)
     {
         var inPlace = packs > 0 ? T($"Its packs ({packs}) are in place, in the world and on the server.") + "\n\n" : "";
-        var later = new TaskDialogButton(T("Not Now"));
         var missing = WorldImport.MissingPacks(folder, dir);
         // Packs that are encrypted or from the Marketplace go without another question: that was said before the import.
         var unusable = missing.Where(m => m.Pack.Marketplace).ToList();
@@ -283,7 +282,7 @@ public sealed partial class MainForm
                              T("If you have their files, load the world and add them on the Add-ons page. Otherwise, remove them from the world.") +
                        (missing.Any(m => m.Kind == PackKind.Behavior) ? " " + T("Without its behavior packs, the blocks, items and creatures they add are gone from this copy of the world.") : ""),
                 Icon = TaskDialogIcon.Warning,
-                Buttons = { add, remove, later },
+                Buttons = { add, remove, new TaskDialogButton(T("Not Now")) }, // a button can be in one question only
                 DefaultButton = add,
                 AllowCancel = true,
             });
@@ -307,7 +306,7 @@ public sealed partial class MainForm
             Heading = T($"\"{name}\" is imported"),
             Text = inPlace + T("Load it now, so the server uses it? You can also do this later with Load World."),
             Icon = TaskDialogIcon.ShieldSuccessGreenBar,
-            Buttons = { load, later },
+            Buttons = { load, new TaskDialogButton(T("Not Now")) },
             DefaultButton = load,
             AllowCancel = true,
         });
@@ -319,6 +318,7 @@ public sealed partial class MainForm
             try
             {
                 AddonPacks.RemoveMissing(folder, unwanted, DiscardFolder);
+                RefreshAddons(); // the active world can be the one imported, if it had this name and was deleted
                 Log($"Removed from \"{name}\": {string.Join(", ", unwanted.Select(m => $"\"{m.Pack.DisplayName}\" {m.Pack.VersionText}"))}.");
                 return true;
             }
@@ -370,9 +370,9 @@ public sealed partial class MainForm
             T("These packs won't work on your server. They are encrypted or from the Marketplace, so they only work in Minecraft itself and on Realms:") + "\n" + PackLines(unusable) +
             "\n" + T("They will be removed from the imported world. The original stays as it is.") +
             (unusable.Any(m => m.Kind == PackKind.Behavior) ? " " + T("Without its behavior packs, the blocks, items and creatures they add are gone from this copy of the world.") : "") + "\n\n";
-        var import = new TaskDialogButton(T("Import World"));
         while (true)
         {
+            var import = new TaskDialogButton(T("Import World")); // a new one each time: a button can be in one question only
             var answer = Prompt.Show(this, new TaskDialogPage
             {
                 Heading = T($"Import \"{world.Name}\"?"),

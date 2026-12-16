@@ -1234,7 +1234,11 @@ public sealed partial class MainForm : OreForm
             _playersPanel?.Reload();
         }
         if (LoadedWorldLine().Match(line) is { Success: true } level) _loadedWorld = level.Groups["name"].Value.Trim(); // "Level Name: Bedrock level"
-        if (line.Contains("Level Name:", StringComparison.Ordinal)) ShowWorldStatus();
+        if (line.Contains("Level Name:", StringComparison.Ordinal))
+        {
+            ShowWorldStatus();
+            ShowAddonWorld();
+        }
         if (line.Contains("Server started", StringComparison.OrdinalIgnoreCase))
         {
             RefreshWorld(); // the world folder now exists
@@ -1297,6 +1301,7 @@ public sealed partial class MainForm : OreForm
         _stopAndQuitButton.Enabled = !_busy;
         ShowHeroButton(running);
         ShowWorldStatus();
+        ShowAddonWorld();
         _sendButton.Enabled = _commandBox.Enabled = running;
         _browseButton.Enabled = !running && !_busy;
         _openFolderButton.Enabled = ServerDirectory != null;

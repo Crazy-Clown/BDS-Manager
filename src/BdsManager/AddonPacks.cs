@@ -642,7 +642,8 @@ public static class AddonPacks
 
     /// <summary>
     /// Copies the world's pack folders to the server's resource_packs and behavior_packs folders: any pack the server's
-    /// folders don't have yet. A server folder with the same name but a different pack is left alone.
+    /// folders don't have yet. A server folder with the same name but a different pack is left alone. Encrypted packs
+    /// aren't copied: the server can't use them.
     /// </summary>
     public static void SyncToServer(string worldFolder, string serverFolder, Action<string> discard)
     {
@@ -657,7 +658,7 @@ public static class AddonPacks
             {
                 var name = Path.GetFileName(dir);
                 if (name.StartsWith('.') || ReadManifest(dir) is not { } manifest) continue;
-                if (FindPackFolder(serverPacks, manifest.Uuid) != null) continue; // the server has it already
+                if (IsEncrypted(dir) || FindPackFolder(serverPacks, manifest.Uuid) != null) continue; // no use, or the server has it already
                 CopyToServer(dir, Path.Combine(serverPacks, ServerFolderName(serverPacks, name, manifest.Uuid, used)), discard);
             }
         }
@@ -933,7 +934,10 @@ public static class AddonPacks
             .SelectMany(kind => ListPacks(worldFolder, serverFolder, kind).Where(p => p.Enabled && (p.Manifest == null || p.Marketplace)).Select(p => new LinkedPack(kind, p)))
             .ToList();
 
-    /// <summary>Takes those packs out of the world's lists. Encrypted ones have folders, which are passed to <paramref name="discard"/>.</summary>
+    /// <summary>
+    /// Takes those packs out of this world's lists. Folders of encrypted ones inside the world are passed to
+    /// <paramref name="discard"/>. The server's own pack folders are left alone: other worlds, also the running one, share them.
+    /// </summary>
     public static void RemoveMissing(string worldFolder, IReadOnlyList<LinkedPack> missing, Action<string> discard)
     {
         foreach (var packs in missing.GroupBy(m => m.Kind))
@@ -942,8 +946,9 @@ public static class AddonPacks
             var list = ReadList(worldFolder, packs.Key);
             list.RemoveAll(e => e.Enabled && ids.Contains(e.PackId ?? ""));
             WriteList(worldFolder, packs.Key, list);
+            var own = Path.GetFullPath(Path.Combine(worldFolder, FolderName(packs.Key))) + Path.DirectorySeparatorChar;
             foreach (var folder in packs.Select(m => m.Pack.Folder).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase))
-                if (Directory.Exists(folder) && IsEncrypted(folder)) discard(folder);
+                if (Path.GetFullPath(folder).StartsWith(own, StringComparison.OrdinalIgnoreCase) && Directory.Exists(folder) && IsEncrypted(folder)) discard(folder);
         }
     }
 

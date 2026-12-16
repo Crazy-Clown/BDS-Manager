@@ -171,6 +171,30 @@ public sealed class WorldImportTests : IDisposable
         AddonPacks.RemoveMissing(folder, missing, f => Directory.Delete(f, true));
         Assert.Empty(WorldImport.MissingPacks(folder, Server));
         Assert.Empty(Directory.GetDirectories(Path.Combine(folder, "resource_packs")));
+        Assert.Empty(Directory.GetDirectories(Path.Combine(Server, "resource_packs"))); // and it never went to the server
+    }
+
+    [Fact]
+    public void Removing_packs_changes_only_the_imported_world()
+    {
+        // The running world lists the same encrypted pack, and it is in the folder all worlds share.
+        var list = $$"""[{"pack_id":"{{PackId}}","version":[1,0,0]}]""";
+        var running = Directory.CreateDirectory(Path.Combine(Server, "worlds", "Running")).FullName;
+        File.WriteAllText(Path.Combine(running, "world_resource_packs.json"), list);
+        foreach (var packs in new[] { Path.Combine(Server, "resource_packs"), Path.Combine(running, "resource_packs") })
+        {
+            var pack = Directory.CreateDirectory(Path.Combine(packs, "Shared")).FullName;
+            File.WriteAllText(Path.Combine(pack, "manifest.json"), Manifest(PackId, "resources", "Shared"));
+            File.WriteAllBytes(Path.Combine(pack, "contents.json"), [0, 0, 0, 0, 0xFC, 0xB9, 0xCF, 0x9B, 0, 0]);
+        }
+        var folder = Import(File_("a.mcworld", Zip([.. WorldFiles(), ("world_resource_packs.json", list)])), "W");
+
+        AddonPacks.RemoveMissing(folder, WorldImport.MissingPacks(folder, Server), f => Directory.Delete(f, true));
+
+        Assert.Empty(AddonPacks.ReadList(folder, PackKind.Resource));
+        Assert.Equal(list, File.ReadAllText(Path.Combine(running, "world_resource_packs.json")));
+        Assert.True(File.Exists(Path.Combine(running, "resource_packs", "Shared", "manifest.json")));
+        Assert.True(File.Exists(Path.Combine(Server, "resource_packs", "Shared", "manifest.json")));
     }
 
     [Fact]

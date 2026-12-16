@@ -116,6 +116,8 @@ public sealed partial class MainForm
         }
         import.SizeChanged += (_, _) => KeepRoomForLists();
         page.HandleCreated += (_, _) => KeepRoomForLists();
+        // The world's files can have changed since the lists were filled.
+        _tabs.SelectedIndexChanged += (_, _) => { if (_tabs.SelectedTab == page) RefreshAddons(); };
         page.DpiChangedAfterParent += (_, _) => KeepRoomForLists();
 
         foreach (var ui in new[] { _resourcePackUi, _behaviorPackUi })
@@ -217,16 +219,28 @@ public sealed partial class MainForm
             ? Path.Combine(worlds, name)
             : null;
 
-    private void RefreshAddons()
+    /// <summary>
+    /// Says which world the page is about: the loaded one, and whether the server is running it now. Also called when the
+    /// server starts or stops.
+    /// </summary>
+    private void ShowAddonWorld()
     {
         var world = ActiveWorldFolder();
         var name = ActiveWorldName();
-        _addonWorldLabel.Text =
+        var text =
             ServerDirectory == null ? T("Choose the server folder first (Browse… on the Server page).") :
                         name == null ? T($"There is no active world: set one on the Worlds page.") :
                         world == null ? T($"The active world \"{name}\" doesn't exist yet. Start the server once to create it, then import add-ons.") :
                         !LevelDat.IsCreated(world) ? T($"Packs go into the new world \"{name}\" and the server's pack folders. The server creates the world with them when it next starts.") :
-            T($"Packs go into the active world \"{name}\" and the server's pack folders, and load when the server next starts.");
+                        name.Equals(RunningWorldName(), StringComparison.OrdinalIgnoreCase) ? T($"Running now: \"{name}\". Packs go into this world and the server's pack folders. Changes take effect the next time the server starts.") :
+            T($"Loads at the next start: \"{name}\". Packs go into this world and the server's pack folders.");
+        if (_addonWorldLabel.Text != text) _addonWorldLabel.Text = text;
+    }
+
+    private void RefreshAddons()
+    {
+        var world = ActiveWorldFolder();
+        ShowAddonWorld();
 
         foreach (var ui in new[] { _resourcePackUi, _behaviorPackUi }) FillPackList(ui, world);
         _addonImportButton.Enabled = !_busy && world != null && _addonPacks is { Count: > 0 };
