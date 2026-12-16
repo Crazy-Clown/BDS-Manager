@@ -283,8 +283,7 @@ public sealed partial class MainForm
                 stopped = true;
             }
 
-            // Every settings file is kept: an automatic install never replaces your configuration.
-            await InstallPackageAsync(release, zipPath, serverDir, new HashSet<string>(StringComparer.OrdinalIgnoreCase), quiet: true);
+            await InstallPackageAsync(release, zipPath, serverDir, quiet: true);
             _autoInstallTarget = null;
             Log($"Automatic update complete: {installedVersion} → {release.VersionText}." +
                 (stopped ? " Starting the server again." : ""));

@@ -735,7 +735,24 @@ public sealed partial class MainForm
 
             Log($"Restoring \"{backup.World}\"…");
             var configBackup = PropertiesBackupDirectory("restore-settings");
+            var activeBefore = ActiveWorldName();
+            if (replaceConfig)
+            {
+                RememberWorldSettings(); // the restored server.properties may belong to another world
+                if (_settings.PlayersPerWorld)
+                {
+                    try { KeepWorldPlayers(dir, activeBefore); }
+                    catch (InvalidDataException ex) { Log($"The lists of \"{activeBefore}\" aren't noted: {ex.Message}"); } // a damaged file may be why they restore
+                }
+            }
             result = await Task.Run(() => WorldBackup.Restore(backup, worldsDir, root, replaceConfig, configBackup));
+            if (replaceConfig)
+            {
+                RememberWorldSettings();
+                // The lists came back with it; who is waited for is in BDS Manager's own settings.
+                if (_settings.PlayersPerWorld && ActiveWorldName() is { } loadedNow && !loadedNow.Equals(activeBefore, StringComparison.OrdinalIgnoreCase))
+                    UseWaitingPermissions(dir, WorldPlayers.Find(_settings.WorldPlayers, Path.Combine(worldsDir, loadedNow))?.Waiting ?? []);
+            }
 
             Log($"Restored \"{backup.World}\" from the backup of {backup.Created:g}." +
                 (result.SafetyBackup is { } safety ? $" The world as it was is saved in {safety}." : "") +

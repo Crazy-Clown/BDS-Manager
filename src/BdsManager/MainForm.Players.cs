@@ -3,8 +3,12 @@ namespace BdsManager;
 // Permissions page: the allowlist (in its own pop-up window) and the players list with their permissions.
 public sealed partial class MainForm : IPlayerListHost
 {
-    private readonly Label _allowlistSummary = ValueLabel();
+    private readonly Label _allowlistDot = new() { Text = "■", AutoSize = true, Margin = new Padding(3, 3, 0, 0) }; // like the server's status in the sidebar
+    private readonly Label _allowlistState = new() { AutoSize = true, Margin = new Padding(3, 3, 3, 0), UseMnemonic = false };
+    private readonly Label _allowlistSummary = PlainLabel("");
     private readonly OreButton _allowlistButton = new() { Text = T("Show Allowlist"), AutoSize = true, MinimumSize = new Size(140, 0) };
+    private readonly OreCheckBox _playersPerWorldBox = new() { Text = T("Separate allowlist and permissions for each world"), AutoSize = true, Switch = true, Margin = new Padding(3, 10, 3, 3) };
+    private readonly Label _playersPerWorldNote = PlainLabel("");
     private AllowlistWindow? _allowlistWindow;
     private PlayersPanel? _playersPanel;
 
@@ -15,22 +19,108 @@ public sealed partial class MainForm : IPlayerListHost
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
 
-        var allowLabel = NameLabel(T("Allowlist:"));
-        allowLabel.Anchor = AnchorStyles.Left;
-        _allowlistSummary.Anchor = AnchorStyles.Left;
-        grid.Controls.Add(allowLabel, 0, 0);
-        grid.Controls.Add(_allowlistSummary, 1, 0);
+        _allowlistState.Font = Ore.BodyBold;
+        _allowlistSummary.MaximumSize = new Size(820, 0);
+        _allowlistButton.Anchor = AnchorStyles.Right;
+        var state = Row(_allowlistDot, _allowlistState);
+        grid.Controls.Add(state, 0, 0);
+        grid.SetColumnSpan(state, 2);
+        grid.Controls.Add(_allowlistSummary, 0, 1);
+        grid.SetColumnSpan(_allowlistSummary, 2);
         grid.Controls.Add(_allowlistButton, 2, 0);
+        grid.SetRowSpan(_allowlistButton, 2);
 
-        var note = PlainLabel(T("Who may join (allowlist.json). Changes are saved straight away, and a server run by BDS Manager reloads them."));
+        var note = PlainLabel(T("Who may join (allowlist.json). A server run by BDS Manager reloads the list when you apply changes."));
         note.ForeColor = Ore.Muted;
         note.MaximumSize = new Size(820, 0);
-        grid.Controls.Add(note, 0, 1);
+        grid.Controls.Add(note, 0, 2);
         grid.SetColumnSpan(note, 3);
+
+        _playersPerWorldNote.ForeColor = Ore.Muted;
+        _playersPerWorldNote.MaximumSize = new Size(820, 0);
+        _playersPerWorldNote.UseMnemonic = false;
+        grid.Controls.Add(_playersPerWorldBox, 0, 3);
+        grid.SetColumnSpan(_playersPerWorldBox, 3);
+        grid.Controls.Add(_playersPerWorldNote, 0, 4);
+        grid.SetColumnSpan(_playersPerWorldNote, 3);
+        _playersPerWorldBox.Checked = _settings.PlayersPerWorld;
+        _playersPerWorldBox.CheckedChanged += (_, _) => SetPlayersPerWorld(_playersPerWorldBox.Checked);
 
         _allowlistButton.Click += (_, _) => ToggleAllowlistWindow();
         _playersPanel = new PlayersPanel(this);
         return [Group(T("Allowlist"), grid), Group(T("Players"), _playersPanel)];
+    }
+
+    // ───────────────────────────── Each world its own lists ─────────────────────────────
+
+    private void SetPlayersPerWorld(bool on)
+    {
+        if (on == _settings.PlayersPerWorld) return;
+        if (!on && _settings.WorldPlayers.Count > 0 &&
+            Ask(T("Use the same allowlist and permissions for all worlds?\n\nThe ones in use now stay, whichever world you load. " +
+                  "Those of your other worlds are kept, and come back if you turn this on again.")) != DialogResult.Yes)
+        {
+            _playersPerWorldBox.Checked = true;
+            return;
+        }
+        _settings.PlayersPerWorld = on;
+        SaveSettings();
+        Log(on ? "Each world now has its own allowlist and permissions. The current ones belong to the loaded world."
+               : "All worlds now share the allowlist and permissions in use.");
+        RefreshPlayers(); // the list shows this world's players, or everyone
+    }
+
+    /// <summary>
+    /// For a world without lists of its own: copy the ones in use, or start with empty ones? Null if cancelled. Copies
+    /// without asking when nobody is there to answer, or there is nothing to copy.
+    /// </summary>
+    private bool? AskCopyPlayers(string serverDirectory, string world, bool quiet)
+    {
+        if (quiet) return true;
+        int listed, permitted;
+        try
+        {
+            listed = PlayerLists.ReadAllowlist(Path.Combine(serverDirectory, PlayerLists.AllowlistFile)).Count;
+            permitted = PlayerLists.ReadPermissions(Path.Combine(serverDirectory, PlayerLists.PermissionsFile)).Count +
+                        WaitingPermissions.Get(_settings.WaitingPermissions, serverDirectory).Count;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException) { return true; } // loading stops on it
+        if (listed + permitted == 0) return true;
+
+        var copy = new TaskDialogButton(T("Copy Current Players"));
+        var empty = new TaskDialogButton(T("Start Empty"));
+        var answer = Prompt.Show(this, new TaskDialogPage
+        {
+            Heading = T($"Which players for \"{world}\"?"),
+            Text = T($"This world has no allowlist and permissions of its own yet.\n\nCopy the current ones ({listed} on the allowlist, {permitted} with a permission), " +
+                     $"or start with empty ones? While an empty allowlist is on, nobody can join until you add players."),
+            Buttons = { copy, empty, TaskDialogButton.Cancel },
+            DefaultButton = copy,
+            AllowCancel = true,
+        });
+        return answer == copy ? true : answer == empty ? false : null;
+    }
+
+    private void ShowPlayersPerWorld() =>
+        _playersPerWorldNote.Text = !_settings.PlayersPerWorld ? T("Off: the lists on this page are for all worlds.")
+            : ActiveWorldName() is { } world ? T($"On: the lists on this page are for \"{world}\". Another world's own lists come back when you load it.")
+            : T("On: a world's own lists come back when you load it.");
+
+    /// <summary>Notes the lists in use now as those of this world. Throws if they can't be read.</summary>
+    private void KeepWorldPlayers(string serverDirectory, string? world)
+    {
+        if (world == null || WorldNames.Validate(world) != null) return;
+        var properties = ServerProperties.Read(Path.Combine(serverDirectory, ServerProperties.FileName));
+        WorldPlayers.Keep(_settings.WorldPlayers, Path.Combine(serverDirectory, "worlds", world),
+            WorldPlayers.Read(serverDirectory, properties, WaitingPermissions.Get(_settings.WaitingPermissions, serverDirectory)));
+        SaveSettings();
+    }
+
+    private void UseWaitingPermissions(string serverDirectory, IReadOnlyDictionary<string, string> waiting)
+    {
+        WaitingPermissions.Clear(_settings.WaitingPermissions, serverDirectory);
+        WaitingPermissions.Change(_settings.WaitingPermissions, serverDirectory, waiting.ToDictionary(w => w.Key, w => (string?)w.Value));
+        SaveSettings();
     }
 
     private void ToggleAllowlistWindow()
@@ -48,13 +138,15 @@ public sealed partial class MainForm : IPlayerListHost
 
     private void RefreshPlayers()
     {
+        ApplyWaitingPermissions();
         _allowlistButton.Text = _allowlistWindow != null ? T("Hide Allowlist") : T("Show Allowlist");
         _allowlistButton.Enabled = ServerDirectory != null;
+        ShowPlayersPerWorld();
         _playersPanel?.Reload();
 
         if (ServerDirectory is not { } dir)
         {
-            _allowlistSummary.Text = "—";
+            ShowAllowlistState("—", "", Ore.Muted);
             return;
         }
 
@@ -62,26 +154,92 @@ public sealed partial class MainForm : IPlayerListHost
         {
             var players = PlayerLists.ReadAllowlist(Path.Combine(dir, PlayerLists.AllowlistFile));
             var on = ((IPlayerListHost)this).AllowListEnabled();
-            _allowlistSummary.Text = T($"{players.Count} player(s)  ·  ") +
-                                     (on switch { true => T("on: only these players can join"), false => T("off: anyone can join"), _ => T("setting unknown") });
+            var empty = players.Count == 0;
+            var count = " " + (empty ? T("The allowlist is empty.") : T($"{players.Count} player(s) on the allowlist."));
+            switch (on)
+            {
+                case true when empty:
+                    ShowAllowlistState(T("Allowlist is on"), T("The allowlist is empty, so nobody can join the server. Add players, or turn it off."), Ore.Orange);
+                    break;
+                case true:
+                    ShowAllowlistState(T("Allowlist is on"), T("Only players on the allowlist can join the server.") + count, Ore.Green);
+                    break;
+                case false:
+                    ShowAllowlistState(T("Allowlist is off"), T("Anyone can join the server.") + count, Ore.Faint);
+                    break;
+                default:
+                    ShowAllowlistState(T("Setting unknown"), count.Trim(), Ore.Faint);
+                    break;
+            }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
         {
-            _allowlistSummary.Text = T($"Couldn't read {PlayerLists.AllowlistFile}");
+            ShowAllowlistState(T($"Couldn't read {PlayerLists.AllowlistFile}"), "", Ore.Red);
         }
+    }
+
+    private void ShowAllowlistState(string state, string meaning, Color colour)
+    {
+        _allowlistDot.ForeColor = colour;
+        _allowlistState.Text = state;
+        _allowlistSummary.Text = meaning;
+        _allowlistSummary.Visible = meaning.Length > 0;
     }
 
     /// <summary>Remembers players from "Player connected: Name, xuid: 123" lines, so operators can be shown by name.</summary>
     private void RememberPlayer(string line)
     {
         if (PlayerLists.ParsePlayerLine(line) is not { } player) return;
-        if (_settings.KnownPlayers.TryGetValue(player.Xuid, out var name) && name == player.Name) return;
+        var newHere = WorldsDirectory is { } worlds && RunningWorldName() is { } world && WorldNames.Validate(world) == null &&
+                      WorldPlayers.NoteJoined(_settings.WorldJoined, Path.Combine(worlds, world), player.Xuid);
+        if (!newHere && _settings.KnownPlayers.TryGetValue(player.Xuid, out var name) && name == player.Name) return;
         _settings.KnownPlayers[player.Xuid] = player.Name;
         SaveSettings();
         RefreshPlayers();
     }
 
+    private string? _waitingProblem; // why a waiting permission couldn't be saved, so it's logged once
+
+    /// <summary>Saves the permissions that were waiting for players to join, for those whose XUID is known by now.</summary>
+    private void ApplyWaitingPermissions()
+    {
+        if (ServerDirectory is not { } dir) return;
+        var waiting = WaitingPermissions.Get(_settings.WaitingPermissions, dir);
+        if (waiting.Count == 0) return;
+        var joined = WaitingPermissions.Joined(waiting, ((IPlayerListHost)this).KnownPlayers());
+        if (joined.Count == 0) return;
+        try
+        {
+            var path = Path.Combine(dir, PlayerLists.PermissionsFile);
+            var entries = PlayerLists.ReadPermissions(path);
+            var changed = PlayerLists.ChangePermissions(entries, joined.ToDictionary(j => j.Xuid, j => (string?)j.Level));
+            if (changed) PlayerLists.WritePermissions(path, entries, PropertiesBackupDirectory("permissions"));
+            WaitingPermissions.Change(_settings.WaitingPermissions, dir, joined.ToDictionary(j => j.Name, _ => (string?)null));
+            SaveSettings();
+            _waitingProblem = null;
+            var names = string.Join(", ", joined.Select(j => $"{j.Name} ({j.Level})"));
+            Log($"Their XUID is known now, so the permission chosen earlier was set: {names}." +
+                (changed ? " " + ((IPlayerListHost)this).ReloadServerList("permission reload") : ""));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            // They stay waiting; the next refresh tries again.
+            if (_waitingProblem != ex.Message) Log($"The permissions waiting for players who joined couldn't be set: {ex.Message}");
+            _waitingProblem = ex.Message;
+        }
+    }
+
     // ───────────────────────────── IPlayerListHost ─────────────────────────────
+
+    IReadOnlyDictionary<string, string> IPlayerListHost.WaitingPermissions() =>
+        ServerDirectory is { } dir ? WaitingPermissions.Get(_settings.WaitingPermissions, dir) : new Dictionary<string, string>();
+
+    void IPlayerListHost.ChangeWaitingPermissions(IReadOnlyDictionary<string, string?> changes)
+    {
+        if (ServerDirectory is not { } dir) return;
+        WaitingPermissions.Change(_settings.WaitingPermissions, dir, changes);
+        SaveSettings();
+    }
 
     string? IPlayerListHost.ServerDirectory => ServerDirectory;
 
@@ -91,6 +249,13 @@ public sealed partial class MainForm : IPlayerListHost
 
     IReadOnlyDictionary<string, string> IPlayerListHost.OnlinePlayers() =>
         _server.IsRunning ? _players.OnlinePlayers : new Dictionary<string, string>();
+
+    IReadOnlySet<string>? IPlayerListHost.JoinedThisWorld() =>
+        _settings.PlayersPerWorld && WorldsDirectory is { } worlds && ActiveWorldName() is { } world && WorldNames.Validate(world) == null
+            ? WorldPlayers.JoinedIn(_settings.WorldJoined, Path.Combine(worlds, world))
+            : null;
+
+    bool IPlayerListHost.OnlineKnown => _server.IsRunning || _external == null;
 
     bool IPlayerListHost.CanKick => _server.IsRunning;
 

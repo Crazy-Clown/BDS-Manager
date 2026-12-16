@@ -70,7 +70,7 @@ internal sealed class OreButton : Button
         var r = ClientRectangle;
         if (pressed) r = new Rectangle(r.X, r.Y + lip, r.Width, r.Height - lip); // the button goes down
         var face = Ore.Box(g, r, skin, t, pressed ? 0 : lip);
-        if (Focused && ShowFocusCues) Ore.Frame(g, Color.White, ClientRectangle, t);
+        if (Focused && KeyboardFocus.Shown) Ore.Frame(g, Color.White, ClientRectangle, t);
 
         const TextFormatFlags flags = TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine |
                                       TextFormatFlags.EndEllipsis | TextFormatFlags.HidePrefix;
@@ -150,7 +150,7 @@ internal sealed class OreCheckBox : CheckBox
         var box = new Rectangle(new Point(U(1), (Height - BoxSize.Height) / 2), BoxSize);
         if (Switch) PaintSwitch(g, box);
         else PaintBox(g, box, Checked, Enabled, _hover, U(2));
-        if (Focused && ShowFocusCues) Ore.Frame(g, Color.White, Rectangle.Inflate(box, U(1), U(1)), U(2));
+        if (Focused && KeyboardFocus.Shown) Ore.Frame(g, Color.White, Rectangle.Inflate(box, U(1), U(1)), U(2));
         var text = new Rectangle(box.Right + U(8), 0, Width - box.Right - U(8), Height);
         Ore.DrawText(g, Text, Font, text, Enabled ? ForeColor : Ore.Faint,
             TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.HidePrefix);
@@ -214,7 +214,7 @@ internal sealed class OreRadioButton : RadioButton
         var skin = !Enabled ? Ore.OffSkin : Checked ? (_hover ? Ore.GreenHover : Ore.GreenSkin) : _hover ? Ore.OffSkin : Ore.TrackSkin;
         var size = U(2);
         var middle = new Point(U(13), Height / 2);
-        Diamond(g, Focused && ShowFocusCues ? Color.White : Ore.Outline, middle, 6, size);
+        Diamond(g, Focused && KeyboardFocus.Shown ? Color.White : Ore.Outline, middle, 6, size);
         Diamond(g, skin.Light, middle, 5, size);
         Diamond(g, skin.Face, middle, 4, size);
         if (Checked) Diamond(g, Enabled ? Color.White : skin.Ink, middle, 3, size);
@@ -294,7 +294,7 @@ internal sealed class OreChoice : TableLayoutPanel
             var skin = !Enabled ? Ore.OffSkin : Checked ? Ore.GreenSkin : _hover ? Ore.GreyHover : Ore.GreySkin;
             var face = Ore.Box(g, r, skin, t, Checked ? 0 : 2 * t);
             if (Checked) Ore.Fill(g, skin.Ink, r.X + r.Width / 2 - LogicalToDeviceUnits(18), r.Bottom - 2 * t, LogicalToDeviceUnits(36), t);
-            if (Focused && ShowFocusCues) Ore.Frame(g, Color.White, r, t);
+            if (Focused && KeyboardFocus.Shown) Ore.Frame(g, Color.White, r, t);
             Ore.DrawText(g, Text, Font, face, skin.Ink,
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
         }

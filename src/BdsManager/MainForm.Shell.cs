@@ -40,6 +40,12 @@ public sealed partial class MainForm
             (_header.Height - LogicalToDeviceUnits(6) - _appUpdateNotice.Height) / 2);
 
         _tabs.SelectedIndexChanged += (_, _) => ShowPage();
+        _tabs.MayLeave = _ => _playersPanel?.ConfirmLeave() ?? true;
+        _tabs.LeaveRefused += (_, _) => BeginInvoke(() =>
+        {
+            ShowPage(); // the sidebar has moved on already
+            _navigation.Find(b => b.Checked)?.Focus();
+        });
         ShowPage();
     }
 

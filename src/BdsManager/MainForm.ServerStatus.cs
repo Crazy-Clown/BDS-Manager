@@ -34,8 +34,10 @@ public sealed partial class MainForm
 
     private void RefreshExeStatus()
     {
+        var wasExternal = _external != null;
         _external = null;
         RefreshExeStatusLine();
+        if (wasExternal != (_external != null)) _playersPanel?.Reload(); // whether it is known who is online
         RefreshRunDetails();
     }
 

@@ -118,4 +118,42 @@ public sealed class PlayerListsTests : IDisposable
     [InlineData("Ste\"ve", "x", "kick \"Steve\" x")]
     public void Builds_kick_commands(string player, string reason, string expected) =>
         Assert.Equal(expected, PlayerLists.KickCommand(player, reason));
+
+    [Fact]
+    public void Permissions_of_several_players_are_changed_at_once()
+    {
+        var entries = new List<PermissionEntry> { new("1", "operator"), new("2", "visitor"), new("8", "operator"), new("9", "visitor") };
+        var changes = new Dictionary<string, string?> { ["1"] = PlayerLists.Member, ["2"] = PlayerLists.Member, ["3"] = PlayerLists.Member, ["8"] = null };
+        Assert.True(PlayerLists.ChangePermissions(entries, changes));
+        Assert.Equal([new("1", "member"), new("2", "member"), new("9", "visitor"), new("3", "member")], entries);
+        Assert.False(PlayerLists.ChangePermissions(entries, changes));
+    }
+
+    [Fact]
+    public void Allowlist_changes_are_made_together_and_keep_what_the_server_filled_in()
+    {
+        List<AllowlistEntry> entries = [new("Alex", "1", false), new("Steve", "2", false), new("Noor", null, false)];
+        var changes = new Dictionary<string, AllowlistEntry?> { ["alex"] = new("Alex", null, true), ["Steve"] = null, ["Efe"] = new("Efe", null, false) };
+        Assert.True(PlayerLists.ChangeAllowlist(entries, changes));
+        Assert.Equal([new("Alex", "1", true), new("Noor", null, false), new("Efe", null, false)], entries);
+        Assert.False(PlayerLists.ChangeAllowlist(entries, changes));
+    }
+
+    [Fact]
+    public void The_player_limit_is_switched_for_several_players_together()
+    {
+        List<AllowlistEntry> entries = [new("Alex", null, true), new("Steve", null, false), new("Noor", null, false)];
+        Assert.True(PlayerLists.ToggleIgnoresLimit(entries, ["alex", "Steve"])); // one of them doesn't have it: on for both
+        Assert.Equal([true, true, false], entries.Select(e => e.IgnoresPlayerLimit));
+        Assert.False(PlayerLists.ToggleIgnoresLimit(entries, ["Alex", "Steve"]));
+        Assert.Equal([false, false, false], entries.Select(e => e.IgnoresPlayerLimit));
+        Assert.Null(PlayerLists.ToggleIgnoresLimit(entries, ["Nobody"]));
+    }
+
+    [Fact]
+    public void A_long_list_of_names_is_cut_short()
+    {
+        Assert.Equal("A, B, C", PlayerLists.NameList(["A", "B", "C"], 3));
+        Assert.Equal("A, B and 2 more", PlayerLists.NameList(["A", "B", "C", "D"], 3));
+    }
 }

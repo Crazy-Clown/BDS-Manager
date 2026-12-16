@@ -62,7 +62,6 @@ public sealed partial class MainForm : OreForm
     };
     private readonly OreProgressBar _progress = new() { AccessibleName = T("Update progress") };
     private readonly Label _progressLabel = new() { AutoSize = true, Text = T("Idle"), Anchor = AnchorStyles.Left };
-    private readonly Dictionary<string, OreCheckBox> _overwriteBoxes = new(StringComparer.OrdinalIgnoreCase);
     private readonly TextBox _logBox = new()
     {
         Multiline = true,
@@ -113,6 +112,7 @@ public sealed partial class MainForm : OreForm
         LangForms.Remember(this, _tray.ContextMenuStrip!, _worldMenu, _worldListMenu);
         RefreshAll();
         ApplyBackupSchedule();
+        Task.Run(() => SettingsBackups.Prune(SettingsBackupsDirectory));
         Log($"BDS Manager {Application.ProductVersion.Split('+')[0]} started.");
         if (updated) Log("BDS Manager was updated.");
         if (Lang.StartNote is { } languageNote) Log(languageNote);
@@ -233,33 +233,7 @@ public sealed partial class MainForm : OreForm
         updateGrid.SetColumnSpan(installRow, 3);
         var updateGroup = Group(T("Bedrock Server Updater"), updateGrid);
 
-        // Files to overwrite
-        var filesGrid = Grid(1);
-        var note = new Label
-        {
-            AutoSize = true,
-            Text = T("Ticked files are replaced with the new version's defaults; unticked files keep your changes.\n" +
-                     "When unticked, server.properties keeps your settings and gains the new version's, and\n" +
-                     "packetlimitconfig.json and profanity_filter.wlist are updated only if you never changed them.\n" +
-                     "World folders are never overwritten. Automatic installs treat every file as unticked."),
-            Margin = new Padding(3, 3, 3, 8),
-            ForeColor = Ore.Muted,
-        };
-        filesGrid.Controls.Add(note, 0, 0);
-        const int boxColumns = 3;
-        var boxes = Grid(boxColumns);
-        for (var c = 0; c < boxColumns; c++) boxes.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f / boxColumns));
-        for (var i = 0; i < ProtectedFiles.All.Count; i++)
-        {
-            var name = ProtectedFiles.All[i];
-            var box = new OreCheckBox { Text = name, AutoSize = true, Checked = false, Font = Ore.Body };
-            _overwriteBoxes[name] = box;
-            boxes.Controls.Add(box, i % boxColumns, i / boxColumns);
-        }
-        filesGrid.Controls.Add(boxes, 0, 1);
-        var overwriteGroup = Group(T("Overwrite during update"), filesGrid);
-
-        _tabs.Add(TabWith(T("Server"), OreIcons.Server, folderGroup, statusGroup, updateGroup, overwriteGroup));
+        _tabs.Add(TabWith(T("Server"), OreIcons.Server, folderGroup, statusGroup, updateGroup, BuildSettingsGroup()));
         _tabs.Add(_consoleTab = new OrePage(T("Console"), OreIcons.Console));
         _tabs.Add(_worldsTab = BuildWorldsTab());
         _tabs.Add(TabWith(T("Permissions"), OreIcons.Permissions, BuildPermissionsGroups()));
@@ -414,7 +388,7 @@ public sealed partial class MainForm : OreForm
         if (!_exiting && e.CloseReason == CloseReason.UserClosing)
         {
             e.Cancel = true;
-            HideToTray();
+            if (_playersPanel?.ConfirmLeave() != false) HideToTray();
             return;
         }
 
@@ -449,6 +423,8 @@ public sealed partial class MainForm : OreForm
             return;
         }
 
+        if (!ConfirmPlayerChanges()) return;
+
         if (_server.IsRunning)
         {
             ShowMainWindow();
@@ -462,6 +438,13 @@ public sealed partial class MainForm : OreForm
         Close();
     }
 
+    /// <summary>Before quitting: asks about permission and allowlist changes that aren't applied yet. False to keep BDS Manager open.</summary>
+    private bool ConfirmPlayerChanges()
+    {
+        if (_playersPanel is { HasChanges: true } || _allowlistWindow is { HasChanges: true }) ShowMainWindow();
+        return (_playersPanel?.ConfirmLeave() ?? true) && (_allowlistWindow?.ConfirmLeave() ?? true);
+    }
+
     /// <summary>
     /// The Status box's Stop Server and Quit button: stops the server safely (warning first if players are online) and
     /// closes BDS Manager, instead of hiding it in the tray. Always asks first, listing any players who'd be disconnected.
@@ -473,6 +456,7 @@ public sealed partial class MainForm : OreForm
             Info(T("Please wait for the current download or install to finish before quitting."));
             return;
         }
+        if (!ConfirmPlayerChanges()) return;
         if (ConfirmStopAndQuit() is not { } warned)
         {
             Log("Stop Server and Quit cancelled.");
@@ -835,17 +819,11 @@ public sealed partial class MainForm : OreForm
     private async Task OfferInstallAsync(ServerRelease release, string zipPath, bool justDownloaded)
     {
         var serverDir = ServerDirectory!;
-        var overwrite = _overwriteBoxes.Where(kv => kv.Value.Checked).Select(kv => kv.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var keep = ProtectedFiles.All.Where(f => !overwrite.Contains(f)).ToList();
         var summary =
             (justDownloaded ? T($"Bedrock Dedicated Server {release.VersionText} has been downloaded.\n\n") : T($"Bedrock Dedicated Server {release.VersionText} is ready to install.\n\n")) +
             T($"Install it now into:\n{serverDir}\n\n" +
               $"If the server is running it will be stopped safely first. World folders are never overwritten.\n\n") +
-            (keep.Count > 0 ? T("Keeping your: ") + string.Join(", ", keep) + "\n" : "") +
-            (keep.Contains(ServerProperties.FileName) ? T($"New settings are added to {ServerProperties.FileName}.\n") : "") +
-            (keep.Any(ProtectedFiles.UpdatesWhenUnchanged)
-                ? T($"Updated if you never changed them: {string.Join(", ", keep.Where(ProtectedFiles.UpdatesWhenUnchanged))}\n") : "") +
-            (overwrite.Count > 0 ? T("Replacing with new defaults: ") + string.Join(", ", overwrite) + "\n" : "");
+            T($"Your settings, allowlist and permissions are kept. New settings are added to {ServerProperties.FileName}.");
         if (Ask(summary) != DialogResult.Yes)
         {
             SetPending(release, zipPath);
@@ -861,14 +839,13 @@ public sealed partial class MainForm : OreForm
             return;
         }
 
-        await InstallPackageAsync(release, zipPath, serverDir, overwrite);
+        await InstallPackageAsync(release, zipPath, serverDir);
         if (Ask(T($"The server has been updated to version {release.VersionText}.\n\nStart the server now?")) == DialogResult.Yes)
             StartServer();
     }
 
     /// <summary>Installs a downloaded package into the server folder with the progress window, and records the new version.</summary>
-    private async Task InstallPackageAsync(ServerRelease release, string zipPath, string serverDir, IReadOnlySet<string> overwrite,
-        bool quiet = false)
+    private async Task InstallPackageAsync(ServerRelease release, string zipPath, string serverDir, bool quiet = false)
     {
         SetStatus(T("Installing…"), percent: 0);
         _installStarted = true;
@@ -879,7 +856,7 @@ public sealed partial class MainForm : OreForm
             // Automatic installs show no window: progress goes to the status bar only.
             var status = new Progress<InstallProgress>(p =>
                 SetStatus($"{p.StageText}… {p.Percent}%", percent: p.Percent));
-            result = await Task.Run(() => ServerInstaller.Install(zipPath, serverDir, overwrite,
+            result = await Task.Run(() => ServerInstaller.Install(zipPath, serverDir,
                 AppSettings.AppDataDirectory, status, installLog));
         }
         else
@@ -889,7 +866,7 @@ public sealed partial class MainForm : OreForm
             progressWindow.Show(this);
             try
             {
-                result = await Task.Run(() => ServerInstaller.Install(zipPath, serverDir, overwrite,
+                result = await Task.Run(() => ServerInstaller.Install(zipPath, serverDir,
                     AppSettings.AppDataDirectory, progressWindow, installLog));
                 progressWindow.Flush();
             }
@@ -1023,100 +1000,60 @@ public sealed partial class MainForm : OreForm
         }
         current.TryGetValue(ServerProperties.LevelName, out var oldName);
 
-        // Start from server.properties, overlaid with the settings last used in this form.
+        // Start from server.properties, overlaid with the gameplay settings last used in this form. The rest is shared by
+        // all worlds, so it starts as it is now.
         // The dialog's UDP ports start from the Public Access page, so both always show the same range.
         var start = new Dictionary<string, string>(current);
         var remembered = _settings.NewWorldSettings is { Count: > 0 };
         if (remembered)
-            foreach (var (key, value) in _settings.NewWorldSettings!) start[key] = value;
-        using var dialog = new NewWorldDialog(Path.Combine(ServerDirectory!, "worlds"), _appIcon, start,
-            _udpPortsBox.Text.Trim(), _localPortsBox.Text.Trim(), remembered);
+            foreach (var (key, value) in WorldSettings.Pick(_settings.NewWorldSettings!)) start[key] = value;
+        var worldsDir = Path.Combine(ServerDirectory!, "worlds");
+        List<string> taken = [.. NewWorlds.Names(_settings.NewWorlds, worldsDir)];
+        if (!afterSetUp && !string.IsNullOrEmpty(oldName)) taken.Add(oldName); // in the list too, even if the server hasn't created it
+        using var dialog = new NewWorldDialog(worldsDir, _appIcon, start,
+            _udpPortsBox.Text.Trim(), _localPortsBox.Text.Trim(), remembered, taken: taken);
         if (dialog.ShowDialog(this) != DialogResult.OK) return;
         var name = dialog.WorldName;
-        var seed = dialog.Seed;
+        var folder = Path.Combine(worldsDir, name);
 
-        var values = new Dictionary<string, string>(dialog.Settings)
+        // server.properties is for the world being played, so the choices wait until this one is loaded.
+        var chosen = new Dictionary<string, string>(dialog.Settings);
+        AddUdpPorts(dialog, current, chosen);
+        var portsDiffer = _udpPortsBox.Text.Trim() != dialog.UdpPorts || _localPortsBox.Text.Trim() != dialog.LocalPorts;
+        var world = new NewWorld
         {
-            [ServerProperties.LevelName] = name,
-            [ServerProperties.LevelSeed] = seed,
+            Seed = dialog.Seed,
+            Shared = NewWorlds.SharedChanges(chosen, current),
+            UdpPorts = portsDiffer ? dialog.UdpPorts : null,
+            LocalPorts = portsDiffer ? dialog.LocalPorts : null,
         };
-        AddUdpPorts(dialog, current, values);
+        NewWorlds.Add(_settings.NewWorlds, folder, world);
+        WorldSettings.Remember(_settings.WorldSettings, folder, chosen);
+        WorldPlayers.Remove(_settings.WorldPlayers, folder); // of an earlier world with this name
+        WorldPlayers.Remove(_settings.WorldJoined, folder);
+        _settings.NewWorldSettings = new Dictionary<string, string>(dialog.Settings); // the form's starting values next time
+        SaveSettings();
+        Log($"New world \"{name}\" added (seed: {(world.Seed.Length == 0 ? "random" : world.Seed)}). Its settings are used once it is loaded.");
 
-        // Confirm the world plus whichever settings actually change.
-        string Was(string key) => current.TryGetValue(key, out var v) ? v : "";
-        var changes = values
-            .Where(kv => kv.Key is ServerProperties.LevelName or ServerProperties.LevelSeed || Was(kv.Key) != kv.Value)
-            .Select(kv => $"    {kv.Key}={kv.Value}" +
-                          (kv.Key == ServerProperties.LevelSeed && kv.Value.Length == 0 ? T("   (blank: random seed)") :
-                                                      kv.Key is ServerProperties.LevelName or ServerProperties.LevelSeed ? "" : T($"   (was {Was(kv.Key)})")))
-            .ToList();
-        if (Ask(T($"Update {ServerProperties.FileName} for the new world?\n\n") +
-                string.Join("\n", changes) +
-                T("\n\n" +
-                                                                                                              "The server creates the world the next time it starts. ") +
-                (string.IsNullOrEmpty(oldName) ? "" :
-                    T($"Your current world \"{oldName}\" is not deleted; switch back to it on the Worlds page to play it again. ")) +
-                T($"A backup of {ServerProperties.FileName} is kept.")) != DialogResult.Yes)
-            return;
-
+        // Empty pack lists in the new world's folder, so add-ons can be managed before the server first loads it.
         try
         {
-            var backupDir = Path.Combine(AppSettings.AppDataDirectory, "backups", DateTime.Now.ToString("yyyyMMdd-HHmmss") + "-new-world");
-            var backup = ServerProperties.Update(propertiesPath, values, backupDir);
-            Log($"New world \"{name}\" set in {ServerProperties.FileName} (seed: {(seed.Length == 0 ? "random" : seed)}); " +
-                $"{changes.Count} setting(s) written. Previous file backed up to {backup}");
-            _settings.NewWorldSettings = new Dictionary<string, string>(dialog.Settings); // the form's starting values next time
-            SaveSettings();
+            var created = AddonPacks.CreateWorldLists(folder);
+            if (created.Count > 0)
+                Log($"Created {string.Join(" and ", created.Select(Path.GetFileName))} in \"{name}\", ready for add-ons before the server creates the world.");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            Error(T($"Could not update {ServerProperties.FileName}.\n\n{ex.Message}"));
+            Log($"Could not create the pack lists for \"{name}\": {ex.Message}. The server creates the world without them.");
+        }
+
+        RefreshWorldList(select: name);
+        if (afterSetUp)
+        {
+            if (await LoadWorldAsync(name, quiet: true)) await CreateWorldQuietlyAsync(name);
             return;
         }
-
-        // Empty pack lists in the new world's folder, so add-ons can be managed before the server first loads it.
-        if (WorldsDirectory is { } worldsDir)
-        {
-            try
-            {
-                var created = AddonPacks.CreateWorldLists(Path.Combine(worldsDir, name));
-                if (created.Count > 0)
-                    Log($"Created {string.Join(" and ", created.Select(Path.GetFileName))} in \"{name}\", ready for add-ons before the world is first loaded.");
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                Log($"Could not create the pack lists for \"{name}\": {ex.Message}. The server creates the world without them.");
-            }
-        }
-
-        await SyncPortsFromWorldDialogAsync(dialog, current, values);
-
-        if (_server.IsRunning)
-        {
-            if (Ask(T($"The server is running. Restart it now to create and load \"{name}\"?")) != DialogResult.Yes) return;
-            SetBusy(true);
-            try
-            {
-                if (!await StopServerAsync(T($"Restarting the server to create and load \"{name}\""))) return;
-            }
-            finally
-            {
-                SetBusy(false);
-            }
-            StartServer();
-        }
-        else if (HasExternalServer())
-        {
-            Info(T($"Your server is running outside BDS Manager. Restart it to create and load \"{name}\"."));
-        }
-        else if (afterSetUp)
-        {
-            await CreateWorldQuietlyAsync(name);
-        }
-        else if (Ask(T($"Start the server now to create \"{name}\"?")) == DialogResult.Yes)
-        {
-            StartServer();
-        }
+        _worldListNote.Text = T($"\"{name}\" is in the list. Load it when you want to play it; until then nothing changes for the server.");
     }
 
     private bool HasExternalServer()
@@ -1145,9 +1082,10 @@ public sealed partial class MainForm : OreForm
                 var exists = !string.IsNullOrEmpty(name) && Directory.Exists(Path.Combine(ServerDirectory!, "worlds", name));
                 var world = string.IsNullOrEmpty(name) ? T("(not set)") : name;
                 var seedText = string.IsNullOrEmpty(seed) ? T("random") : seed;
-                text = exists || string.IsNullOrEmpty(name)
+                text = string.IsNullOrEmpty(name) || (exists && LevelDat.IsCreated(Path.Combine(ServerDirectory!, "worlds", name)))
                     ? T($"{world}   (seed: {seedText})")
-                    : T($"{world}   (seed: {seedText}, created on next start)");
+                    : exists ? T($"{world}   (seed: {seedText}, created on next start)")
+                    : T($"None. The server creates \"{world}\" the next time it starts."); // deleted, or never made
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
@@ -1294,6 +1232,7 @@ public sealed partial class MainForm : OreForm
             _playersPanel?.Reload();
         }
         if (LoadedWorldLine().Match(line) is { Success: true } level) _loadedWorld = level.Groups["name"].Value.Trim(); // "Level Name: Bedrock level"
+        if (line.Contains("Level Name:", StringComparison.Ordinal)) ShowWorldStatus();
         if (line.Contains("Server started", StringComparison.OrdinalIgnoreCase))
         {
             RefreshWorld(); // the world folder now exists
@@ -1355,9 +1294,11 @@ public sealed partial class MainForm : OreForm
         _stopButton.Enabled = _trayStop.Enabled = running && !_busy;
         _stopAndQuitButton.Enabled = !_busy;
         ShowHeroButton(running);
+        ShowWorldStatus();
         _sendButton.Enabled = _commandBox.Enabled = running;
         _browseButton.Enabled = !running && !_busy;
         _openFolderButton.Enabled = ServerDirectory != null;
+        _resetSettingsButton.Enabled = _restoreSettingsButton.Enabled = !_busy && ServerDirectory != null;
         RefreshExeStatus();
         RefreshAbout(); // only while the About page is shown
     }
@@ -1367,7 +1308,6 @@ public sealed partial class MainForm : OreForm
         _busy = busy;
         _updateButton.Enabled = _trayUpdate.Enabled = !busy;
         _installPendingButton.Enabled = _trayInstallPending.Enabled = !busy;
-        foreach (var box in _overwriteBoxes.Values) box.Enabled = !busy;
         if (!busy && _progress.Style == ProgressBarStyle.Marquee) SetStatus(_progressLabel.Text);
         RefreshServerState();
         RefreshWorld(); // also re-reads server.properties after an install

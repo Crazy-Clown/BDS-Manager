@@ -123,6 +123,24 @@ public sealed class AppSettings
     /// </summary>
     public Dictionary<string, string>? NewWorldSettings { get; set; }
 
+    /// <summary>The gameplay settings of each world, by the full path of its folder. See <see cref="BdsManager.WorldSettings"/>.</summary>
+    public Dictionary<string, Dictionary<string, string>> WorldSettings { get; set; } = [];
+
+    /// <summary>Worlds made with New World that the server hasn't created yet, by the full path of their folder.</summary>
+    public Dictionary<string, NewWorld> NewWorlds { get; set; } = [];
+
+    /// <summary>Permissions for players who haven't joined yet. See <see cref="BdsManager.WaitingPermissions"/>.</summary>
+    public Dictionary<string, Dictionary<string, string>> WaitingPermissions { get; set; } = [];
+
+    /// <summary>Each world has its own allowlist and permissions, instead of one set for all worlds.</summary>
+    public bool PlayersPerWorld { get; set; }
+
+    /// <summary>The allowlist and permissions of the worlds that aren't loaded, by the full path of their folder.</summary>
+    public Dictionary<string, WorldPlayers> WorldPlayers { get; set; } = [];
+
+    /// <summary>XUIDs of the players who joined each world while BDS Manager ran it, by the full path of the world's folder.</summary>
+    public Dictionary<string, List<string>> WorldJoined { get; set; } = [];
+
     /// <summary>
     /// Where BDS-Updater (this app's name before 2.0) kept its data before version 1.8, and when it couldn't write next
     /// to its exe: %LOCALAPPDATA%\BDS-Updater. Read only, to bring that data across.

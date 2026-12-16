@@ -99,6 +99,7 @@ internal static class Ore
     /// <summary>Called once before the first window: Windows' own parts (scroll bars, file dialogs) go dark, and menus get the Ore UI look.</summary>
     public static void Start()
     {
+        KeyboardFocus.Watch();
         Application.SetColorMode(SystemColorMode.Dark);
         ToolStripManager.Renderer = new OreMenuRenderer();
     }

@@ -34,20 +34,19 @@ public readonly record struct InstallProgress(InstallStage Stage, int Done, int 
 
 /// <summary>
 /// Installs a server package over an existing server folder.
-/// Rules: anything under a "worlds" folder is never written; protected config files that already exist are kept
-/// unless listed in filesToOverwrite, except that server.properties is merged (the new version's file with the user's
+/// Rules: anything under a "worlds" folder is never written; protected config files that already exist are always
+/// kept (SettingsReset replaces them when asked), except that server.properties is merged (the new version's file with the user's
 /// settings) and lists nobody edited are updated; files are never deleted; files whose contents already match the package
 /// (by SHA-256) are left alone; every file replaced is backed up first and restored if the install fails part-way.
 /// </summary>
 public static class ServerInstaller
 {
     public const string ServerExe = "bedrock_server.exe";
-    private const int KeepBackups = 5;
 
     private sealed record PackageFile(ZipArchiveEntry Entry, string Relative, string Destination, string Sha256);
 
-    public static InstallResult Install(string zipPath, string serverDirectory, IReadOnlySet<string> filesToOverwrite,
-        string workRoot, IProgress<InstallProgress>? progress = null, IProgress<string>? log = null)
+    public static InstallResult Install(string zipPath, string serverDirectory, string workRoot,
+        IProgress<InstallProgress>? progress = null, IProgress<string>? log = null)
     {
         var serverDir = Path.TrimEndingDirectorySeparator(Path.GetFullPath(serverDirectory));
         var stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss");
@@ -86,7 +85,7 @@ public static class ServerInstaller
         Directory.CreateDirectory(serverDir);
         var hashes = FileHashStore.Load(workRoot, serverDir);
 
-        // Always keep a copy of the user's configuration, whatever the overwrite choices are.
+        // Always keep a copy of the user's configuration.
         foreach (var name in ProtectedFiles.All)
         {
             var existing = Path.Combine(serverDir, name);
@@ -112,7 +111,7 @@ public static class ServerInstaller
                 if (File.Exists(file.Destination))
                 {
                     var name = Path.GetFileName(file.Relative);
-                    var keep = ProtectedFiles.IsProtected(name) && !filesToOverwrite.Contains(name);
+                    var keep = ProtectedFiles.IsProtected(name);
                     if (keep && name.Equals(ServerProperties.FileName, StringComparison.OrdinalIgnoreCase)
                         && TryMerge(file, log) is { } merged)
                     {
@@ -163,7 +162,7 @@ public static class ServerInstaller
         {
             log?.Report("Couldn't save the file hashes (" + ex.Message + "); the next update will check every file again.");
         }
-        PruneOldBackups(Path.Combine(workRoot, "backups"), KeepBackups);
+        SettingsBackups.Prune(Path.Combine(workRoot, "backups"));
         progress?.Report(new InstallProgress(InstallStage.Finishing, 1, 1, null));
 
         return new InstallResult(replaced.Count + created.Count, unchanged, retained, worldEntries, backupDir, defaultsUpdated, merge);
@@ -260,19 +259,5 @@ public static class ServerInstaller
             try { File.Delete(Path.Combine(serverDir, relative)); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         }
-    }
-
-    private static void PruneOldBackups(string backupsRoot, int keep)
-    {
-        if (!Directory.Exists(backupsRoot)) return;
-        foreach (var old in new DirectoryInfo(backupsRoot).GetDirectories()
-                     .OrderByDescending(d => d.Name, StringComparer.Ordinal).Skip(keep))
-            TryDeleteDirectory(old.FullName);
-    }
-
-    private static void TryDeleteDirectory(string path)
-    {
-        try { if (Directory.Exists(path)) Directory.Delete(path, recursive: true); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
     }
 }

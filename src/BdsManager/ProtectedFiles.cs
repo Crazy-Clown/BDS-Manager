@@ -1,6 +1,6 @@
 namespace BdsManager;
 
-/// <summary>Configuration files that are kept during an update unless the user ticks them to be overwritten.</summary>
+/// <summary>Configuration files that are kept during an update. Only SettingsReset replaces them, when the user asks for it.</summary>
 public static class ProtectedFiles
 {
     public static readonly IReadOnlyList<string> All =
@@ -19,6 +19,17 @@ public static class ProtectedFiles
     public static bool UpdatesWhenUnchanged(string fileName) =>
         fileName.Equals("packetlimitconfig.json", StringComparison.OrdinalIgnoreCase) ||
         fileName.Equals("profanity_filter.wlist", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>What the file holds, as shown to the user.</summary>
+    public static string NameOf(string fileName) => fileName.ToLowerInvariant() switch
+    {
+        "server.properties" => T("Server settings"),
+        "permissions.json" => T("Player permissions"),
+        "allowlist.json" => T("Allowlist"),
+        "packetlimitconfig.json" => T("Network packet limits"),
+        "profanity_filter.wlist" => T("Blocked words"),
+        _ => fileName,
+    };
 
     public static bool IsProtected(string fileName) =>
         All.Contains(fileName, StringComparer.OrdinalIgnoreCase);

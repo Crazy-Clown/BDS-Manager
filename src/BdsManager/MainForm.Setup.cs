@@ -112,7 +112,7 @@ public sealed partial class MainForm
 
             var zipPath = await DownloadReleaseAsync(release);
             // Nothing is overwritten: settings files already in the folder are kept, missing ones come from the package.
-            await InstallPackageAsync(release, zipPath, dir, new HashSet<string>(StringComparer.OrdinalIgnoreCase));
+            await InstallPackageAsync(release, zipPath, dir);
             installed = release;
             RefreshAll();
 

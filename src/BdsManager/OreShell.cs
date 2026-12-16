@@ -30,6 +30,13 @@ internal sealed class OrePages : Panel
 
     public event EventHandler? SelectedIndexChanged;
 
+    /// <summary>Asked before a page is left; false keeps it open (LeaveRefused follows).</summary>
+    public Func<OrePage, bool>? MayLeave;
+
+    public event EventHandler? LeaveRefused;
+
+    private bool _asking;
+
     public IReadOnlyList<OrePage> Pages => _pages;
 
     public void Add(OrePage page)
@@ -45,8 +52,20 @@ internal sealed class OrePages : Panel
         get => _selected;
         set
         {
-            if (value == null || value == _selected) return;
+            if (value == null || value == _selected || _asking) return;
             var old = _selected;
+            if (old != null && MayLeave != null)
+            {
+                _asking = true;
+                bool leave;
+                try { leave = MayLeave(old); }
+                finally { _asking = false; }
+                if (!leave)
+                {
+                    LeaveRefused?.Invoke(this, EventArgs.Empty);
+                    return;
+                }
+            }
             _selected = value;
             SuspendLayout();
             value.Visible = true;
@@ -95,7 +114,7 @@ internal sealed class OreNavButton : RadioButton
             Ore.Fill(g, Ore.PanelLight, 0, Height - t, Width, t);
             Ore.Fill(g, Color.White, 0, 0, 2 * t, Height);
         }
-        if (Focused && ShowFocusCues) Ore.Frame(g, Color.White, ClientRectangle, t);
+        if (Focused && KeyboardFocus.Shown) Ore.Frame(g, Color.White, ClientRectangle, t);
         var size = Math.Max(1, LogicalToDeviceUnits(16) / 16 + (LogicalToDeviceUnits(16) >= 24 ? 1 : 0));
         var icon = OreIcons.Size * size;
         var slot = LogicalToDeviceUnits(28);

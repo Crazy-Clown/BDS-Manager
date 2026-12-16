@@ -13,6 +13,18 @@ public interface IPlayerListHost
     /// <summary>Players BDS Manager knows, XUID → gamertag (from the server's output and allowlist.json).</summary>
     IReadOnlyDictionary<string, string> KnownPlayers();
 
+    /// <summary>Permissions chosen for players who haven't joined yet, gamertag → level. They are saved once the player joins.</summary>
+    IReadOnlyDictionary<string, string> WaitingPermissions();
+
+    /// <summary>Sets the permission waiting for these gamertags, or forgets it for null.</summary>
+    void ChangeWaitingPermissions(IReadOnlyDictionary<string, string?> changes);
+
+    /// <summary>
+    /// XUIDs of those who joined the loaded world, when each world has its own lists: of the known players only they are
+    /// listed, with those on the lists. Null to list everyone known.
+    /// </summary>
+    IReadOnlySet<string>? JoinedThisWorld();
+
     /// <summary>allow-list in server.properties: true, false, or null if it can't be read.</summary>
     bool? AllowListEnabled();
 
@@ -26,6 +38,9 @@ public interface IPlayerListHost
 
     /// <summary>Players online now on the server BDS Manager runs, XUID → gamertag.</summary>
     IReadOnlyDictionary<string, string> OnlinePlayers();
+
+    /// <summary>False if the server runs outside BDS Manager, which can't see who is on it then.</summary>
+    bool OnlineKnown { get; }
 
     /// <summary>True while BDS Manager runs the server, so a kick command can be sent to it.</summary>
     bool CanKick { get; }
@@ -86,10 +101,16 @@ public abstract class PlayerListWindow : OreForm
     {
         var list = new OreListView
         {
-            MultiSelect = false,
+            MultiSelect = true, // Ctrl+click and Shift+click select several players
             Dock = DockStyle.Fill,
         };
         foreach (var (title, width) in columns) list.Columns.Add(title, width);
+        list.KeyDown += (_, e) =>
+        {
+            if (e is not { Control: true, KeyCode: Keys.A }) return;
+            e.SuppressKeyPress = true;
+            foreach (ListViewItem item in list.Items) item.Selected = true;
+        };
         return list;
     }
 
@@ -123,14 +144,18 @@ public abstract class PlayerListWindow : OreForm
     public abstract void Reload();
 }
 
-/// <summary>Adds and removes players in allowlist.json, and turns allow-list on or off in server.properties.</summary>
+/// <summary>
+/// Adds and removes players in allowlist.json, and turns allow-list on or off in server.properties. Changes are only
+/// marked in the list; Apply Changes saves them and closes the window.
+/// </summary>
 public sealed class AllowlistWindow : PlayerListWindow
 {
     private readonly OreCheckBox _enabled = new() { Text = T("Allowlist on: only players on this list can join"), AutoSize = true, Switch = true };
-    private readonly OreListView _list = NewList((T("Gamertag"), 180), ("XUID", 150), (T("Ignores player limit"), 140));
+    private readonly OreListView _list = NewList((T("Gamertag"), 180), ("XUID", 150), (T("Ignores player limit"), 140), (T("Change"), 110));
     private readonly OreTextBox _name = new() { Width = 200, PlaceholderText = T("Xbox gamertag") };
     private readonly OreCheckBox _ignoresLimit = new() { Text = T("Ignores player limit"), AutoSize = true };
-    private readonly OreButton _add = new() { Text = T("Add Player"), AutoSize = true, Kind = ButtonKind.Primary };
+    private readonly OreButton _add = new() { Text = T("Add Player"), AutoSize = true };
+    private readonly OreButton _apply = new() { Text = T("Apply Changes"), AutoSize = true, Kind = ButtonKind.Primary };
     private readonly OreButton _remove = new() { Text = T("Remove Selected"), AutoSize = true, Kind = ButtonKind.Destructive };
     private readonly OreButton _toggleLimit = new() { Text = T("Player Limit On/Off"), AutoSize = true };
     private bool _loading;
@@ -152,12 +177,13 @@ public sealed class AllowlistWindow : PlayerListWindow
 
         var addLabel = new Label { Text = T("Add player:"), AutoSize = true, Font = Ore.Label, Margin = new Padding(3, 3, 6, 3) };
         grid.Controls.Add(Line(addLabel, _name, _ignoresLimit, _add));
-        grid.Controls.Add(Line(_remove, _toggleLimit));
+        grid.Controls.Add(Line(_toggleLimit, _remove, _apply));
         grid.Controls.Add(Status);
         Controls.Add(grid);
         AcceptButton = _add;
 
         _add.Click += (_, _) => AddPlayer();
+        _apply.Click += (_, _) => { if (Save()) Close(); };
         _remove.Click += (_, _) => RemoveSelected();
         _toggleLimit.Click += (_, _) => ToggleLimit();
         _list.SelectedIndexChanged += (_, _) => UpdateButtons();
@@ -167,130 +193,223 @@ public sealed class AllowlistWindow : PlayerListWindow
         ResumeLayout(performLayout: true);
     }
 
+    // Nothing is written until Apply Changes: what was added, changed or removed (null) waits here, by gamertag.
+    private readonly Dictionary<string, AllowlistEntry?> _pending = new(StringComparer.OrdinalIgnoreCase);
+    private bool? _pendingEnabled;
+    private string? _pendingFolder; // the server folder they are for
+    private List<AllowlistEntry> _saved = [];
+
+    public bool HasChanges => _pending.Count > 0 || _pendingEnabled != null;
+
+    /// <summary>The list as it is once the changes are applied.</summary>
+    private List<AllowlistEntry> Edited
+    {
+        get
+        {
+            List<AllowlistEntry> list = [.. _saved];
+            PlayerLists.ChangeAllowlist(list, _pending);
+            return list;
+        }
+    }
+
     public override void Reload()
     {
         _loading = true;
+        _list.BeginUpdate();
         try
         {
-            var enabled = Host.AllowListEnabled();
-            _enabled.Enabled = enabled != null;
-            _enabled.Checked = enabled == true;
-
-            var keep = SelectedName;
-            _list.BeginUpdate();
-            _list.Items.Clear();
-            if (FilePath(PlayerLists.AllowlistFile) is { } path)
+            if (_pendingFolder != Host.ServerDirectory)
             {
-                foreach (var e in PlayerLists.ReadAllowlist(path).OrderBy(e => e.Name, StringComparer.CurrentCultureIgnoreCase))
-                {
-                    var item = new ListViewItem([e.Name, e.Xuid ?? T("(set when they first join)"), e.IgnoresPlayerLimit ? T("Yes") : T("No")]) { Tag = e };
-                    _list.Items.Add(item);
-                    if (e.Name == keep) item.Selected = true;
-                }
+                _pending.Clear(); // they were for another server
+                _pendingEnabled = null;
+                _pendingFolder = Host.ServerDirectory;
+            }
+            var enabled = Host.AllowListEnabled();
+            if (_pendingEnabled == enabled) _pendingEnabled = null;
+            _enabled.Enabled = enabled != null;
+            _enabled.Checked = (_pendingEnabled ?? enabled) == true;
+
+            var keep = SelectedNames;
+            _list.Items.Clear();
+            _saved = FilePath(PlayerLists.AllowlistFile) is { } path ? PlayerLists.ReadAllowlist(path) : [];
+            var added = _pending.Values.OfType<AllowlistEntry>().Where(e => Saved(e.Name) == null);
+            foreach (var e in _saved.Concat(added).OrderBy(e => e.Name, StringComparer.CurrentCultureIgnoreCase))
+            {
+                var changed = _pending.TryGetValue(e.Name, out var now);
+                var isNew = changed && Saved(e.Name) == null;
+                var limit = YesNo(e.IgnoresPlayerLimit);
+                if (changed && now != null && now.IgnoresPlayerLimit != e.IgnoresPlayerLimit) limit += " → " + YesNo(now.IgnoresPlayerLimit);
+                var item = new ListViewItem([e.Name, e.Xuid ?? T("(set when they first join)"), limit,
+                    !changed ? "" : isNew ? T("Will be added") : now == null ? T("Will be removed") : T("Changed")]) { Tag = e };
+                if (changed) item.ForeColor = Ore.Orange;
+                _list.Items.Add(item);
+                if (keep.Contains(e.Name)) item.Selected = true;
             }
             _list.FitColumns();
-            _list.EndUpdate();
-            ShowStatus(_list.Items.Count == 0
-                ? T("The allowlist is empty.") + (enabled == true ? T(" While it's on, nobody can join.") : "")
-                : T($"{_list.Items.Count} player(s) on the allowlist."));
+            if (HasChanges)
+            {
+                ShowStatus(T($"{_pending.Count + (_pendingEnabled != null ? 1 : 0)} change(s) not saved yet. Click Apply Changes to save."));
+                Status.ForeColor = Ore.Orange;
+            }
+            else
+                ShowStatus(_list.Items.Count == 0
+                    ? T("The allowlist is empty.") + (enabled == true ? T(" While it's on, nobody can join.") : "")
+                    : T($"{_list.Items.Count} player(s) on the allowlist.") + T(" Ctrl+click or Shift+click to select several."));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
         {
-            _list.EndUpdate();
             ShowStatus(T($"Couldn't read {PlayerLists.AllowlistFile}: {ex.Message}"), error: true);
         }
         finally
         {
+            _list.EndUpdate();
             _loading = false;
             UpdateButtons();
         }
     }
 
-    private string? SelectedName => _list.SelectedItems.Count > 0 ? (_list.SelectedItems[0].Tag as AllowlistEntry)?.Name : null;
+    private static string YesNo(bool value) => value ? T("Yes") : T("No");
+
+    private AllowlistEntry? Saved(string name) => _saved.Find(e => e.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+
+    private List<string> SelectedNames => [.. _list.SelectedItems.Cast<ListViewItem>().Select(i => ((AllowlistEntry)i.Tag!).Name)];
+
+    private bool WillBeRemoved(string name) => _pending.TryGetValue(name, out var now) && now == null;
 
     private void UpdateButtons()
     {
         var ready = Host.ServerDirectory != null;
+        var names = SelectedNames;
         _add.Enabled = ready && _name.Text.Trim().Length > 0;
-        _remove.Enabled = _toggleLimit.Enabled = ready && SelectedName != null;
+        _remove.Enabled = ready && names.Count > 0;
+        _remove.Text = names.Count > 0 && names.All(WillBeRemoved) ? T("Keep Selected") : T("Remove Selected");
+        _toggleLimit.Enabled = ready && names.Any(n => !WillBeRemoved(n));
+        _apply.Enabled = ready && (HasChanges || _add.Enabled);
     }
 
-    /// <summary>Reads the file fresh, applies the change, writes it, and asks a running server to reload it.</summary>
-    private void Change(Func<List<AllowlistEntry>, string?> change)
+    /// <summary>Marks what a player's line should become; a change back to what is saved is no change.</summary>
+    private void Mark(string name, AllowlistEntry? entry)
     {
-        if (FilePath(PlayerLists.AllowlistFile) is not { } path) return;
-        try
-        {
-            var entries = PlayerLists.ReadAllowlist(path);
-            if (change(entries) is not { } done) return;
-            PlayerLists.WriteAllowlist(path, entries, Host.BackupDirectory("allowlist"));
-            var reload = Host.ReloadServerList("allowlist reload");
-            Host.Log($"{done} {reload}");
-            Reload();
-            ShowStatus($"{done} {reload}");
-            Host.PlayerListsChanged();
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
-        {
-            ShowStatus(T($"Couldn't update {PlayerLists.AllowlistFile}: {ex.Message}"), error: true);
-        }
+        if (Saved(name) is { } saved ? entry != null && entry.IgnoresPlayerLimit == saved.IgnoresPlayerLimit : entry == null) _pending.Remove(name);
+        else _pending[name] = entry;
     }
 
-    private void AddPlayer()
+    private bool AddPlayer()
     {
         var name = _name.Text.Trim();
-        Change(entries =>
-        {
-            if (PlayerLists.ValidateGamertag(name, entries) is { } problem)
-            {
-                ShowStatus(problem, error: true);
-                return null;
-            }
-            // If BDS Manager has seen this player join, fill in their XUID straight away.
-            var xuid = Host.KnownPlayers().FirstOrDefault(p => p.Value.Equals(name, StringComparison.OrdinalIgnoreCase)).Key;
-            entries.Add(new AllowlistEntry(name, xuid, _ignoresLimit.Checked));
-            _name.Clear();
-            _ignoresLimit.Checked = false;
-            return T($"Added {name} to the allowlist.");
-        });
         _name.Focus();
+        if (PlayerLists.ValidateGamertag(name, Edited) is { } problem)
+        {
+            ShowStatus(problem, error: true);
+            return false;
+        }
+        // If BDS Manager has seen this player join, fill in their XUID straight away.
+        var xuid = Host.KnownPlayers().FirstOrDefault(p => p.Value.Equals(name, StringComparison.OrdinalIgnoreCase)).Key;
+        Mark(name, new AllowlistEntry(name, xuid, _ignoresLimit.Checked));
+        _name.Clear();
+        _ignoresLimit.Checked = false;
+        Reload();
+        return true;
     }
 
+    /// <summary>Marks the selected players to be removed, or keeps them after all if they were marked already.</summary>
     private void RemoveSelected()
     {
-        if (SelectedName is not { } name) return;
-        if (!Prompt.YesNo(this, T($"Remove {name} from the allowlist?"), caption: T("Allowlist"), yesIsDefault: false))
-            return;
-        Change(entries => entries.RemoveAll(e => e.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) > 0
-            ? T($"Removed {name} from the allowlist.")
-            : null);
+        var names = SelectedNames;
+        if (names.Count == 0) return;
+        if (names.All(WillBeRemoved)) foreach (var name in names) _pending.Remove(name);
+        else foreach (var name in names) Mark(name, null);
+        Reload();
     }
 
     private void ToggleLimit()
     {
-        if (SelectedName is not { } name) return;
-        Change(entries =>
-        {
-            var i = entries.FindIndex(e => e.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
-            if (i < 0) return null;
-            entries[i] = entries[i] with { IgnoresPlayerLimit = !entries[i].IgnoresPlayerLimit };
-            return entries[i].IgnoresPlayerLimit
-                ? T($"{name} can now join even when the server is full.")
-                : T($"{name} now counts towards the player limit.");
-        });
+        var edited = Edited;
+        var names = SelectedNames;
+        if (PlayerLists.ToggleIgnoresLimit(edited, names) == null) return;
+        foreach (var entry in edited.Where(e => names.Contains(e.Name, StringComparer.OrdinalIgnoreCase))) Mark(entry.Name, entry);
+        Reload();
     }
 
     private void ChangeEnabled()
     {
         if (_loading) return;
-        if (!Host.SetAllowListEnabled(_enabled.Checked))
+        _pendingEnabled = _enabled.Checked;
+        Reload();
+    }
+
+    /// <summary>Saves everything in one go, with one backup, and asks a running server to reload the list. False if that didn't work.</summary>
+    private bool Save()
+    {
+        if (_name.Text.Trim().Length > 0 && !AddPlayer()) return false; // typed, but Add Player wasn't clicked
+        if (FilePath(PlayerLists.AllowlistFile) is not { } path) return false;
+        try
         {
-            Reload();
-            return;
+            if (_pending.Count > 0)
+            {
+                string Names(Func<KeyValuePair<string, AllowlistEntry?>, bool> which) => PlayerLists.NameList([.. _pending.Where(which).Select(p => p.Key)]);
+                var (added, removed) = (Names(p => p.Value != null && Saved(p.Key) == null), Names(p => p.Value == null));
+                var (free, counted) = (Names(p => p.Value is { IgnoresPlayerLimit: true } && Saved(p.Key) != null), Names(p => p.Value is { IgnoresPlayerLimit: false } && Saved(p.Key) != null));
+                var entries = PlayerLists.ReadAllowlist(path); // fresh: the server may have filled in XUIDs meanwhile
+                if (PlayerLists.ChangeAllowlist(entries, _pending))
+                {
+                    PlayerLists.WriteAllowlist(path, entries, Host.BackupDirectory("allowlist"));
+                    var reload = Host.ReloadServerList("allowlist reload");
+                    Host.Log(string.Join(" ", new[]
+                    {
+                        added.Length > 0 ? T($"Added {added} to the allowlist.") : "",
+                        removed.Length > 0 ? T($"Removed {removed} from the allowlist.") : "",
+                        free.Length > 0 ? T($"These players can now join even when the server is full: {free}.") : "",
+                        counted.Length > 0 ? T($"These players now count towards the player limit: {counted}.") : "",
+                        reload,
+                    }.Where(t => t.Length > 0)));
+                }
+                _pending.Clear();
+            }
+            if (_pendingEnabled is { } on)
+            {
+                if (!Host.SetAllowListEnabled(on)) // has told the user why
+                {
+                    Reload();
+                    return false;
+                }
+                _pendingEnabled = null;
+            }
+            return true;
         }
-        ShowStatus(_enabled.Checked
-            ? T("Allowlist turned on. Restart the server for it to take effect.")
-            : T("Allowlist turned off: anyone can join after the server restarts."));
-        Host.PlayerListsChanged();
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            ShowStatus(T($"Couldn't update {PlayerLists.AllowlistFile}: {ex.Message}"), error: true);
+            return false;
+        }
+        finally
+        {
+            Host.PlayerListsChanged();
+        }
+    }
+
+    /// <summary>Asks what to do with changes that aren't applied yet. False: keep the window open, with the changes still marked.</summary>
+    public bool ConfirmLeave()
+    {
+        if (!HasChanges) return true;
+        var lines = _pending.Select(p => $"{p.Key}:  " + (p.Value == null ? T("Will be removed") : Saved(p.Key) == null ? T("Will be added")
+            : T("Ignores player limit") + $" → {YesNo(p.Value.IgnoresPlayerLimit)}")).ToList();
+        if (_pendingEnabled is { } on) lines.Insert(0, T("Allow list") + $" → {YesNo(on)}");
+        switch (Prompt.ApplyChanges(this, T("Apply your allowlist changes?"), lines))
+        {
+            case true: return Save();
+            case null: return false;
+        }
+        _pending.Clear();
+        _pendingEnabled = null;
+        _name.Clear();
+        Reload();
+        return true;
+    }
+
+    protected override void OnFormClosing(FormClosingEventArgs e)
+    {
+        if (e.CloseReason == CloseReason.UserClosing && !ConfirmLeave()) e.Cancel = true;
+        base.OnFormClosing(e);
     }
 }

@@ -318,7 +318,7 @@ internal sealed class OreComboBox : ComboBox
         var r = ClientRectangle;
         Ore.Fill(g, Ore.Page, r);
         Ore.Frame(g, Ore.PageLight, Rectangle.Inflate(r, -t, -t), t);
-        Ore.Frame(g, Focused && ShowFocusCues && Enabled ? Color.White : Ore.Outline, r, t); // white for the keyboard only
+        Ore.Frame(g, Focused && KeyboardFocus.Shown && Enabled ? Color.White : Ore.Outline, r, t); // white for the keyboard only
         Ore.Glyph(g, Ore.Chevron, Enabled ? Ore.Text : Ore.Faint, new Rectangle(r.Right - U(32), r.Y, U(28), r.Height), Math.Max(1, U(3) / 2));
         if (DropDownStyle != ComboBoxStyle.DropDownList || SelectedIndex < 0) return;
         Ore.DrawText(g, GetItemText(SelectedItem) ?? "", Font, new Rectangle(r.X + U(8), r.Y, r.Width - U(40), r.Height), Enabled ? Ore.Text : Ore.Faint,

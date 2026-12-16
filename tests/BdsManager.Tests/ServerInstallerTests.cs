@@ -9,8 +9,6 @@ public sealed class ServerInstallerTests : IDisposable
     private string ServerDir => Path.Combine(_root, "server");
     private string WorkDir => Path.Combine(_root, "work");
 
-    private static readonly HashSet<string> OverwriteNothing = new(StringComparer.OrdinalIgnoreCase);
-
     public ServerInstallerTests() => Directory.CreateDirectory(_root);
 
     public void Dispose()
@@ -61,11 +59,11 @@ public sealed class ServerInstallerTests : IDisposable
     }
 
     [Fact]
-    public void Update_keeps_all_protected_files_by_default_and_replaces_everything_else()
+    public void Update_keeps_all_protected_files_and_replaces_everything_else()
     {
         WriteExistingServer();
 
-        var result = ServerInstaller.Install(NewVersionPackage(), ServerDir, OverwriteNothing, WorkDir);
+        var result = ServerInstaller.Install(NewVersionPackage(), ServerDir, WorkDir);
 
         foreach (var name in ProtectedFiles.All)
             Assert.Equal("my " + name, ReadServerFile(name));
@@ -82,7 +80,7 @@ public sealed class ServerInstallerTests : IDisposable
             ("worlds/Bedrock level/level.dat", "packaged world"),
             ("worlds/Another/level.dat", "packaged other world"));
 
-        var result = ServerInstaller.Install(package, ServerDir, OverwriteNothing, WorkDir);
+        var result = ServerInstaller.Install(package, ServerDir, WorkDir);
 
         Assert.Equal("my world", ReadServerFile("worlds/Bedrock level/level.dat"));
         Assert.Equal("my chunks", ReadServerFile("worlds/Bedrock level/db/000001.ldb"));
@@ -91,23 +89,11 @@ public sealed class ServerInstallerTests : IDisposable
     }
 
     [Fact]
-    public void Ticked_files_are_overwritten_and_the_rest_kept()
-    {
-        WriteExistingServer();
-        var overwrite = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "packetlimitconfig.json" };
-
-        ServerInstaller.Install(NewVersionPackage(), ServerDir, overwrite, WorkDir);
-
-        Assert.Equal("new packetlimit", ReadServerFile("packetlimitconfig.json"));
-        Assert.Equal("my server.properties", ReadServerFile("server.properties"));
-    }
-
-    [Fact]
     public void Protected_files_and_replaced_files_are_backed_up()
     {
         WriteExistingServer();
 
-        var result = ServerInstaller.Install(NewVersionPackage(), ServerDir, OverwriteNothing, WorkDir);
+        var result = ServerInstaller.Install(NewVersionPackage(), ServerDir, WorkDir);
 
         Assert.Equal("my server.properties", File.ReadAllText(Path.Combine(result.BackupDirectory, "server.properties")));
         Assert.Equal("old exe", File.ReadAllText(Path.Combine(result.BackupDirectory, "bedrock_server.exe")));
@@ -116,7 +102,7 @@ public sealed class ServerInstallerTests : IDisposable
     [Fact]
     public void Fresh_install_into_empty_folder_writes_default_configs()
     {
-        ServerInstaller.Install(NewVersionPackage(), ServerDir, OverwriteNothing, WorkDir);
+        ServerInstaller.Install(NewVersionPackage(), ServerDir, WorkDir);
 
         Assert.Equal("new properties", ReadServerFile("server.properties"));
         Assert.Equal("new exe", ReadServerFile("bedrock_server.exe"));
@@ -128,7 +114,7 @@ public sealed class ServerInstallerTests : IDisposable
         WriteExistingServer();
         var package = MakePackage(("server.properties", "bad"));
 
-        Assert.Throws<InvalidDataException>(() => ServerInstaller.Install(package, ServerDir, OverwriteNothing, WorkDir));
+        Assert.Throws<InvalidDataException>(() => ServerInstaller.Install(package, ServerDir, WorkDir));
 
         Assert.Equal("old exe", ReadServerFile("bedrock_server.exe"));
         Assert.Equal("my server.properties", ReadServerFile("server.properties"));
@@ -144,7 +130,7 @@ public sealed class ServerInstallerTests : IDisposable
 
         using (new FileStream(lockedPath, FileMode.Open, FileAccess.Read, FileShare.None))
         {
-            Assert.ThrowsAny<IOException>(() => ServerInstaller.Install(package, ServerDir, OverwriteNothing, WorkDir));
+            Assert.ThrowsAny<IOException>(() => ServerInstaller.Install(package, ServerDir, WorkDir));
         }
 
         Assert.Equal("old exe", ReadServerFile("bedrock_server.exe"));
@@ -157,11 +143,11 @@ public sealed class ServerInstallerTests : IDisposable
     {
         WriteExistingServer();
         var package = NewVersionPackage();
-        var first = ServerInstaller.Install(package, ServerDir, OverwriteNothing, WorkDir);
+        var first = ServerInstaller.Install(package, ServerDir, WorkDir);
         Assert.Equal(2, first.FilesWritten);
         Directory.Delete(Path.Combine(WorkDir, "backups"), recursive: true); // both installs may share a timestamp
 
-        var second = ServerInstaller.Install(package, ServerDir, OverwriteNothing, WorkDir);
+        var second = ServerInstaller.Install(package, ServerDir, WorkDir);
 
         Assert.Equal(0, second.FilesWritten);
         Assert.Equal(2, second.FilesUnchanged);
@@ -174,7 +160,7 @@ public sealed class ServerInstallerTests : IDisposable
         WriteServerFile("bedrock_server.exe", "new exe");
         WriteServerFile("behavior_packs/vanilla/manifest.json", "old pack");
 
-        var result = ServerInstaller.Install(NewVersionPackage(), ServerDir, OverwriteNothing, WorkDir);
+        var result = ServerInstaller.Install(NewVersionPackage(), ServerDir, WorkDir);
 
         Assert.Equal(1, result.FilesUnchanged); // the exe
         Assert.Equal("new pack", ReadServerFile("behavior_packs/vanilla/manifest.json"));
@@ -185,12 +171,12 @@ public sealed class ServerInstallerTests : IDisposable
     public void A_file_changed_since_the_last_install_is_replaced()
     {
         var package = NewVersionPackage();
-        ServerInstaller.Install(package, ServerDir, OverwriteNothing, WorkDir);
+        ServerInstaller.Install(package, ServerDir, WorkDir);
         var pack = Path.Combine(ServerDir, "behavior_packs", "vanilla", "manifest.json");
         File.WriteAllText(pack, "edit pack"); // same length, different contents
         File.SetLastWriteTimeUtc(pack, DateTime.UtcNow.AddMinutes(5));
 
-        var result = ServerInstaller.Install(package, ServerDir, OverwriteNothing, WorkDir);
+        var result = ServerInstaller.Install(package, ServerDir, WorkDir);
 
         Assert.Equal("new pack", ReadServerFile("behavior_packs/vanilla/manifest.json"));
         Assert.Equal("edit pack", File.ReadAllText(Path.Combine(result.BackupDirectory, "behavior_packs", "vanilla", "manifest.json")));
@@ -202,7 +188,7 @@ public sealed class ServerInstallerTests : IDisposable
         WriteExistingServer();
         var package = NewVersionPackage(("../outside.txt", "bad"));
 
-        Assert.Throws<InvalidDataException>(() => ServerInstaller.Install(package, ServerDir, OverwriteNothing, WorkDir));
+        Assert.Throws<InvalidDataException>(() => ServerInstaller.Install(package, ServerDir, WorkDir));
 
         Assert.Equal("old exe", ReadServerFile("bedrock_server.exe"));
         Assert.False(File.Exists(Path.Combine(_root, "outside.txt")));
@@ -215,7 +201,7 @@ public sealed class ServerInstallerTests : IDisposable
         var reports = new List<InstallProgress>();
         var progress = new SyncProgress<InstallProgress>(reports.Add);
 
-        ServerInstaller.Install(NewVersionPackage(), ServerDir, OverwriteNothing, WorkDir, progress);
+        ServerInstaller.Install(NewVersionPackage(), ServerDir, WorkDir, progress);
 
         Assert.Contains(reports, r => r.Stage == InstallStage.Checking);
         Assert.Contains(reports, r => r.Stage == InstallStage.Installing && r.CurrentFile == "bedrock_server.exe");
@@ -233,23 +219,12 @@ public sealed class ServerInstallerTests : IDisposable
         WriteServerFile("bedrock_server.exe", "old exe");
         WriteServerFile("server.properties", "max-players=25\n");
 
-        var result = ServerInstaller.Install(Package("# New comment\nmax-players=10\nnew-feature=true\n"), ServerDir, OverwriteNothing, WorkDir);
+        var result = ServerInstaller.Install(Package("# New comment\nmax-players=10\nnew-feature=true\n"), ServerDir, WorkDir);
 
         Assert.Equal("# New comment\nmax-players=25\nnew-feature=true\n", ReadServerFile("server.properties"));
         Assert.Equal("max-players=25\n", File.ReadAllText(Path.Combine(result.BackupDirectory, "server.properties")));
         Assert.Equal(["new-feature=true"], result.Merge!.Added);
         Assert.DoesNotContain("server.properties", result.FilesRetained);
-    }
-
-    [Fact]
-    public void Ticked_server_properties_is_replaced_not_merged()
-    {
-        WriteServerFile("server.properties", "max-players=25\n");
-
-        var result = ServerInstaller.Install(Package("max-players=10\n"), ServerDir, new HashSet<string> { "server.properties" }, WorkDir);
-
-        Assert.Equal("max-players=10\n", ReadServerFile("server.properties"));
-        Assert.Null(result.Merge);
     }
 
     [Fact]
@@ -260,7 +235,7 @@ public sealed class ServerInstallerTests : IDisposable
 
         using (new FileStream(Path.Combine(ServerDir, "zz", "locked.txt"), FileMode.Open, FileAccess.Read, FileShare.None))
             Assert.ThrowsAny<IOException>(() => ServerInstaller.Install(
-                Package("max-players=10\nnew-feature=true\n", extra: ("zz/locked.txt", "new")), ServerDir, OverwriteNothing, WorkDir));
+                Package("max-players=10\nnew-feature=true\n", extra: ("zz/locked.txt", "new")), ServerDir, WorkDir));
 
         Assert.Equal("max-players=25\n", ReadServerFile("server.properties"));
     }
@@ -274,7 +249,7 @@ public sealed class ServerInstallerTests : IDisposable
         File.SetAttributes(path, FileAttributes.ReadOnly);
         try
         {
-            var result = ServerInstaller.Install(Package("max-players=10\nnew-feature=true\n"), ServerDir, OverwriteNothing, WorkDir);
+            var result = ServerInstaller.Install(Package("max-players=10\nnew-feature=true\n"), ServerDir, WorkDir);
 
             Assert.Equal("max-players=25\n", ReadServerFile("server.properties"));
             Assert.Contains("server.properties", result.FilesRetained);
@@ -292,14 +267,14 @@ public sealed class ServerInstallerTests : IDisposable
     [Fact]
     public void Lists_never_edited_follow_the_new_version_and_edited_ones_are_kept()
     {
-        ServerInstaller.Install(Package("a=1\n", "limits v1"), ServerDir, OverwriteNothing, WorkDir);
+        ServerInstaller.Install(Package("a=1\n", "limits v1"), ServerDir, WorkDir);
 
-        var updated = ServerInstaller.Install(Package("a=1\n", "limits v2"), ServerDir, OverwriteNothing, WorkDir);
+        var updated = ServerInstaller.Install(Package("a=1\n", "limits v2"), ServerDir, WorkDir);
         Assert.Equal("limits v2", ReadServerFile("packetlimitconfig.json"));
         Assert.Equal(["packetlimitconfig.json"], updated.DefaultsUpdated);
 
         WriteServerFile("packetlimitconfig.json", "my limits");
-        var kept = ServerInstaller.Install(Package("a=1\n", "limits v3"), ServerDir, OverwriteNothing, WorkDir);
+        var kept = ServerInstaller.Install(Package("a=1\n", "limits v3"), ServerDir, WorkDir);
         Assert.Equal("my limits", ReadServerFile("packetlimitconfig.json"));
         Assert.Contains("packetlimitconfig.json", kept.FilesRetained);
     }
@@ -312,7 +287,7 @@ public sealed class ServerInstallerTests : IDisposable
         File.Move(Package("a=1\n", "limits v1"), Path.Combine(WorkDir, "downloads", "bedrock-server-1.0.0.0.zip"));
         File.WriteAllText(Path.Combine(WorkDir, "downloads", "broken.zip"), "not a zip");
 
-        ServerInstaller.Install(Package("a=1\n", "limits v2"), ServerDir, OverwriteNothing, WorkDir);
+        ServerInstaller.Install(Package("a=1\n", "limits v2"), ServerDir, WorkDir);
 
         Assert.Equal("limits v2", ReadServerFile("packetlimitconfig.json"));
     }
@@ -320,9 +295,9 @@ public sealed class ServerInstallerTests : IDisposable
     [Fact]
     public void Permissions_are_kept_even_when_they_are_the_default()
     {
-        ServerInstaller.Install(Package("a=1\n"), ServerDir, OverwriteNothing, WorkDir);
+        ServerInstaller.Install(Package("a=1\n"), ServerDir, WorkDir);
 
-        var result = ServerInstaller.Install(Package("a=1\n"), ServerDir, OverwriteNothing, WorkDir);
+        var result = ServerInstaller.Install(Package("a=1\n"), ServerDir, WorkDir);
 
         Assert.Contains("permissions.json", result.FilesRetained);
     }

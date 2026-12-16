@@ -12,10 +12,12 @@ public static class ServerProperties
     public const string ServerPublicIp = "server-public-ip";
     public const string ServerUdpPorts = "server-udp-ports";
 
-    public static Dictionary<string, string> Read(string path)
+    public static Dictionary<string, string> Read(string path) => Parse(File.ReadAllText(path));
+
+    public static Dictionary<string, string> Parse(string content)
     {
         var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var line in File.ReadLines(path))
+        foreach (var line in SplitLines(content))
         {
             if (TryParse(line, out var key, out var value)) values[key] = value;
         }
@@ -126,6 +128,10 @@ public static class ServerProperties
         var newline = newVersion.Contains("\r\n") ? "\r\n" : "\n";
         return new PropertiesMerge(string.Join(newline, merged) + newline, added, leftOver, different);
     }
+
+    /// <summary>The file without the lines that set the given keys. Comments stay.</summary>
+    public static string Without(string content, IReadOnlyCollection<string> keys) =>
+        string.Join('\n', SplitLines(content).Where(l => !(TryParse(l, out var key, out _) && keys.Contains(key, StringComparer.OrdinalIgnoreCase)))) + "\n";
 
     /// <summary>The lines of a file, without line endings and without an empty last line for a final line break.</summary>
     private static List<string> SplitLines(string content)

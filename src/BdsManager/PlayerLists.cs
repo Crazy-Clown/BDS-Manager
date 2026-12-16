@@ -42,7 +42,10 @@ public static partial class PlayerLists
     }
 
     /// <summary>Writes allowlist.json in the layout BDS uses, keeping a copy of the previous file in <paramref name="backupDir"/>.</summary>
-    public static void WriteAllowlist(string path, IEnumerable<AllowlistEntry> entries, string? backupDir)
+    public static void WriteAllowlist(string path, IEnumerable<AllowlistEntry> entries, string? backupDir) =>
+        WriteContent(path, AllowlistContent(entries), backupDir);
+
+    public static byte[] AllowlistContent(IEnumerable<AllowlistEntry> entries)
     {
         var array = new JsonArray();
         foreach (var e in entries)
@@ -51,7 +54,7 @@ public static partial class PlayerLists
             if (!string.IsNullOrWhiteSpace(e.Xuid)) obj["xuid"] = e.Xuid;
             array.Add(obj);
         }
-        WriteArray(path, array, backupDir);
+        return Content(array);
     }
 
     /// <summary>Checks a gamertag typed by the user. Returns a problem to show, or null if it's fine.</summary>
@@ -80,11 +83,14 @@ public static partial class PlayerLists
         return list;
     }
 
-    public static void WritePermissions(string path, IEnumerable<PermissionEntry> entries, string? backupDir)
+    public static void WritePermissions(string path, IEnumerable<PermissionEntry> entries, string? backupDir) =>
+        WriteContent(path, PermissionsContent(entries), backupDir);
+
+    public static byte[] PermissionsContent(IEnumerable<PermissionEntry> entries)
     {
         var array = new JsonArray();
         foreach (var e in entries) array.Add(new JsonObject { ["permission"] = e.Permission, ["xuid"] = e.Xuid });
-        WriteArray(path, array, backupDir);
+        return Content(array);
     }
 
     /// <summary>An XUID is the player's Xbox user ID: digits only.</summary>
@@ -102,6 +108,69 @@ public static partial class PlayerLists
     {
         var why = KickReason(reason);
         return $"kick \"{player.Replace("\"", "")}\"" + (why.Length > 0 ? " " + why : "");
+    }
+
+    // ───────────────────────────── Several players at once ─────────────────────────────
+
+    /// <summary>Gives each of these players (by XUID) a new level, or none of their own for null. False if nothing changed.</summary>
+    public static bool ChangePermissions(List<PermissionEntry> entries, IReadOnlyDictionary<string, string?> changes)
+    {
+        var changed = false;
+        foreach (var (xuid, level) in changes)
+        {
+            if (level == null)
+            {
+                changed |= entries.RemoveAll(e => e.Xuid == xuid) > 0;
+                continue;
+            }
+            var i = entries.FindIndex(e => e.Xuid == xuid);
+            if (i >= 0 && entries[i].Permission == level) continue;
+            if (i >= 0) entries[i] = entries[i] with { Permission = level };
+            else entries.Add(new PermissionEntry(xuid, level));
+            changed = true;
+        }
+        return changed;
+    }
+
+    /// <summary>Adds these players (by gamertag), sets whether they ignore the player limit, or removes them for null. False if nothing changed.</summary>
+    public static bool ChangeAllowlist(List<AllowlistEntry> entries, IReadOnlyDictionary<string, AllowlistEntry?> changes)
+    {
+        var changed = false;
+        foreach (var (name, entry) in changes)
+        {
+            var i = entries.FindIndex(e => e.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+            if (entry == null)
+            {
+                if (i < 0) continue;
+                entries.RemoveAt(i);
+            }
+            else if (i < 0) entries.Add(entry);
+            else if (entries[i].IgnoresPlayerLimit != entry.IgnoresPlayerLimit) entries[i] = entries[i] with { IgnoresPlayerLimit = entry.IgnoresPlayerLimit };
+            else continue;
+            changed = true;
+        }
+        return changed;
+    }
+
+    /// <summary>
+    /// Turns "ignores player limit" on for these players, or off if all of them have it. Returns what it is now, or null if
+    /// none of them is on the list.
+    /// </summary>
+    public static bool? ToggleIgnoresLimit(List<AllowlistEntry> entries, IReadOnlyCollection<string> names)
+    {
+        var at = Enumerable.Range(0, entries.Count).Where(i => names.Contains(entries[i].Name, StringComparer.OrdinalIgnoreCase)).ToList();
+        if (at.Count == 0) return null;
+        var on = at.Any(i => !entries[i].IgnoresPlayerLimit);
+        foreach (var i in at) entries[i] = entries[i] with { IgnoresPlayerLimit = on };
+        return on;
+    }
+
+    /// <summary>"Alex, Steve, Noor", or "Alex, Steve and 12 more" for a long list.</summary>
+    public static string NameList(IReadOnlyList<string> names, int most = 10)
+    {
+        if (names.Count <= most) return string.Join(", ", names);
+        var first = string.Join(", ", names.Take(most - 1));
+        return T($"{first} and {names.Count - most + 1} more");
     }
 
     // ───────────────────────────── Players seen by the server ─────────────────────────────
@@ -134,7 +203,9 @@ public static partial class PlayerLists
         }
     }
 
-    private static void WriteArray(string path, JsonArray array, string? backupDir)
+    private static byte[] Content(JsonArray array) => System.Text.Encoding.UTF8.GetBytes(array.ToJsonString(Indented) + Environment.NewLine);
+
+    private static void WriteContent(string path, byte[] content, string? backupDir)
     {
         if (backupDir != null && File.Exists(path))
         {
@@ -142,7 +213,7 @@ public static partial class PlayerLists
             File.Copy(path, Path.Combine(backupDir, Path.GetFileName(path)), overwrite: true);
         }
         var temp = path + ".tmp";
-        File.WriteAllText(temp, array.ToJsonString(Indented) + Environment.NewLine);
+        File.WriteAllBytes(temp, content);
         File.Move(temp, path, overwrite: true);
     }
 

@@ -42,6 +42,25 @@ internal static class Prompt
         return Show(owner, page) == TaskDialogButton.Yes;
     }
 
+    /// <summary>Asks about changes that aren't saved yet. True: apply them, false: discard them, null: go back to them.</summary>
+    public static bool? ApplyChanges(Form? owner, string heading, IReadOnlyList<string> changes)
+    {
+        const int most = 10;
+        if (changes.Count > most) changes = [.. changes.Take(most - 1), T($"and {changes.Count - most + 1} more")];
+        var apply = new TaskDialogButton(T("Apply Changes"));
+        var discard = new TaskDialogButton(T("Discard"));
+        var answer = Show(owner, new TaskDialogPage
+        {
+            Heading = heading,
+            Text = T("These changes aren't saved yet:") + "\n\n" + string.Join("\n", changes),
+            Icon = TaskDialogIcon.Warning,
+            Buttons = { apply, discard, TaskDialogButton.Cancel },
+            DefaultButton = apply,
+            AllowCancel = true,
+        });
+        return answer == apply ? true : answer == discard ? false : null;
+    }
+
     public static void Message(Form? owner, string text, TaskDialogIcon icon, string? heading = null)
     {
         Show(owner, new TaskDialogPage

@@ -22,6 +22,7 @@ public sealed class NewWorldDialog : OreForm
     private const int DescriptionWidth = 600;
 
     private readonly string _worldsDirectory;
+    private readonly IReadOnlyCollection<string> _taken;
 
     // World
     private readonly OreTextBox _nameBox = new() { Width = 520 };
@@ -85,15 +86,17 @@ public sealed class NewWorldDialog : OreForm
     /// </summary>
     public bool SeedEditable { get; }
 
-    /// <param name="current">Starting values: server.properties, overlaid with the settings last used in this form.</param>
+    /// <param name="current">Starting values: server.properties, for a new world overlaid with the gameplay settings last used in this form.</param>
     /// <param name="remembered">True if <paramref name="current"/> includes settings remembered from last time.</param>
     /// <param name="editWorld">
     /// The active world, to edit its settings instead of creating a new world: the name can't be changed, and the
     /// seed only while the server hasn't created the world yet.
     /// </param>
+    /// <param name="taken">Names in the world list that have no files yet, so can't be used either.</param>
     public NewWorldDialog(string worldsDirectory, Icon icon, IReadOnlyDictionary<string, string> current,
-        string udpPorts, string localPorts, bool remembered = false, string? editWorld = null)
+        string udpPorts, string localPorts, bool remembered = false, string? editWorld = null, IReadOnlyCollection<string>? taken = null)
     {
+        _taken = taken ?? [];
         _worldsDirectory = worldsDirectory;
         EditingWorld = editWorld;
         var editing = editWorld != null;
@@ -159,8 +162,7 @@ public sealed class NewWorldDialog : OreForm
                 ForeColor = Ore.Muted,
                 MaximumSize = new Size(660, 0),
                 Margin = new Padding(3, 0, 3, 10),
-                Text = T("The Server, Gameplay and Network settings start with the values you used for your last new world. " +
-                         "UDP ports always match the Public Access page."),
+                Text = T("The Gameplay settings start with the values you used for your last new world."),
             });
 
         var world = Section(sections, T("World"));
@@ -171,22 +173,7 @@ public sealed class NewWorldDialog : OreForm
             ? T("level-seed. Decides how the terrain is generated. A number or any text; leave blank for a random seed.")
             : T("level-seed. The seed this world was created with. The terrain has already been generated, so it can't be changed."));
 
-        var server = Section(sections, T("Server"));
-        AddSetting(server, T("Server name"), _serverNameBox,
-            T("server-name. The name players see in their server list. Any text without a semicolon (;)."));
-        AddSetting(server, T("Max players"), _maxPlayers,
-            T("max-players. The most players that can be online at once. Any whole number of 1 or more; default 10. " +
-              "More players need more memory and bandwidth."));
-        AddSetting(server, T("Allow list"), _allowList,
-            T("allow-list. On: only players listed in allowlist.json can join. Off: anyone can join. On or off."));
-        AddSetting(server, T("Default Player Permission"), _defaultPermission,
-            T("default-player-permission-level. What players can do unless they have their own permission on the Permissions page: " +
-              "Visitor (look around only), Member (play normally; default) or Operator (full control, including commands)."));
-        AddSetting(server, T("Force texture packs"), _forceTexturePacks,
-            T("texturepack-required. On: players must accept the world's texture (resource) packs to join. " +
-              "Off: players can choose not to use them. On or off; default off."));
-
-        var gameplay = Section(sections, T("Gameplay"));
+        var gameplay = Section(sections, T("Gameplay"), T("This world only. These settings come back whenever you load it."));
         AddSetting(gameplay, T("Game mode"), _gameMode,
             T("gamemode. The game mode new players start in: Survival (gather and survive), Creative (unlimited " +
               "blocks, flying, no damage) or Adventure (players can't place or break blocks freely)."));
@@ -198,6 +185,12 @@ public sealed class NewWorldDialog : OreForm
         AddSetting(gameplay, T("Cheats"), _allowCheats,
             T("allow-cheats. On: players with permission can use commands such as /gamemode, /give and /time. " +
               "Turning cheats on disables achievements in this world. On or off."));
+        AddSetting(gameplay, T("Default Player Permission"), _defaultPermission,
+            T("default-player-permission-level. What players can do unless they have their own permission on the Permissions page: " +
+              "Visitor (look around only), Member (play normally; default) or Operator (full control, including commands)."));
+        AddSetting(gameplay, T("Force texture packs"), _forceTexturePacks,
+            T("texturepack-required. On: players must accept the world's texture (resource) packs to join. " +
+              "Off: players can choose not to use them. On or off; default off."));
         AddSetting(gameplay, T("View distance"), _viewDistance,
             T("view-distance. How far players can see, in chunks (16 blocks each). 5 or more; default 32. " +
               "Higher values use more memory and bandwidth."));
@@ -205,7 +198,16 @@ public sealed class NewWorldDialog : OreForm
             T("tick-distance. How many chunks around each player stay active, so mobs move, crops grow and redstone runs. " +
               "4 to 12; default 4. Higher values make the server work harder."));
 
-        var network = Section(sections, T("Network"));
+        var server = Section(sections, T("Server"), T("Shared by all your worlds."));
+        AddSetting(server, T("Server name"), _serverNameBox,
+            T("server-name. The name players see in their server list. Any text without a semicolon (;)."));
+        AddSetting(server, T("Max players"), _maxPlayers,
+            T("max-players. The most players that can be online at once. Any whole number of 1 or more; default 10. " +
+              "More players need more memory and bandwidth."));
+        AddSetting(server, T("Allow list"), _allowList,
+            T("allow-list. On: only players listed in allowlist.json can join. Off: anyone can join. On or off."));
+
+        var network = Section(sections, T("Network"), T("Shared by all your worlds."));
         AddSetting(network, T("Server port, TCP"), _serverPort,
             T("server-port. The port the server listens on. 1 to 65535; default 19132. " +
               "Changing it also updates the Windows Firewall rule."));
@@ -241,7 +243,7 @@ public sealed class NewWorldDialog : OreForm
         Controls.Add(footer);
         AcceptButton = ok;
         CancelButton = cancel;
-        ActiveControl = editing ? (SeedEditable ? _seedBox : _serverNameBox) : _nameBox;
+        ActiveControl = editing ? (SeedEditable ? _seedBox : _gameMode) : _nameBox;
         ResumeLayout(performLayout: true);
     }
 
@@ -268,7 +270,7 @@ public sealed class NewWorldDialog : OreForm
         {
             if (WorldNames.Validate(WorldName) is { } nameProblem) return (nameProblem, _nameBox);
             // A folder holding only the pack lists of a new world that hasn't been started yet can be reused.
-            if (LevelDat.IsCreated(Path.Combine(_worldsDirectory, WorldName)))
+            if (LevelDat.IsCreated(Path.Combine(_worldsDirectory, WorldName)) || _taken.Contains(WorldName, StringComparer.OrdinalIgnoreCase))
                 return (T($"A world named \"{WorldName}\" already exists. Choose a different name to create a new world."), _nameBox);
         }
         if (SeedEditable && WorldNames.ValidateSeed(Seed) is { } seedProblem) return (seedProblem, _seedBox);
@@ -289,7 +291,7 @@ public sealed class NewWorldDialog : OreForm
 
     // ───────────────────────────── Layout helpers ─────────────────────────────
 
-    private static TableLayoutPanel Section(TableLayoutPanel parent, string title)
+    private static TableLayoutPanel Section(TableLayoutPanel parent, string title, string? note = null)
     {
         var grid = new TableLayoutPanel
         {
@@ -307,6 +309,8 @@ public sealed class NewWorldDialog : OreForm
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
         };
+        if (note != null)
+            grid.Controls.Add(new Label { Text = note, AutoSize = true, MaximumSize = new Size(DescriptionWidth, 0), Margin = new Padding(3, 0, 3, 6) });
         group.Controls.Add(grid);
         parent.Controls.Add(group);
         return grid;

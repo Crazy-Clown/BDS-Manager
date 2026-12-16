@@ -19,7 +19,7 @@ Shown with a made-up server, players and addresses. The look is inspired by Ore 
 
 **Server**
 
-The server at a glance: installed and latest versions, who is online, uptime and the world that is loaded, with buttons to start and stop it. **Bedrock Server Updater** checks minecraft.net and installs new server versions, automatically if you like. **Overwrite during update** chooses which settings files an update may replace; left unticked, your changes are kept.
+The server at a glance: installed and latest versions, who is online, uptime and the world that is loaded, with buttons to start and stop it. **Bedrock Server Updater** checks minecraft.net and installs new server versions, automatically if you like. **Core server settings** are kept when the server updates; **Restore Settings…** brings back an earlier copy, and **Reset to Defaults…** puts them back to the standard ones.
 
 <img src="docs/screenshots/server.png" alt="BDS Manager: Server" width="700">
 
@@ -31,7 +31,7 @@ The server's live console together with BDS Manager's own activity log. Type ser
 
 **Worlds**
 
-Every world on the server, with its seed, when it was created and last played, and its latest backup. Load a different world, create, edit, back up or delete one, or open its folder.
+Every world on the server, with its status, seed, when it was created and last played, and its latest backup. Load, start or stop a world, create as many as you like, edit, back up or delete them, or open their folders. Each world keeps its own gameplay settings.
 
 <img src="docs/screenshots/worlds.png" alt="BDS Manager: Worlds" width="700">
 
@@ -43,7 +43,7 @@ The main `server.properties` settings in one form, each with a short explanation
 
 **Permissions**
 
-Turn players into operators, members or visitors, see who is online and who is on the allowlist, and kick players. **Show Allowlist** opens the list of who may join.
+Turn players into operators, members or visitors, even before they first join; see who is online and who is on the allowlist, and kick players. **Show Allowlist** opens the list of who may join. Worlds can share one allowlist and set of permissions, or each have their own.
 
 <img src="docs/screenshots/permissions.png" alt="BDS Manager: Permissions" width="700">
 
@@ -91,12 +91,12 @@ BDS Manager in English, German, French or Spanish, switched straight away with t
 - **Reads the installed version from `bedrock_server.exe`** in your server folder (its file version), so the Server page shows the right version whether or not the server is running. If the exe is missing, it says "Not installed".
 - **Shows what the server is doing.** In the Status box on the Server page, **World** (under **Server:**) is the world the running server loaded (from its "Level Name" line) with its seed from `level.dat`; when the server is stopped it shows the world it loads next. **Players** lists who is on, counted live from the console (for a server BDS Manager runs). **Uptime** is how long the server process has been running, and since when. The big button at the top left of the window, on every page, starts the server (green **START**) or stops it (red **STOP**). **Stop Server and Quit**, at the bottom left, always asks first. If players are online, the question lists who will be disconnected, and **Cancel** is the default. If you go ahead, it saves the world, stops the server and closes BDS Manager completely, instead of leaving it in the tray. If the server isn't running, it asks before quitting. Anyone who joins while the question is open is asked about separately.
 - **Checks minecraft.net** for the latest Windows server build when you click **Check for Updates** (the big button in the **Bedrock Server Updater** section of the Server page, or **Check for Server Updates** in the tray menu). While a newer version is known, the big button says **Update Available** instead. If you're already up to date, it says so (including when the server is running) and offers **Reinstall Anyway** to download and install the same version again, for example to repair the server's files.
-- **Checks automatically, if you want it to.** Tick **Check for updates at start-up, and every**, under **Check for Updates** in the Bedrock Server Updater section (on by default), and BDS Manager checks each time it starts and then at the interval you choose beside it: a number and **minutes**, **hours** or **days** (24 hours unless you change it; at least 5 minutes). Untick it to check only when you click **Check for Updates**. When a newer version is found, it asks whether to update now. **Update Now** downloads it, stops the server safely and installs it, and you still confirm which settings files to keep first. If BDS Manager is in the tray, a notification appears instead; click it to be asked. However often it checks, it asks about the same version at most once every 24 hours while it's running.
+- **Checks automatically, if you want it to.** Tick **Check for updates at start-up, and every**, under **Check for Updates** in the Bedrock Server Updater section (on by default), and BDS Manager checks each time it starts and then at the interval you choose beside it: a number and **minutes**, **hours** or **days** (24 hours unless you change it; at least 5 minutes). Untick it to check only when you click **Check for Updates**. When a newer version is found, it asks whether to update now. **Update Now** downloads it, stops the server safely and installs it after you confirm. If BDS Manager is in the tray, a notification appears instead; click it to be asked. However often it checks, it asks about the same version at most once every 24 hours while it's running.
 - **Installs updates by itself, if you want it to.** Tick **Install them once nobody has been online for** (under the automatic check option; off by default) and choose how long, in **minutes**, **hours** or **days** (90 minutes unless you change it). An update found by the automatic checks is then installed without any questions once the server has had nobody on it for that long:
   - BDS Manager follows players joining and leaving in the server console. The time counts from when the last player left, or from when BDS Manager started (it can't know who was on before that), so a long wait starts again whenever BDS Manager is restarted.
   - Just before installing, it asks the server with `list` and goes ahead only if the server reports 0 players. If someone is on, the wait starts again.
   - It downloads the update, stops the server safely, installs it and starts the server again if it was running. No windows open: progress shows under **Check for Updates** and in the log, and a notification says when it's done.
-  - Your settings are kept as if every **Overwrite during update** box were unticked, and the replaced files are backed up as with any update.
+  - Your settings are kept, and the replaced files are backed up as with any update.
   - If anything fails, the server folder is put back as it was, the server is started again, and BDS Manager tries again 30 minutes later.
   - A server started outside BDS Manager is never updated automatically, because BDS Manager can't see who is on it.
   - **Check for Updates** still asks, as before.
@@ -104,14 +104,26 @@ BDS Manager in English, German, French or Spanish, switched straight away with t
 - **Asks before installing.** It then stops the server safely by sending the `stop` command, which saves the world, before it replaces any files.
 - **Warns before disconnecting players.** Anything you do that stops the server checks first whether players are on: **Stop Server**, installing an update, restoring a backup, loading or deleting the active world, restarting for new world or port settings, and exiting BDS Manager. If anyone is online, a warning names them and the action, and you choose **Disconnect and Continue** or **Cancel** (the default). Players are counted live from the console, so this works for a server BDS Manager runs; a server started outside BDS Manager gets its usual "stop it?" question instead. Automatic installs never need this, because they only run once nobody has been on for the time you chose.
 - **Lets you install later.** If you choose not to install straight away, an **Install downloaded &lt;version&gt;** button appears next to the version number, with a matching item in the tray menu. It's still there after a restart, as long as that download is newer than your installed version.
-- **Keeps your configuration:** `server.properties`, `permissions.json`, `allowlist.json`, `packetlimitconfig.json` and `profanity_filter.wlist`. Each has an **Overwrite** checkbox, unticked by default. These choices are not remembered between runs, so nothing is overwritten by accident. When a box is unticked:
+- **Keeps your configuration:** `server.properties`, `permissions.json`, `allowlist.json`, `packetlimitconfig.json` and `profanity_filter.wlist`. An update never replaces them with the new version's defaults:
   - **`server.properties` is merged:** you get the new version's file, with its current comments and any new settings, and your settings put back in exactly as you had them. Settings the new version doesn't list are kept at the end of the file. The log lists the new settings and where yours differ from the new defaults. Comments you added yourself aren't carried over, and a setting you deleted comes back with its default; the previous file is in the backup. Renamed settings can't be converted automatically.
   - **`packetlimitconfig.json` and `profanity_filter.wlist` are updated only if you never changed them,** that is, if yours is exactly what an earlier server version shipped. Otherwise yours is kept.
-  - **`permissions.json` and `allowlist.json` are always kept.** New versions ship them empty, so ticking them clears your lists.
+  - **`permissions.json` and `allowlist.json` are always kept.**
+- **Resets settings when you ask for it.** **Reset to Defaults…**, under **Core server settings** on the Server page, opens a window where you tick what to reset: server settings, player permissions, the allowlist, network packet limits or blocked words. Nothing is ticked at first.
+  - It happens straight away. If the server is running, it's stopped safely first (with the usual warning if players are online), and you're asked whether to start it again.
+  - The defaults come from the package of your installed version in `Data\downloads`. If it isn't there any more, it's downloaded again (about 90 MB).
+  - Resetting the server settings keeps the loaded world (`level-name`, `level-seed`), the ports and the public address. The active world's gameplay settings are reset with it; those of your other worlds aren't.
+  - New servers come with the allowlist on, so after resetting the server settings only players on the list can join. If you also empty the allowlist, nobody can join until you add players.
+  - The previous files are copied to `Data\backups\<timestamp>-reset-settings` first, so **Restore Settings…** can bring them back. If a file can't be written, all of them are put back.
+- **Brings back earlier settings.** BDS Manager copies a settings file to `Data\backups` before every change it makes. **Restore Settings…**, under **Core server settings** on the Server page, lists these copies: when each was saved, what's in it, what was about to change, and how many differences there are with your settings now.
+  - Select a copy to see each setting, player permission and allowlist entry it would change, now and after restoring. Everything is ticked at first; untick what you want to leave as it is now, or use **Untick All** and tick just what you want. With several lines selected (Ctrl+click or Shift+click), Space ticks or unticks them together. Network packet limits and blocked words are restored as whole files. A copy that's the same as now is gray.
+  - Restoring server settings keeps the loaded world, the ports, the public address and any options a newer server added.
+  - The server reloads a restored allowlist or permissions while it runs. For other settings it has to stop; you're asked first.
+  - Your current settings are saved first, so you can undo a restore from the same list. **Open Folder** shows the files themselves.
+  - The newest  copies are kept. Worlds have their own backups on the Backups page.
 - **Never touches world folders.** Anything under a `worlds` folder is skipped, and files are never deleted.
 - **Writes only what changed.** Every file in the package is hashed (SHA-256) and compared with the file already in your server folder. Identical files are skipped: they're not rewritten or backed up. The hashes of installed files are kept in `Data\file-hashes`, with each file's size and modified time. While those still match, a file isn't read again, so later updates are quicker. If the stored hashes are missing, files are compared by reading them, which is slower but gives the same result.
 - **Shows its progress.** While installing, a window shows the current step (checking the package, installing changed files, finishing up), a progress bar, how many files are done and the file being handled. The bar on the Server page follows along.
-- **Backs up before replacing.** Every file it replaces is copied to `Data\backups\<timestamp>` first, and the last 5 backups are kept. If an install fails part-way, the replaced files are restored automatically.
+- **Backs up before replacing.** Every file it replaces is copied to `Data\backups\<timestamp>` first, and the last 5 updates are kept in full; older ones keep only their settings files. If an install fails part-way, the replaced files are restored automatically.
 - **Offers to start the server** when the update is done. The server runs with its console shown in the app, so you can type commands such as `list` or `say`.
 - **Opens every prompt in the middle of BDS Manager,** wherever its window is, including all questions and messages during a download and install. When BDS Manager is hidden in the tray, they open in the middle of the screen.
 
@@ -127,11 +139,11 @@ BDS Manager offers to set up a server in three situations, always asking first:
 2. Installs it with the usual progress window. Worlds and settings already in the folder are kept.
 3. Starts the server once in the background, with no prompts from BDS Manager. As soon as the server reports that it started, BDS Manager stops it. This first run creates the server's own files and the default world. Just before that first run, BDS Manager points the Windows Firewall rules at the new folder's `bedrock_server.exe` (Windows asks for permission), so players can connect and Windows doesn't ask about the firewall itself. The rules follow the server folder: they no longer cover a server folder used before.
 4. Shows that the server is installed and ready, with these buttons:
-   - **Create New World…** opens the usual New World form. Its settings are written to `server.properties`, and the server is again started briefly in the background to create the world. You're then asked whether to start the server.
+   - **Create New World…** opens the usual New World form. The world is loaded straight away: its settings are written to `server.properties`, and the server is again started briefly in the background to create the world. You're then asked whether to start the server.
    - **Start Server** starts the server.
    - **Close** closes the message.
 
-The list on the left of the window has eight pages: **Server** (status, updates, files to keep), **Console** (the activity log and server console), **Worlds** (world list, loading, editing and new worlds), **Permissions** (allowlist, player permissions and kicking), **Add-ons** (resource and behavior packs), **Public Access** (making the server reachable online), **Backups** (backup settings, saved backups, restoring) and **About** (an overview of everything at a glance). The server's status, the **START** / **STOP** button and **Stop Server and Quit** stay beside the list whichever page is open. Ctrl+Tab and Ctrl+Shift+Tab go to the next and previous page. The **Console** page uses the whole area for the activity log and server console: type a server command at the bottom and click **Send**. By default the console shows white text on a black background, so it's easier to read. Untick **Dark console** (beside **Send**) for black text on white; the choice is remembered. **Open Logs** opens the `Data\logs` folder, where the console is saved each day (see [Log files and server warnings](#log-files-and-server-warnings)).
+The list on the left of the window has eight pages: **Server** (status, updates, core server settings), **Console** (the activity log and server console), **Worlds** (world list, loading, editing and new worlds), **Permissions** (allowlist, player permissions and kicking), **Add-ons** (resource and behavior packs), **Public Access** (making the server reachable online), **Backups** (backup settings, saved backups, restoring) and **About** (an overview of everything at a glance). The server's status, the **START** / **STOP** button and **Stop Server and Quit** stay beside the list whichever page is open. Ctrl+Tab and Ctrl+Shift+Tab go to the next and previous page. The **Console** page uses the whole area for the activity log and server console: type a server command at the bottom and click **Send**. By default the console shows white text on a black background, so it's easier to read. Untick **Dark console** (beside **Send**) for black text on white; the choice is remembered. **Open Logs** opens the `Data\logs` folder, where the console is saved each day (see [Log files and server warnings](#log-files-and-server-warnings)).
 
 ### Language
 
@@ -150,7 +162,8 @@ The **Worlds** page lists every world in your `worlds` folder:
 
 | Column | What it shows |
 | --- | --- |
-| World Name | The world's folder name. The active world (`level-name`) is in bold and marked "(active)". |
+| World Name | The world's folder name. The active world (`level-name`) is in bold. |
+| Status | **Running**: the server BDS Manager runs has this world open. **Loaded**: the active world, played the next time the server starts. **Not loaded yet**: a new world. Other worlds show nothing. It changes as soon as the server starts or stops. |
 | Seed | The world's seed, read from its `level.dat`. A world the server hasn't created yet shows `level-seed` from `server.properties`, or "Random". |
 | Created | When the world's folder was created. |
 | Last played | When the server last saved the world, from `LastPlayed` in its `level.dat`. |
@@ -158,9 +171,11 @@ The **Worlds** page lists every world in your `worlds` folder:
 
 **To play a different world**, select it and click **Load World**, or double-click it. For the active world the button reads **Already Active**.
 - If the server is running, BDS Manager asks to stop it first, which saves the current world.
-- It then sets `level-name` and `level-seed` in `server.properties`, taking the seed from the world's own `level.dat`, and offers to start the server with that world.
+- It then sets `level-name` and `level-seed` in `server.properties`, taking the seed from the world's own `level.dat`, brings back the world's own settings (see below), and offers to start the server with that world.
 
-If `level-name` names a world the server hasn't created yet, it's listed in gray as "Created on next start". **Refresh** (at the top right, beside the active world) re-reads the folder. Pop-up windows and prompts open in the middle of BDS Manager, or in the middle of the screen when it's in the tray.
+**Each world has its own gameplay settings:** game mode, force game mode, difficulty, cheats, default player permission, force texture packs, view distance and tick distance. The server has one `server.properties` for all worlds, so BDS Manager notes these settings (in `Data\settings.json`) when you leave a world, and puts them back when you load it again. The message after loading lists what changed. A world you load for the first time since this was added has nothing noted yet; it starts with the settings in use, and you can change them with **Edit World…**. The server name, max players and ports are shared by all worlds. The allowlist and permissions are too, unless you [give each world its own](#permissions-allowlist-players-and-kicking).
+
+A new world you haven't loaded yet is listed in gray with the status "Not loaded yet" (see [New worlds](#new-worlds)). Once loaded, it shows "Created on next start" until the server has started with it. **Refresh** (at the top right, beside the active world) re-reads the folder. Pop-up windows and prompts open in the middle of BDS Manager, or in the middle of the screen when it's in the tray.
 
 The buttons under the list are in two rows of equal width:
 
@@ -172,7 +187,8 @@ The buttons under the list are in two rows of equal width:
 **Back Up World** works like **Back Up Now** on the Backups page, but for the selected world. For the active world it makes a live backup if the server is running. A world that isn't active isn't in use by the server, so its files are copied directly, even while the server runs. Each world's backups appear in the Backups list under its own name, with the usual full and incremental chain.
 
 **Right-click menus:**
-- Right-click a world to select it and choose **Load World**, **Open World Folder**, **Edit World…**, **Back Up World** or **Delete World…**. **Load World** is greyed out for the world that's already loaded. **Edit World…** is available only for the active world, because it edits `server.properties`.
+- Right-click a world to select it and choose **Start World**, **Stop World**, **Load World**, **Open World Folder**, **Edit World…**, **Back Up World** or **Delete World…**. **Load World** is greyed out for the world that's already loaded. **Edit World…** is available only for the active world, because it edits `server.properties`.
+- **Start World** starts the server with that world. If it isn't the active world, it's loaded first with its own settings; if the server is running another world, you're asked before that one is stopped. **Stop World** is available for the world the server is running, and stops the server safely, with the usual warning if players are online.
 - Right-click the empty area of the list for **Refresh** and **New World…**, which opens the New World form.
 - The keyboard's menu key (or Shift+F10) opens the same menus.
 
@@ -180,7 +196,9 @@ The buttons under the list are in two rows of equal width:
 1. The first prompt shows the world's details and has **Back up this world before deleting it** ticked. If it's the active world, or the server is running it, the prompt says so.
 2. The second prompt asks you to confirm again, so a stray click can't delete a world.
 
-If the server is running that world, it's stopped safely first. The world folder goes to the Recycle Bin, so it can still be recovered from there, and its backups are kept. If you deleted the active world, load or create another one before starting the server.
+If the server is running that world, it's stopped safely first. The world folder goes to the Recycle Bin, so it can still be recovered from there, and its backups are kept. The server always needs a world, so if you delete the active one, the last played of your other worlds is loaded in its place; the prompt says which. If there is no other world, the server makes a new, empty one with the same name the next time it starts, unless you create one first.
+
+**To delete several worlds at once,** select them with Ctrl+click or Shift+click (Ctrl+A selects all of them) and click **Delete 3 Worlds…**. The same two prompts list them together. Each world is backed up (if ticked) and deleted in turn; one that can't be backed up is not deleted, and you're told which. The other buttons work on one world at a time. New worlds that were never loaded hold nothing yet, so if only those are selected you're asked once.
 
 ### Backups
 
@@ -267,16 +285,24 @@ On your router, forward TCP `server-port` and the UDP range to this PC. The **Ro
 ### Permissions: allowlist, players and kicking
 
 The **Permissions** page has two boxes:
-- **Allowlist** shows a one-line summary of the allowlist. **Show Allowlist** opens it in its own window; click the button again to close it.
-- **Players** lists everyone BDS Manager knows about, with their **XUID**, **Permission**, whether they're on the **Allowlist**, and their **Status** (online players are shown first, in bold). Players appear here once they join while BDS Manager runs the server, or when they're on the allowlist or in `permissions.json`.
+- **Allowlist** shows whether the allowlist is on, with a colored square, and what that means: green when only players on it can join, gray when it's off and anyone can join, orange when it's on but empty, so nobody can join. **Show Allowlist** opens it in its own window; click the button again to close it.
+- **Players** lists everyone BDS Manager knows about, with their **Status**, **XUID**, **Permission** and whether they're on the **Allowlist**. The status is **Online** or **Offline**; online players come first, in bold. If the server runs outside BDS Manager, it is **Unknown**, because BDS Manager can't see who is on it. Players appear here once they join while BDS Manager runs the server, or when they're on the allowlist or in `permissions.json`.
 
-Changes are saved to the file straight away, and the previous file is backed up first. If BDS Manager is running the server, it sends `allowlist reload` or `permission reload` so the change applies at once. A server started outside BDS Manager is sent the same command through its console window, if possible; otherwise the change applies at the next start.
+Changes are only marked at first, and saved to the file when you click **Apply Changes**. The previous file is backed up first. If BDS Manager is running the server, it sends `allowlist reload` or `permission reload` so the change applies at once. A server started outside BDS Manager is sent the same command through its console window, if possible; otherwise the change applies at the next start.
+
+**Separate allowlist and permissions for each world** (a switch, off at first): the server has one allowlist and one set of permissions for all worlds. With this on, BDS Manager notes the ones of the world you leave (in `Data\settings.json`) and puts back those of the world you load: the allowlist, whether it's on, the permissions, and permissions waiting for players who haven't joined yet.
+- The lists in use when you turn it on belong to the loaded world. The first time you load a world after that, BDS Manager asks whether to copy the current ones or start with empty ones. Changes from then on are only for that world. With an empty allowlist that is on, nobody can join until you add players.
+- The **Players** list then shows only the players of the loaded world: those on its allowlist, with a permission in it, or who joined it while BDS Manager ran it (noted since 3.4). The **Player** box still offers everyone BDS Manager knows.
+- Switch worlds with BDS Manager. If you change `level-name` in `server.properties` yourself, the lists don't follow.
+- If you turn it off, the lists in use stay for all worlds. Those of your other worlds are kept, and come back if you turn it on again.
 
 **Allowlist** (`allowlist.json` in the server folder):
 - Lists each player's gamertag, XUID and whether they ignore the player limit.
 - **Add player:** type an Xbox gamertag. BDS fills in the XUID the first time the player joins, or BDS Manager does straight away if it has seen that player join.
-- **Remove Selected** (or the Delete key) asks before removing anyone. **Player Limit On/Off** lets the selected player join even when the server is full.
+- **Remove Selected** (or the Delete key) marks the selected players to be removed; click it again (**Keep Selected**) to keep them after all. **Player Limit On/Off** lets the selected players join even when the server is full; if all of them already can, it turns that off.
+- **To select several players,** hold Ctrl and click them, or hold Shift to select a range (Ctrl+A selects everyone). Both buttons then work on all of them at once.
 - **Allowlist on** turns `allow-list` on or off in `server.properties`. This takes effect when the server restarts.
+- **Apply Changes** saves everything that is marked in orange, with one backup and one reload of the server, and closes the window. Closing the window (or quitting) without it asks whether to apply or discard the changes, or to go back to them.
 
 **Players** (permission levels are saved in `permissions.json` in the server folder):
 - Permission levels:
@@ -284,45 +310,50 @@ Changes are saved to the file straight away, and the previous file is backed up 
   - **Member** is a normal player.
   - **Visitor** can only look around.
   - Players not in `permissions.json` get `default-player-permission-level` from `server.properties`, shown as **Default (member)** for example.
-- `permissions.json` only stores XUIDs. BDS Manager shows names for players it knows: those on the allowlist with an XUID, and anyone who joined while BDS Manager ran the server (it reads "Player connected" lines from the console). An allowlist player who hasn't joined yet has no XUID, so their permission can be set once they've joined.
-- **To add or change someone**, pick a known player or type an XUID, choose a level and click **Add / Change**. Selecting a row fills these in. **Remove Permission** (or the Delete key) asks first, then the player gets the default level again.
+- `permissions.json` only stores XUIDs. BDS Manager shows names for players it knows: those on the allowlist with an XUID, and anyone who joined while BDS Manager ran the server (it reads "Player connected" lines from the console).
+- **Players who haven't joined yet** have no XUID, so their permission waits: choose it as for anyone else (type the gamertag if they aren't in the list) and it is shown as **Visitor (when they join)**, for example. BDS Manager saves it to `permissions.json` the first time they join the server it runs. If the server runs without BDS Manager, that happens once the server has added their XUID to `allowlist.json` and BDS Manager is open. **Remove Permission** forgets a waiting permission.
+- **To add or change someone**, pick a known player or type a gamertag or an XUID, choose a level and click **Modify**. Selecting a row fills these in. **Remove Permission** (or the Delete key) gives the player the default level again.
+- **Nothing is saved until you click Apply Changes.** Until then the list shows each change in orange, for example **Member → Operator**, and **Discard** forgets them all. **Apply Changes** saves them together, with one backup and one reload of the server. If you go to another page, close the window or quit with changes you haven't applied, BDS Manager asks whether to apply or discard them, or to stay (**Cancel**). Minimizing the window keeps them waiting.
+- **To change several players at once,** select them with Ctrl+click or Shift+click (Ctrl+A selects everyone). The **Player** box then says **Multiple Selected**, and **Modify**, **Remove Permission** and the right-click menu apply to all of them. Kicking is one player at a time.
 - **Right-click a player** to set **Operator**, **Member** or **Visitor**, remove their permission, or kick them.
 - **Kick…** (the button, or the right-click menu) removes an online player from the server, while BDS Manager runs it. It asks for a reason, which the player sees; the reason is optional. It sends, for example, `kick "Steve" Breaking server rules` to the server console. A kicked player can join again unless the allowlist stops them.
 
 ### New worlds
 
-**New World…** opens a form with four sections, each setting explained beside it. The first time, the form is filled in with what's in `server.properties` now. After that, the Server, Gameplay and Network settings start with the values you used for your last new world. The UDP ports always match the Public Access page.
+**New World…** opens a form with four sections, each setting explained beside it. The first time, the form is filled in with what's in `server.properties` now. After that, the Gameplay settings start with the values you used for your last new world. They belong to the new world only; the Server and Network settings are shared by all your worlds and start as they are now. The UDP ports always match the Public Access page.
 
 | Section | Setting | `server.properties` key | Values |
 | --- | --- | --- | --- |
 | World | World name | `level-name` | a folder name not used yet in `worlds` |
 | | Seed | `level-seed` | a number or text; blank means random |
-| Server | Server name | `server-name` | any text without `;` |
-| | Max players | `max-players` | 1 or more (default 10) |
-| | Allow list | `allow-list` | on: only players in `allowlist.json` can join |
-| | Default Player Permission | `default-player-permission-level` | visitor, member (default), operator: for players without a permission of their own |
-| | Force texture packs | `texturepack-required` | on: players must use the world's texture packs to join (default off) |
 | Gameplay | Game mode | `gamemode` | survival, creative, adventure |
 | | Force game mode | `force-gamemode` | on: always use the game mode above |
 | | Difficulty | `difficulty` | peaceful, easy, normal, hard |
 | | Cheats | `allow-cheats` | on: commands allowed (achievements off) |
+| | Default Player Permission | `default-player-permission-level` | visitor, member (default), operator: for players without a permission of their own |
+| | Force texture packs | `texturepack-required` | on: players must use the world's texture packs to join (default off) |
 | | View distance | `view-distance` | 5 or more chunks (default 32) |
 | | Tick distance | `tick-distance` | 4–12 chunks around each player stay active (default 4) |
+| Server | Server name | `server-name` | any text without `;` |
+| | Max players | `max-players` | 1 or more (default 10) |
+| | Allow list | `allow-list` | on: only players in `allowlist.json` can join |
 | Network | Server port, TCP | `server-port` | 1–65535 (default 19132) |
 | | UDP ports / Local ports | `server-udp-ports` | the same ranges as the Public Access page |
 
-After you confirm the changed settings, BDS Manager writes them to `server.properties`, keeping a backup of the file first. The ports stay in step with the Public Access page: whatever you enter here appears there, and the reverse. If a port changed, the Windows Firewall notice opens so the rules can be updated. Bedrock creates the world the next time the server starts, so the app offers to start or restart the server.
+**Create World** adds the world to the list and changes nothing else, so you can create as many worlds as you like, also while the server is running. `server.properties` holds the settings of one world at a time, so the new world's seed and settings wait in `Data\settings.json` until you load it.
 
-BDS Manager also creates the new world's folder with empty `world_behavior_packs.json` and `world_resource_packs.json` files (`[]`). So if you don't start the world straight away, you can already import and order add-ons for it on the Add-ons page. The server then creates the world in that folder and keeps the pack lists, loading the packs from the first start.
+**Load World** then writes them to `server.properties`, keeping a backup of the file first, lists what changed, and offers to start the server. Bedrock creates the world when the server starts. Of the Server and Network settings, which all worlds share, only those you changed in the form are written, also at that moment. If a port is among them, the Public Access page is updated and the Windows Firewall notice opens so the rules can be updated.
 
-Your previous world isn't deleted: set `level-name` back to its name to play it again. Names of worlds that already exist in `worlds` are refused, so an existing world can't be picked up by mistake. A folder that only holds the pack lists of a new world that was never started can be reused.
+BDS Manager also creates the new world's folder with empty `world_behavior_packs.json` and `world_resource_packs.json` files (`[]`). So once the world is loaded you can already import and order add-ons for it on the Add-ons page, before the server first starts it. The server then creates the world in that folder and keeps the pack lists, loading the packs from the first start.
+
+Your previous world isn't deleted: load it on the Worlds page to play it again, with its own gameplay settings. Names that are already in the world list are refused, so an existing world can't be picked up by mistake.
 
 #### Editing the active world
 
 **Edit World…** (on the Worlds page, between **Open World Folder** and **Delete World…**) opens the same form for the active world, filled in from `server.properties`. It works whether the server is running or not.
 - The world name can't be changed here; use **New World…** or **Load World** to play a different world.
 - The seed is shown but can't be changed once the server has created the world, because its terrain is already generated. For a new world that hasn't been started yet, the seed can still be changed.
-- The Server, Gameplay and Network settings can all be changed.
+- The Gameplay settings belong to this world only. The Server and Network settings can be changed here too, and apply to all your worlds.
 
 When you click **Save Changes**, the changed settings are written to `server.properties` straight away, keeping a backup of the file first. The ports stay in step with the Public Access page and the firewall, as for a new world. If the server is running, it only reads the settings when it restarts. BDS Manager lists what changed and asks whether to restart the server now for the changes to take effect. For a server started outside BDS Manager, you're told to restart it yourself.
 
@@ -470,14 +501,22 @@ Run `BDS-Manager.exe --minimized` to start it in the tray, for example from your
 | `src/BdsManager/Languages` | The official language files, one `.json` per language |
 | `src/BdsManager/DurationSetting.cs` | A number of minutes, hours or days, as chosen in the Bedrock Server Updater section |
 | `src/BdsManager/PlayerActivity.cs` | Follows players joining and leaving, and reads the server's `list` reply |
+| `src/BdsManager/MainForm.Settings.cs` | Core server settings on the Server page: restoring and resetting them, and noting each world's own |
+| `src/BdsManager/WorldSettings.cs` | Remembers the gameplay settings of each world |
+| `src/BdsManager/WorldPlayers.cs` | Keeps each world's own allowlist and permissions, if that's turned on |
+| `src/BdsManager/WaitingPermissions.cs` | Permissions chosen for players who haven't joined yet |
+| `src/BdsManager/SettingsBackups.cs`, `RestoreSettingsDialog.cs` | Lists the copies of settings files, compares them with now and tidies old ones |
+| `src/BdsManager/SettingsReset.cs`, `ResetSettingsDialog.cs` | Puts chosen settings files back to the server's defaults |
 | `src/BdsManager/MainForm.Addons.cs` | The Add-ons page: importing packs, load order and removing packs |
 | `src/BdsManager/AddonPacks.cs` | Reads pack manifests, extracts `.mcaddon` / `.mcpack` files, and reads and writes `world_resource_packs.json` / `world_behavior_packs.json` |
 | `src/BdsManager/MainForm.About.cs` | The About page: overview of BDS Manager, the server, the world, the network and this PC |
 | `src/BdsManager/LiveScroll.cs` | Scrolling areas that move while the scroll bar is dragged, also over Remote Desktop |
 | `src/BdsManager/AboutInfo.cs` | Opens a file in a text editor, and reads facts about this PC for the About page |
+| `src/BdsManager/KeyboardFocus.cs` | Shows which control has the keyboard, only while the Tab key is used |
 | `src/BdsManager/Prompt.cs` | Questions and messages, opened in the middle of the app |
 | `src/BdsManager/RecycleBin.cs` | Sends deleted worlds and backups to the Recycle Bin |
 | `src/BdsManager/LevelDat.cs` | Lists worlds and reads each world's seed and last-played time from `level.dat` |
+| `src/BdsManager/NewWorlds.cs` | New worlds waiting to be loaded for the first time |
 | `src/BdsManager/PlayerLists.cs` | Reads and writes `allowlist.json` and `permissions.json` |
 | `src/BdsManager/PlayerWindows.cs` | The Allowlist window |
 | `src/BdsManager/PlayersPanel.cs` | The Players list on the Permissions page, and the Kick reason prompt |

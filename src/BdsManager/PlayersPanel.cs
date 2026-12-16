@@ -4,16 +4,20 @@ namespace BdsManager;
 /// The Players box on the Permissions page: everyone BDS Manager knows about (permissions.json, the allowlist, players
 /// who have joined, and who is online now), with their permission level. Permissions are set from the controls under
 /// the list or by right-clicking a player, and an online player can be kicked with a reason they see.
+/// With several players selected, the player box says so and a permission is set for all of them.
+/// Nothing is saved until Apply Changes is clicked.
 /// </summary>
 internal sealed class PlayersPanel : TableLayoutPanel
 {
     private static string NoXuid => T("(set when they first join)");
 
     private readonly IPlayerListHost _host;
-    private readonly OreListView _list = PlayerListWindow.NewList((T("Player"), 150), ("XUID", 150), (T("Permission"), 120), (T("Allowlist"), 70), (T("Status"), 70));
+    private readonly OreListView _list = PlayerListWindow.NewList((T("Player"), 150), (T("Status"), 70), ("XUID", 150), (T("Permission"), 120), (T("Allowlist"), 70));
     private readonly OreComboBox _player = new() { DropDownStyle = ComboBoxStyle.DropDown, Width = 250 };
     private readonly OreComboBox _level = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 130 };
-    private readonly OreButton _set = new() { Text = T("Add / Change"), AutoSize = true, Kind = ButtonKind.Primary };
+    private readonly OreButton _set = new() { Text = T("Modify"), AutoSize = true };
+    private readonly OreButton _apply = new() { Text = T("Apply Changes"), AutoSize = true, Kind = ButtonKind.Primary };
+    private readonly OreButton _discard = new() { Text = T("Discard"), AutoSize = true };
     private readonly OreButton _remove = new() { Text = T("Remove Permission"), AutoSize = true, Kind = ButtonKind.Destructive };
     private readonly OreButton _kick = new() { Text = T("Kick…"), AutoSize = true, Kind = ButtonKind.Destructive };
     private readonly Label _status = new() { AutoSize = true, MaximumSize = new Size(820, 0), Margin = new Padding(3, 6, 3, 0) };
@@ -30,6 +34,8 @@ internal sealed class PlayersPanel : TableLayoutPanel
     /// <summary>One line of the list. Xuid is null for an allowlist player who hasn't joined yet.</summary>
     private sealed record PlayerRow(string? Xuid, string Name, string? Permission, bool Allowlisted, bool Online)
     {
+        /// <summary>What changes are kept under: the XUID, or "@gamertag" for someone who hasn't joined yet.</summary>
+        public string Id => Xuid ?? Waiting(Name);
         public bool NameKnown => Xuid == null || Name != Xuid;
         public string Label => NameKnown ? Name : T($"XUID {Xuid}");
     }
@@ -55,22 +61,25 @@ internal sealed class PlayersPanel : TableLayoutPanel
         var playerLabel = new Label { Text = T("Player:"), AutoSize = true, Font = Ore.Label, Margin = new Padding(3, 3, 6, 3) };
         var levelLabel = new Label { Text = T("Permission:"), AutoSize = true, Font = Ore.Label, Margin = new Padding(12, 3, 6, 3) };
         Controls.Add(PlayerListWindow.Line(playerLabel, _player, levelLabel, _level, _set));
-        Controls.Add(PlayerListWindow.Line(_remove, _kick));
+        Controls.Add(PlayerListWindow.Line(_remove, _discard, _apply, _kick));
         Controls.Add(_status);
 
-        _tips.SetToolTip(_player, T("Pick a known player, or type an XUID."));
+        _tips.SetToolTip(_player, T("Pick a known player, or type a gamertag or an XUID."));
         _tips.SetToolTip(_level,
             T("Operator: can use commands such as /gamemode, /give and /kick.\n" +
               "Member: a normal player who can build and play.\n" +
               "Visitor: can look around but can't build or interact.\n" +
               "Players not in permissions.json get default-player-permission-level from server.properties."));
+        _tips.SetToolTip(_set, T("Marks the new permission in the list. Apply Changes saves it."));
+        _tips.SetToolTip(_apply, T("Saves all marked changes to permissions.json. A running server uses them at once."));
+        _tips.SetToolTip(_discard, T("Forgets the marked changes. Nothing is saved."));
         _tips.SetToolTip(_kick, T("Removes the selected online player from the server, with a reason they see. They can rejoin."));
 
         foreach (var level in PlayerLists.PermissionLevels.Reverse())
         {
             var item = new ToolStripMenuItem(Capitalize(level));
             var chosen = level;
-            item.Click += (_, _) => { if (Selected is { Xuid: { } xuid } row) SetPermission(xuid, row.Label, chosen); };
+            item.Click += (_, _) => { SetPermissionOfSelected(chosen); };
             _menuLevels[level] = item;
             _menu.Items.Add(item);
         }
@@ -81,6 +90,8 @@ internal sealed class PlayersPanel : TableLayoutPanel
         _menuKick.Click += (_, _) => KickSelected();
 
         _set.Click += (_, _) => SetFromControls();
+        _apply.Click += (_, _) => ApplyChanges();
+        _discard.Click += (_, _) => DiscardChanges();
         _remove.Click += (_, _) => RemoveSelected();
         _kick.Click += (_, _) => KickSelected();
         _list.SelectedIndexChanged += (_, _) => FillFromSelection();
@@ -97,7 +108,17 @@ internal sealed class PlayersPanel : TableLayoutPanel
             if ((e.KeyCode == Keys.Apps || e is { KeyCode: Keys.F10, Shift: true }) && _list.SelectedItems.Count > 0)
                 ShowMenu(_list.SelectedItems[0].Bounds.Location + new Size(20, 10));
         };
-        _player.TextChanged += (_, _) => UpdateButtons();
+        _player.TextChanged += (_, _) =>
+        {
+            // Another player typed or picked: the box is about that one, no longer about the players selected in the list.
+            if (!_filling && SelectedRows.Count > 1 && _player.Text != _multipleText)
+            {
+                _filling = true;
+                _list.SelectedItems.Clear();
+                _filling = false;
+            }
+            UpdateButtons();
+        };
         _player.KeyDown += (_, e) =>
         {
             if (e.KeyCode != Keys.Enter || _player.DroppedDown) return;
@@ -106,17 +127,37 @@ internal sealed class PlayersPanel : TableLayoutPanel
         };
     }
 
+    /// <summary>The line under the buttons wraps at the width there is, so a long one is never cut off.</summary>
+    protected override void OnSizeChanged(EventArgs e)
+    {
+        base.OnSizeChanged(e);
+        var width = Math.Min(LogicalToDeviceUnits(820), ClientSize.Width - _status.Margin.Horizontal);
+        if (width > 0 && _status.MaximumSize.Width != width) _status.MaximumSize = new Size(width, 0);
+    }
+
     private static string Capitalize(string level) => Lang.Value(level);
 
     private string? PathOf(string file) => _host.ServerDirectory is { } dir ? Path.Combine(dir, file) : null;
 
-    private PlayerRow? Selected => _list.SelectedItems.Count > 0 ? _list.SelectedItems[0].Tag as PlayerRow : null;
+    private List<PlayerRow> SelectedRows => [.. _list.SelectedItems.Cast<ListViewItem>().Select(i => (PlayerRow)i.Tag!)];
+
+    /// <summary>The selected player when exactly one is selected.</summary>
+    private PlayerRow? Selected => SelectedRows is [var only] ? only : null;
+
+    private bool _filling;           // the list or the player box is being filled by the program
+    private string? _multipleText;   // what the player box says while several players are selected
 
     // ───────────────────────────── List ─────────────────────────────
 
     /// <summary>Re-reads permissions.json, the allowlist and who is online.</summary>
     public void Reload()
     {
+        if (_pendingFolder != _host.ServerDirectory)
+        {
+            _pending.Clear(); // they were for another server
+            _saved.Clear();
+            _pendingFolder = _host.ServerDirectory;
+        }
         var known = _host.KnownPlayers();
         var online = _host.OnlinePlayers();
 
@@ -131,7 +172,16 @@ internal sealed class PlayersPanel : TableLayoutPanel
             _player.Text = typed;
         }
 
-        var keep = Selected is { } current ? current.Xuid ?? current.Name : null;
+        // Someone who was waiting and has joined meanwhile is known by XUID from now on.
+        foreach (var (id, level) in _pending.Where(p => IsWaiting(p.Key)).ToList())
+        {
+            if (known.FirstOrDefault(p => p.Value.Equals(NameOf(id), StringComparison.OrdinalIgnoreCase)).Key is not { } xuid) continue;
+            _pending.Remove(id);
+            _pending[xuid] = level;
+        }
+
+        var keep = SelectedRows.Select(r => r.Xuid ?? r.Name).ToHashSet();
+        _filling = true; // selecting the same players again leaves the permission chosen below the list alone
         _list.BeginUpdate();
         _list.Items.Clear();
         var problems = new List<string>();
@@ -140,7 +190,14 @@ internal sealed class PlayersPanel : TableLayoutPanel
         {
             var permissions = new List<PermissionEntry>();
             var allowlist = new List<AllowlistEntry>();
-            try { permissions = PlayerLists.ReadPermissions(PathOf(PlayerLists.PermissionsFile)!); }
+            try
+            {
+                permissions = PlayerLists.ReadPermissions(PathOf(PlayerLists.PermissionsFile)!);
+                _saved = permissions.GroupBy(p => p.Xuid).ToDictionary(g => g.Key, g => g.Last().Permission, StringComparer.OrdinalIgnoreCase);
+                foreach (var (name, level) in _host.WaitingPermissions()) _saved[Waiting(name)] = level;
+                foreach (var (xuid, level) in _pending.ToList())
+                    if (_saved.GetValueOrDefault(xuid) == level) _pending.Remove(xuid); // changed elsewhere meanwhile
+            }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
             {
                 problems.Add(T($"Couldn't read {PlayerLists.PermissionsFile}: {ex.Message}"));
@@ -156,47 +213,66 @@ internal sealed class PlayersPanel : TableLayoutPanel
             PlayerRow Row(string xuid) => rows.TryGetValue(xuid, out var row) ? row
                 : rows[xuid] = new PlayerRow(xuid, online.GetValueOrDefault(xuid) ?? known.GetValueOrDefault(xuid) ?? xuid, null, false, false);
             foreach (var p in permissions) rows[p.Xuid] = Row(p.Xuid) with { Permission = p.Permission };
-            foreach (var xuid in known.Keys) Row(xuid);
+            var here = _host.JoinedThisWorld();
+            foreach (var xuid in known.Keys.Where(k => here?.Contains(k) != false).Concat(_pending.Keys.Where(k => !IsWaiting(k)))) Row(xuid);
             foreach (var xuid in online.Keys) rows[xuid] = Row(xuid) with { Online = true };
 
-            var waiting = new List<PlayerRow>(); // on the allowlist, not joined yet
+            var waiting = new Dictionary<string, PlayerRow>(StringComparer.OrdinalIgnoreCase); // not joined yet, by gamertag
             foreach (var a in allowlist)
             {
                 var match = a.Xuid is { } x && rows.ContainsKey(x) ? x
-                    : rows.Values.FirstOrDefault(r => r.Name.Equals(a.Name, StringComparison.OrdinalIgnoreCase))?.Xuid;
-                if (match != null) rows[match] = rows[match] with { Allowlisted = true };
+                    : rows.Values.FirstOrDefault(r => r.Name.Equals(a.Name, StringComparison.OrdinalIgnoreCase))?.Xuid
+                        // Someone known who isn't listed yet: they joined another world.
+                        ?? (a.Xuid == null ? known.FirstOrDefault(k => k.Value.Equals(a.Name, StringComparison.OrdinalIgnoreCase)).Key : null);
+                if (match != null) rows[match] = Row(match) with { Allowlisted = true };
                 else if (a.Xuid is { } xuid) rows[xuid] = Row(xuid) with { Name = a.Name, Allowlisted = true };
-                else waiting.Add(new PlayerRow(null, a.Name, null, true, false));
+                else waiting[a.Name] = new PlayerRow(null, a.Name, _saved.GetValueOrDefault(Waiting(a.Name)), true, false);
             }
+            // A permission can wait for someone who isn't on the allowlist too.
+            foreach (var name in _saved.Keys.Concat(_pending.Keys).Where(IsWaiting).Select(NameOf))
+                if (!waiting.ContainsKey(name) && !rows.Values.Any(r => r.Name.Equals(name, StringComparison.OrdinalIgnoreCase)))
+                    waiting[name] = new PlayerRow(null, name, _saved.GetValueOrDefault(Waiting(name)), false, false);
 
-            var ordered = rows.Values.Concat(waiting)
+            var ordered = rows.Values.Concat(waiting.Values)
                 .OrderByDescending(r => r.Online)
                 .ThenBy(r => r.Permission is { } p ? Array.IndexOf(["operator", "member", "visitor"], p) : 3)
                 .ThenBy(r => r.NameKnown ? 0 : 1)
                 .ThenBy(r => r.Name, StringComparer.CurrentCultureIgnoreCase);
             foreach (var r in ordered)
             {
+                var changed = _pending.ContainsKey(r.Id);
                 var item = new ListViewItem([
                     r.NameKnown ? r.Name : T("(unknown player)"),
+                    r.Online ? T("Online") : _host.OnlineKnown ? T("Offline") : T("Unknown"),
                     r.Xuid ?? NoXuid,
-                    r.Permission is { } p ? Capitalize(p) : T($"Default ({Capitalize(defaultLevel)})"),
+                    LevelText(r.Id, defaultLevel),
                     r.Allowlisted ? T("Yes") : T("No"),
-                    r.Online ? T("Online") : "",
                 ]) { Tag = r };
                 if (r.Online) item.Font = new Font(_list.Font, FontStyle.Bold);
+                if (changed) item.ForeColor = Ore.Orange;
+                item.UseItemStyleForSubItems = false; // the status has its own colour
+                foreach (ListViewItem.ListViewSubItem cell in item.SubItems) cell.ForeColor = item.ForeColor;
+                item.SubItems[1].ForeColor = r.Online ? Ore.Green : Ore.Faint;
                 _list.Items.Add(item);
-                if ((r.Xuid ?? r.Name) == keep) item.Selected = true;
+                if (keep.Contains(r.Xuid ?? r.Name)) item.Selected = true;
             }
             operators = rows.Values.Count(r => r.Permission == PlayerLists.Operator);
         }
         _list.FitColumns();
         _list.EndUpdate();
+        _filling = false;
+        if (_multipleText != null || SelectedRows.Count > 1) FillPlayerBox();
 
         if (_host.ServerDirectory == null) ShowStatus(T("Choose a server folder first."));
         else if (problems.Count > 0) ShowStatus(string.Join("\n", problems), error: true);
+        else if (HasChanges)
+        {
+            ShowStatus(T($"{_pending.Count} change(s) not saved yet. Click Apply Changes to save."));
+            _status.ForeColor = Ore.Orange;
+        }
         else if (_list.Items.Count == 0) ShowStatus(T("No players yet. Players appear here once they join, or when you add them to the allowlist."));
         else
-            ShowStatus(T($"{operators} operator(s) · {_list.Items.Count} player(s) · {online.Count} online. Right-click a player for more."));
+            ShowStatus(T($"{operators} operator(s) · {_list.Items.Count} player(s) · {online.Count} online. Right-click a player for more.") + T(" Ctrl+click or Shift+click to select several."));
         UpdateButtons();
     }
 
@@ -222,43 +298,100 @@ internal sealed class PlayersPanel : TableLayoutPanel
     private void UpdateButtons()
     {
         var ready = _host.ServerDirectory != null;
-        var row = Selected;
-        _set.Enabled = ready && _player.Text.Trim().Length > 0;
-        _remove.Enabled = ready && row?.Permission != null;
-        _kick.Enabled = row is { Online: true } && _host.CanKick;
+        var rows = SelectedRows;
+        _set.Enabled = ready && (rows.Count > 1 || _player.Text.Trim().Length > 0);
+        _remove.Enabled = ready && rows.Any(r => LevelOf(r.Id) != null);
+        _apply.Enabled = _discard.Enabled = ready && HasChanges;
+        _kick.Enabled = Selected is { Online: true } && _host.CanKick;
     }
 
     private void FillFromSelection()
     {
-        if (Selected is { Xuid: { } xuid } row)
+        if (_filling) return;
+        FillPlayerBox();
+        // The level they have now, if it is the same for everyone selected.
+        if (SelectedRows.Select(r => LevelOf(r.Id)).Distinct().ToList() is [{ } level]) _level.SelectedIndex = LevelIndex(level);
+        UpdateButtons();
+    }
+
+    /// <summary>Puts the selected player in the box under the list, or "Multiple Selected".</summary>
+    private void FillPlayerBox()
+    {
+        _filling = true;
+        if (SelectedRows.Count > 1)
         {
+            _multipleText = T("Multiple Selected");
+            _player.SelectedIndex = -1;
+            _player.Text = _multipleText;
+        }
+        else if (Selected is { Xuid: null } waiting)
+        {
+            // Never joined, so no XUID yet: the permission is kept under their gamertag until they do.
+            _multipleText = null;
+            _player.SelectedIndex = -1;
+            _player.Text = waiting.Name;
+        }
+        else if (Selected is { Xuid: { } xuid })
+        {
+            _multipleText = null;
             var known = _player.Items.Cast<KnownPlayer>().FirstOrDefault(p => p.Xuid == xuid);
             if (known != null) _player.SelectedItem = known;
             else _player.Text = xuid;
-            if (row.Permission is { } level) _level.SelectedIndex = LevelIndex(level);
         }
-        UpdateButtons();
+        else if (_multipleText != null)
+        {
+            if (_player.Text == _multipleText) _player.Text = "";
+            _multipleText = null;
+        }
+        _filling = false;
     }
 
     private void ShowMenu(Point at)
     {
-        if (Selected is not { } row) return;
-        var canSet = _host.ServerDirectory != null && row.Xuid != null;
+        var rows = SelectedRows;
+        if (rows.Count == 0) return;
+        var canSet = _host.ServerDirectory != null;
         foreach (var (level, item) in _menuLevels)
         {
             item.Enabled = canSet;
-            item.Checked = row.Permission == level;
+            item.Checked = rows.All(r => LevelOf(r.Id) == level);
         }
-        _menuRemove.Enabled = canSet && row.Permission != null;
-        _menuKick.Enabled = row.Online && _host.CanKick;
-        _menuKick.Text = row.Online ? T($"Kick {row.Name}…") : T("Kick… (only online players)");
+        _menuRemove.Enabled = canSet && rows.Any(r => LevelOf(r.Id) != null);
+        _menuKick.Enabled = Selected is { Online: true } && _host.CanKick;
+        _menuKick.Text = Selected is not { } row ? T("Kick… (one player at a time)") : row.Online ? T($"Kick {row.Name}…") : T("Kick… (only online players)");
         _menu.Show(_list, at);
     }
 
     // ───────────────────────────── Permissions ─────────────────────────────
+    // Modify, Remove Permission and the right-click menu only mark a change; Apply Changes saves all of them together.
 
-    /// <summary>Works out the XUID from the player box: a known player, a typed XUID, or a known gamertag.</summary>
-    private (string Xuid, string Label)? ResolvePlayer()
+    // Players are known by XUID here too, or by "@gamertag" while they haven't joined yet: their permission waits for that.
+
+    private readonly Dictionary<string, string?> _pending = new(StringComparer.OrdinalIgnoreCase); // player → new level, null to remove it
+    private string? _pendingFolder;                           // the server folder they are for
+    private Dictionary<string, string> _saved = new(StringComparer.OrdinalIgnoreCase); // what permissions.json says now, and who is waited for
+
+    private static string Waiting(string gamertag) => "@" + gamertag;
+    private static bool IsWaiting(string id) => id.StartsWith('@');
+    private static string NameOf(string id) => id[1..];
+
+    /// <summary>The permission a player has once the changes are applied; null for the default.</summary>
+    private string? LevelOf(string id) => _pending.TryGetValue(id, out var level) ? level : _saved.GetValueOrDefault(id);
+
+    private string LabelOf(string id) =>
+        _list.Items.Cast<ListViewItem>().Select(i => (PlayerRow)i.Tag!).FirstOrDefault(r => r.Id.Equals(id, StringComparison.OrdinalIgnoreCase))?.Label
+        ?? (IsWaiting(id) ? NameOf(id) : T($"XUID {id}"));
+
+    /// <summary>"Visitor", "Member → Visitor", or with "(when they join)" for someone who hasn't joined yet.</summary>
+    private string LevelText(string id, string byDefault)
+    {
+        var saved = _saved.GetValueOrDefault(id);
+        var text = _pending.TryGetValue(id, out var level) ? Change(saved, level, byDefault) : Level(saved, byDefault);
+        return IsWaiting(id) && LevelOf(id) != null ? T($"{text} (when they join)") : text;
+    }
+
+    /// <summary>Works out who is in the player box: a known player, a typed XUID, or a gamertag (which may not have joined yet).</summary>
+    private (string Id, string Label)? ResolvePlayer()
     {
         if (_player.SelectedItem is KnownPlayer chosen && _player.Text == chosen.ToString()) return (chosen.Xuid, chosen.Name);
         var text = _player.Text.Trim();
@@ -266,60 +399,127 @@ internal sealed class PlayersPanel : TableLayoutPanel
         if (PlayerLists.IsXuid(text)) return (text, known.GetValueOrDefault(text) ?? T($"XUID {text}"));
         var byName = known.FirstOrDefault(p => p.Value.Equals(text, StringComparison.OrdinalIgnoreCase));
         if (byName.Key != null) return (byName.Key, byName.Value);
-        ShowStatus(T($"BDS Manager doesn't know {text}'s XUID yet. Ask them to join once while BDS Manager runs the server " +
-                     $"(or add them to the allowlist and let them join), or type their XUID."), error: true);
+        // Brackets: a half-edited "Name  (XUID)" from the list.
+        var problem = PlayerLists.ValidateGamertag(text, []) ?? (text.IndexOfAny(['(', ')', '@']) >= 0 ? T("Pick a known player, or type a gamertag or an XUID.") : null);
+        if (problem == null) return (Waiting(text), text);
+        ShowStatus(problem, error: true);
         return null;
     }
 
     private void SetFromControls()
     {
-        if (ResolvePlayer() is not { } player) return;
-        SetPermission(player.Xuid, player.Label, PlayerLists.PermissionLevels[_level.SelectedIndex]);
+        var level = PlayerLists.PermissionLevels[_level.SelectedIndex];
+        if (SelectedRows.Count > 1) SetPermissionOfSelected(level);
+        else if (ResolvePlayer() is { } player) Mark([player.Id], [player.Label], level);
     }
 
     private static int LevelIndex(string level) => Math.Max(0, PlayerLists.PermissionLevels.ToList().IndexOf(level));
 
-    private void SetPermission(string xuid, string label, string level) =>
-        Change(entries =>
-        {
-            var i = entries.FindIndex(e => e.Xuid == xuid);
-            if (i >= 0 && entries[i].Permission == level)
-            {
-                ShowStatus(T($"{label} already has this permission: {Capitalize(level)}."));
-                return null;
-            }
-            if (i >= 0) entries[i] = entries[i] with { Permission = level };
-            else entries.Add(new PermissionEntry(xuid, level));
-            return T($"Permission of {label}: {Capitalize(level)}.");
-        });
+    /// <summary>For everyone selected in the list.</summary>
+    private void SetPermissionOfSelected(string level)
+    {
+        var rows = SelectedRows;
+        if (rows.Count > 0) Mark([.. rows.Select(r => r.Id)], [.. rows.Select(r => r.Label)], level);
+    }
 
     private void RemoveSelected()
     {
-        if (Selected is not { Xuid: { } xuid, Permission: not null } row) return;
-        if (!Prompt.YesNo(FindForm(), T($"Remove {row.Label} from permissions.json?\n\nThey'll get the default permission level from server.properties."),
-                yesIsDefault: false))
-            return;
-        Change(entries => entries.RemoveAll(e => e.Xuid == xuid) > 0 ? T($"Removed {row.Label} from permissions.json.") : null);
+        var rows = SelectedRows.Where(r => LevelOf(r.Id) != null).ToList();
+        if (rows.Count > 0) Mark([.. rows.Select(r => r.Id)], [.. rows.Select(r => r.Label)], null);
     }
 
-    private void Change(Func<List<PermissionEntry>, string?> change)
+    /// <summary>Marks a new level (null: the default) for these players, to be saved by Apply Changes.</summary>
+    private void Mark(IReadOnlyList<string> ids, IReadOnlyList<string> labels, string? level)
     {
-        if (PathOf(PlayerLists.PermissionsFile) is not { } path) return;
+        var changing = ids.Where(x => LevelOf(x) != level).ToList();
+        if (changing.Count == 0)
+        {
+            if (level != null)
+                ShowStatus(labels is [var label]
+                    ? T($"{label} already has this permission: {Capitalize(level)}.")
+                    : T($"They all have this permission already: {Capitalize(level)}."));
+            return;
+        }
+        foreach (var id in changing)
+        {
+            if (_saved.GetValueOrDefault(id) == level) _pending.Remove(id); // back to what it was
+            else _pending[id] = level;
+        }
+        Reload();
+        _list.Items.Cast<ListViewItem>().FirstOrDefault(i => ((PlayerRow)i.Tag!).Id.Equals(changing[0], StringComparison.OrdinalIgnoreCase))?.EnsureVisible();
+    }
+
+    private void DiscardChanges()
+    {
+        _pending.Clear();
+        Reload();
+    }
+
+    /// <summary>Saves the marked changes in one go. False, with the reason under the list, if that didn't work; they stay marked then.</summary>
+    private bool ApplyChanges()
+    {
+        if (_pending.Count == 0) return true;
+        if (PathOf(PlayerLists.PermissionsFile) is not { } path) return false;
         try
         {
-            var entries = PlayerLists.ReadPermissions(path);
-            if (change(entries) is not { } done) return;
-            PlayerLists.WritePermissions(path, entries, _host.BackupDirectory("permissions"));
-            var reload = _host.ReloadServerList("permission reload");
-            _host.Log($"{done} {reload}");
+            string Done(bool notJoined) => string.Join(" ", _pending.Where(p => IsWaiting(p.Key) == notJoined).GroupBy(p => p.Value ?? "").Select(g =>
+            {
+                var names = PlayerLists.NameList([.. g.Select(p => LabelOf(p.Key))]);
+                return (g.Key.Length > 0, notJoined) switch
+                {
+                    (true, false) => T($"Permission of {names}: {Capitalize(g.Key)}."),
+                    (false, false) => T($"Removed {names} from permissions.json."),
+                    (true, true) => T($"When they first join: {names} → {Capitalize(g.Key)}."),
+                    (false, true) => T($"When they first join, {names} will get the default permission."),
+                };
+            }));
+            var (done, doneLater) = (Done(false), Done(true));
+            var now = _pending.Where(p => !IsWaiting(p.Key)).ToDictionary(p => p.Key, p => p.Value);
+            var later = _pending.Where(p => IsWaiting(p.Key)).ToDictionary(p => NameOf(p.Key), p => p.Value);
+            if (now.Count > 0)
+            {
+                var entries = PlayerLists.ReadPermissions(path);
+                if (PlayerLists.ChangePermissions(entries, now)) // false: somebody else made the same changes
+                {
+                    PlayerLists.WritePermissions(path, entries, _host.BackupDirectory("permissions"));
+                    done += " " + _host.ReloadServerList("permission reload");
+                }
+            }
+            if (later.Count > 0) _host.ChangeWaitingPermissions(later);
+            done = $"{done} {doneLater}".Trim();
+            _pending.Clear();
+            _host.Log(done);
             _host.PlayerListsChanged(); // reloads this list too
-            ShowStatus($"{done} {reload}");
+            ShowStatus(done);
+            return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
         {
             ShowStatus(T($"Couldn't update {PlayerLists.PermissionsFile}: {ex.Message}"), error: true);
+            return false;
         }
     }
+
+    public bool HasChanges => _pending.Count > 0;
+
+    /// <summary>Asks what to do with changes that aren't applied yet. False: stay on the page, with the changes still marked.</summary>
+    public bool ConfirmLeave()
+    {
+        if (!HasChanges) return true;
+        var lines = _pending.Select(p => $"{LabelOf(p.Key)}:  {LevelText(p.Key, DefaultPermission())}").ToList();
+        switch (Prompt.ApplyChanges(FindForm(), T("Apply your permission changes?"), lines))
+        {
+            case true: return ApplyChanges();
+            case null: return false;
+        }
+        DiscardChanges();
+        return true;
+    }
+
+    private static string Level(string? level, string byDefault) => level != null ? Capitalize(level) : T($"Default ({Capitalize(byDefault)})");
+
+    /// <summary>"Member → Operator".</summary>
+    private static string Change(string? from, string? to, string byDefault) => $"{Level(from, byDefault)} → {Level(to, byDefault)}";
 
     // ───────────────────────────── Kick ─────────────────────────────
 

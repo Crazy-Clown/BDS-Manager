@@ -49,12 +49,10 @@ internal sealed class OreFrame : Panel
         content.Dock = DockStyle.Fill;
         content.MinimumSize = Size.Empty;
         Controls.Add(content);
-        content.GotFocus += (_, _) => Invalidate();
-        content.LostFocus += (_, _) => Invalidate();
     }
 
     protected override void OnPaint(PaintEventArgs e) =>
-        Ore.Frame(e.Graphics, Controls.Count > 0 && Controls[0].Focused && ShowFocusCues ? Color.White : Ore.Outline, ClientRectangle, Padding.Left);
+        Ore.Frame(e.Graphics, Ore.Outline, ClientRectangle, Padding.Left);
 }
 
 /// <summary>A list with columns: dark rows, a green selected row, and pixel headings.</summary>
@@ -183,7 +181,7 @@ internal sealed class OreListView : ListView
                 r = new Rectangle(r.X + U(18), r.Y, r.Width - U(18), r.Height);
             }
             if (i < item.SubItems.Count)
-                Ore.DrawText(e.Graphics, item.SubItems[i].Text, item.Font, Inset(r), item.Selected ? Color.White : item.ForeColor, Flags(Columns[i]));
+                Ore.DrawText(e.Graphics, item.SubItems[i].Text, item.Font, Inset(r), item.Selected ? Color.White : item.UseItemStyleForSubItems ? item.ForeColor : item.SubItems[i].ForeColor, Flags(Columns[i]));
         }
     }
 
