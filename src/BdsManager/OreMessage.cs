@@ -12,6 +12,8 @@ internal sealed class OreMessage : OreForm
 
     private readonly TaskDialogPage _page;
     private readonly Dictionary<OreRadioButton, TaskDialogRadioButton> _choices = [];
+    private readonly PromptInput? _input;
+    private OreTextBox? _inputBox;
     private OreCheckBox? _verification;
     private OreButton? _first;
     private Point _dragFrom;
@@ -19,9 +21,10 @@ internal sealed class OreMessage : OreForm
     /// <summary>The button pressed. Esc and the cross count as Cancel.</summary>
     public TaskDialogButton Result { get; private set; } = TaskDialogButton.Cancel;
 
-    public OreMessage(TaskDialogPage page)
+    public OreMessage(TaskDialogPage page, PromptInput? input = null)
     {
         _page = page;
+        _input = input;
         SuspendLayout();
         AutoScaleDimensions = new SizeF(96F, 96F);
         AutoScaleMode = AutoScaleMode.Dpi;
@@ -43,7 +46,7 @@ internal sealed class OreMessage : OreForm
         if (!string.IsNullOrEmpty(page.Verification?.Text)) stack.Controls.Add(BuildVerification(page.Verification));
         stack.Controls.Add(BuildButtons());
         Controls.Add(stack);
-        ActiveControl = _first;
+        ActiveControl = (Control?)_inputBox ?? _first; // Enter presses the standard button from the box too
         ResumeLayout(performLayout: true);
     }
 
@@ -81,6 +84,13 @@ internal sealed class OreMessage : OreForm
             radio.CheckedChanged += (_, _) => { if (radio.Checked) _choices[radio].Checked = true; };
             _choices[radio] = choice;
             body.Controls.Add(radio);
+        }
+        if (_input != null)
+        {
+            body.Controls.Add(new Label { Text = _input.Label, AutoSize = true, ForeColor = Ore.Text, Margin = new Padding(0, 10, 0, 2) });
+            _inputBox = new OreTextBox { Text = _input.Text, MaxLength = _input.MaxLength, Width = TextWidth, AccessibleName = _input.Label, Margin = new Padding(0, 0, 0, 6) };
+            _inputBox.TextChanged += (_, _) => _input.Text = _inputBox.Text;
+            body.Controls.Add(_inputBox);
         }
         return body;
     }
@@ -160,7 +170,7 @@ internal sealed class OreMessage : OreForm
             e.Handled = true;
             if (_page.AllowCancel || _page.Buttons.Contains(TaskDialogButton.Cancel)) Finish(TaskDialogButton.Cancel);
         }
-        else if (e is { Control: true, KeyCode: Keys.C }) // copies the message, as in Windows' own messages
+        else if (e is { Control: true, KeyCode: Keys.C } && _inputBox is not { Focused: true }) // copies the message, as in Windows' own messages
         {
             try { Clipboard.SetText(string.Join("\r\n\r\n", new[] { Text, _page.Heading, _page.Text }.Where(t => !string.IsNullOrEmpty(t)))); }
             catch (System.Runtime.InteropServices.ExternalException) { } // the clipboard is busy; nothing to do

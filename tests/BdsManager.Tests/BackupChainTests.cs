@@ -64,6 +64,25 @@ public sealed class BackupChainTests : IDisposable
             .ToDictionary(f => Path.GetRelativePath(Path.Combine(Worlds, "My World"), f).Replace('\\', '/'), File.ReadAllText);
 
     [Fact]
+    public void A_note_stays_with_a_full_and_an_incremental_backup()
+    {
+        BackupResult Noted(bool incremental, string? note) => WorldBackup.CreateBackup(new BackupJob
+            { WorldsDirectory = Worlds, WorldName = "My World", BackupsRoot = Backups, Incremental = incremental, Note = note });
+
+        var full = Noted(false, "  Vor dem Schloss: größer, schöner 🏰 \n zweite Zeile ");
+        Write("level.dat", "LEVEL-2");
+        var changed = Noted(true, "before restore");
+        Write("level.dat", "LEVEL-3");
+        var none = Noted(true, "   ");
+
+        Assert.Equal((BackupType.Full, "Vor dem Schloss: größer, schöner 🏰 zweite Zeile"), (Info(full).Type, Info(full).UserNote));
+        Assert.Equal((BackupType.Incremental, "before restore"), (Info(changed).Type, Info(changed).UserNote));
+        Assert.Null(Info(changed).Note); // only the automatic backup before a restore has this one
+        Assert.Null(Info(none).UserNote);
+        Assert.Equal(WorldBackup.MaxNoteLength, WorldBackup.CleanNote(new string('x', 500))!.Length);
+    }
+
+    [Fact]
     public void The_first_backup_is_a_full_locked_master_even_when_incremental_is_asked_for()
     {
         var result = Backup(incremental: true);

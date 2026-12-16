@@ -1,5 +1,13 @@
 namespace BdsManager;
 
+/// <summary>A line to type in, shown under the text and choices of a question.</summary>
+internal sealed class PromptInput(string label, int maxLength)
+{
+    public string Label { get; } = label;
+    public int MaxLength { get; } = maxLength;
+    public string Text { get; set; } = "";
+}
+
 /// <summary>
 /// Every question and message BDS Manager shows goes through here, so it opens centred over the window it belongs to
 /// (or in the middle of the screen when BDS Manager is hidden in the tray). A question is described
@@ -9,18 +17,18 @@ internal static class Prompt
 {
     public const string Caption = "BDS Manager";
 
-    public static TaskDialogButton Show(Form? owner, TaskDialogPage page)
+    public static TaskDialogButton Show(Form? owner, TaskDialogPage page, PromptInput? input = null)
     {
         if (string.IsNullOrEmpty(page.Caption)) page.Caption = Caption;
         owner ??= Application.OpenForms.OfType<MainForm>().FirstOrDefault();
         return owner is { Visible: true, WindowState: not FormWindowState.Minimized }
-            ? Show(page, owner)
-            : Show(page, null);
+            ? Show(page, owner, input)
+            : Show(page, null, input);
     }
 
-    private static TaskDialogButton Show(TaskDialogPage page, Form? owner)
+    private static TaskDialogButton Show(TaskDialogPage page, Form? owner, PromptInput? input)
     {
-        using var message = new OreMessage(page) { ShowInTaskbar = owner == null };
+        using var message = new OreMessage(page, input) { ShowInTaskbar = owner == null };
         message.ShowDialog(owner);
         return message.Result;
     }

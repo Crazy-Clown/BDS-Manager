@@ -57,8 +57,9 @@ public readonly record struct BackupProgress(string Step, long Done, long Total,
 /// <summary>One saved backup of a world, as shown in the backup list.</summary>
 /// <param name="IsZip">False for a backup folder made by earlier versions of BDS Manager.</param>
 /// <param name="Note">"before restore" for the automatic backup taken before a restore, otherwise null.</param>
+/// <param name="UserNote">What the user typed for this backup (the ZIP's comment), or null.</param>
 public sealed record WorldBackupInfo(string World, DateTime Created, string Path, bool IsZip, long Size, string? Note,
-    BackupType Type = BackupType.Legacy);
+    BackupType Type = BackupType.Legacy, string? UserNote = null);
 
 /// <param name="All">Everything that is deleted, in the order to delete it.</param>
 /// <param name="FullChains">Each selected full backup that has incremental backups, with all of them.</param>
@@ -95,6 +96,9 @@ public sealed class BackupJob
 
     /// <summary>Added to the ZIP's name, e.g. "_before-restore".</summary>
     public string Suffix { get; set; } = "";
+
+    /// <summary>The user's note about this backup, kept as the ZIP's comment.</summary>
+    public string? Note { get; set; }
 }
 
 /// <summary>
@@ -411,6 +415,7 @@ public static partial class WorldBackup
             {
                 using (var zip = ZipFile.Open(partial, ZipArchiveMode.Create))
                 {
+                    if (CleanNote(job.Note) is { } note) zip.Comment = note;
                     foreach (var (file, modified) in toRead)
                     {
                         ct.ThrowIfCancellationRequested();
@@ -750,7 +755,38 @@ public static partial class WorldBackup
             : match.Groups["type"].Value == IncrementalSuffix ? BackupType.Incremental
             : BackupType.Legacy;
         return new WorldBackupInfo(worldName, created, path, isZip, size,
-            match.Groups["before"].Success ? BeforeRestoreNote : null, type);
+            match.Groups["before"].Success ? BeforeRestoreNote : null, type,
+            type is BackupType.Full or BackupType.Incremental ? ReadNote(path) : null);
+    }
+
+    public const int MaxNoteLength = 100;
+
+    /// <summary>The note on one line and not too long, or null if there is nothing in it.</summary>
+    public static string? CleanNote(string? note)
+    {
+        note = string.Join(' ', (note ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        if (note.Length > MaxNoteLength) note = note[..(char.IsHighSurrogate(note[MaxNoteLength - 1]) ? MaxNoteLength - 1 : MaxNoteLength)];
+        return note.Length == 0 ? null : note;
+    }
+
+    // Backups don't change once made, so each ZIP is opened for its note only once, not whenever the list is filled.
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (DateTime Written, string? Note)> Notes = new(StringComparer.OrdinalIgnoreCase);
+
+    private static string? ReadNote(string zipPath)
+    {
+        try
+        {
+            var written = File.GetLastWriteTimeUtc(zipPath);
+            if (Notes.TryGetValue(zipPath, out var known) && known.Written == written) return known.Note;
+            using var zip = ZipFile.OpenRead(zipPath);
+            var note = CleanNote(zip.Comment);
+            Notes[zipPath] = (written, note);
+            return note;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            return null; // still listed, without its note
+        }
     }
 
     /// <summary>The manifest of a full or incremental backup, or null if it has none or can't be read.</summary>

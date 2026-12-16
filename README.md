@@ -211,7 +211,8 @@ Everything about backups is on the **Backups** page.
 **Full and incremental backups.** The first backup of a world is always a full backup, `world_backups\<world>\<yyyy-MM-dd_HH-mm-ss>_full.zip`. It is the *locked master*: it's marked read-only, and later incremental backups build on it. Choose the **Backup type** on the Backups page:
 - **Incremental** (the default): after the master, each backup (`..._incr.zip`) stores only the world files whose contents changed since the previous backup, plus the settings files. Every ZIP holds a `backup-manifest.json` listing every world file with its size, time and SHA-256 hash, and which ZIP in the chain holds it. A file with the same size and time as last time is taken as unchanged without being read. Any other file is hashed, and stored only if its hash differs. Any incremental backup can be restored on its own: the app rebuilds the world from the master and the incrementals it needs.
 - **Full backup every time**: every backup is a new locked master.
-- When you click **Back Up Now** and the world already has a master, you're asked whether this backup should be incremental or a new full backup. Scheduled backups follow the Backup type setting.
+- **Back Up Now** (and **Back Up World** on the Worlds page) asks first: you can type a **note**, such as "Before the castle", and if the world already has a master, choose whether this backup is incremental or a new full backup. The note is shown in the **Note** column of the list and before a restore. It is kept in the ZIP itself (as its comment), so it stays with the backup. Up to 100 characters.
+- Scheduled backups follow the Backup type setting.
 - A new full backup is made automatically if the world has no master yet, if a backup the chain depends on is missing, after Keep − 1 incremental backups (at most 50), or if only 1 backup is kept. The log says why.
 
 **How backups run.**
@@ -223,7 +224,7 @@ Everything about backups is on the **Backups** page.
 - **Scheduled:** tick **Back up automatically every N minutes**. Scheduled backups run while BDS Manager is running the server.
 - **Kept:** the newest N backups of each world (24 by default). An older backup is removed only when no kept backup depends on it, and the newest master is always kept.
 
-**Saved backups** lists every backup of every world, newest first, with its date, type and size. The type is Full (locked master), Incremental, or an older format. Use **Show** to filter it to one world. Backups made by earlier versions of BDS Manager are listed too, marked "Full (older format)" or "Folder (older format)", and can be restored the same way.
+**Saved backups** lists every backup of every world, newest first, with its date, type, size and note. The type is Full (locked master), Incremental, or an older format. Use **Show** to filter it to one world. Backups made by earlier versions of BDS Manager are listed too, marked "Full (older format)" or "Folder (older format)", and can be restored the same way.
 
 **To restore**, select a backup and click **Restore World…** (beside **Refresh**, above the list), double-click it, or right-click it and choose **Restore World…**.
 - If the backup includes settings files, you're asked first whether to **keep the settings files that are in the server folder now** (the default) or **replace them with the ones saved in this backup**. Backups made before version 1.5 have no settings files, so this step is skipped.

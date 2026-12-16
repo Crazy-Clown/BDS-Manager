@@ -348,10 +348,11 @@ public sealed partial class MainForm
             return;
         }
 
-        // Full or incremental: scheduled backups follow the setting; Back Up Now offers the choice once a full backup exists.
+        // Scheduled backups follow the setting; Back Up Now asks for a note, and full or incremental once a full backup exists.
         var incremental = _settings.IncrementalBackups;
         var hasFull = HasFullBackup(root, world);
-        if (!scheduled && hasFull)
+        var typed = new PromptInput(T("Note (optional, shown in the list of backups):"), WorldBackup.MaxNoteLength);
+        if (!scheduled)
         {
             var incrementalChoice = new TaskDialogRadioButton(T("Incremental: save only the files that changed since the last backup"))
                 { Checked = incremental };
@@ -360,23 +361,30 @@ public sealed partial class MainForm
             var page = new TaskDialogPage
             {
                 Heading = T($"Back up \"{world}\""),
-                Text = T("A full backup of this world already exists. An incremental backup is quicker and smaller, and can " +
+                Text = !hasFull
+                    ? T("This is the world's first backup, so it is a full backup: the locked master that later incremental backups build on.") +
+                      "\n\n" + T("The server's settings files are saved with every backup.")
+                    : T("A full backup of this world already exists. An incremental backup is quicker and smaller, and can " +
                          "still be restored on its own: BDS Manager rebuilds it from the full backup and checks every file.\n\n" +
                          "The server's settings files are saved with every backup."),
                 Icon = TaskDialogIcon.Information,
-                RadioButtons = { incrementalChoice, fullChoice },
                 Buttons = { backUp, TaskDialogButton.Cancel },
                 DefaultButton = backUp,
                 AllowCancel = true,
             };
-            if (Prompt.Show(this, page) != backUp) return;
-            incremental = incrementalChoice.Checked;
+            if (hasFull)
+            {
+                page.RadioButtons.Add(incrementalChoice);
+                page.RadioButtons.Add(fullChoice);
+            }
+            if (Prompt.Show(this, page, typed) != backUp) return;
+            if (hasFull) incremental = incrementalChoice.Checked;
         }
 
         var job = new BackupJob
         {
             WorldsDirectory = worldsDir, WorldName = world, BackupsRoot = root, Keep = (int)_keepBackups.Value,
-            Incremental = incremental, ConfigDirectory = ServerDirectory,
+            Incremental = incremental, ConfigDirectory = ServerDirectory, Note = WorldBackup.CleanNote(typed.Text),
         };
         using var cancel = new CancellationTokenSource();
         BackupProgressForm? window = null;
@@ -433,7 +441,8 @@ public sealed partial class MainForm
             Log($"{(scheduled ? "Scheduled: " : "")}{what} of \"{world}\" saved to {result.ArchivePath}: " +
                 $"world {result.FileCount} files, {FormatSize(result.BytesBackedUp)}; ZIP {FormatSize(result.ArchiveSize)}" +
                 (running ? $"; saving was paused for {result.HoldTime.TotalSeconds:N1} s." : ".") +
-                (result.FullBackupReason is { } reason ? $" A full backup was made because {reason}." : ""));
+                (result.FullBackupReason is { } reason ? $" A full backup was made because {reason}." : "") +
+                (job.Note is { } noted ? $" Note: {noted}" : ""));
         }
         catch (OperationCanceledException)
         {
@@ -517,7 +526,7 @@ public sealed partial class MainForm
         _backupList.Items.Clear();
         foreach (var backup in shown)
         {
-            var note = backup.Note == WorldBackup.BeforeRestoreNote ? T("Saved automatically before a restore") : "";
+            var note = backup.Note == WorldBackup.BeforeRestoreNote ? T("Saved automatically before a restore") : backup.UserNote ?? "";
             var item = new ListViewItem([backup.World, backup.Created.ToString("yyyy-MM-dd  h:mm:ss tt"), TypeText(backup),
                 FormatSize(backup.Size), note])
             {
@@ -665,6 +674,7 @@ public sealed partial class MainForm
               $"Backup from: {Lang.LongDate(backup.Created)}\n" +
               $"Type: {TypeText(backup)}\n" +
               $"Size: {FormatSize(backup.Size)}\n\n") +
+            (backup.UserNote is { } userNote ? T($"Note: {userNote}") + "\n\n" : "") +
             (chainBase != null
                 ? T($"This incremental backup is rebuilt from the full backup {chainBase} plus {chainCount} incremental backup(s), " +
                     $"and every file is checked against its saved hash before your world is touched.\n\n")
