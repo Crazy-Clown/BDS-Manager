@@ -15,6 +15,9 @@ public sealed class DiscordSettings
     /// <summary>The address, encrypted by Windows. Empty: Discord isn't set up.</summary>
     public string ProtectedAddress { get; set; } = "";
 
+    /// <summary>The main switch: off pauses everything, and keeps the address and the choices.</summary>
+    public bool Enabled { get; set; } = true;
+
     public bool StartStop { get; set; } = true;
     public bool Crashes { get; set; } = true;
 
@@ -24,8 +27,26 @@ public sealed class DiscordSettings
     public bool FailedBackups { get; set; } = true;
     public bool Updates { get; set; } = true;
 
+    /// <summary>New versions of BDS Manager itself.</summary>
+    public bool AppUpdates { get; set; } = true;
+
+    /// <summary>The warnings before the daily restart that players get in the chat.</summary>
+    public bool RestartWarnings { get; set; } = true;
+
+    /// <summary>Players who join for the first time. Off at first, like <see cref="Players"/>.</summary>
+    public bool FirstTime { get; set; }
+
+    /// <summary>What is typed in the console with "say". Off at first, so nothing meant for the game only gets out.</summary>
+    public bool Announcements { get; set; }
+
     /// <summary>The server update last posted about, so each is mentioned once.</summary>
     public string? UpdatePosted { get; set; }
+
+    /// <summary>The same for BDS Manager.</summary>
+    public string? AppUpdatePosted { get; set; }
+
+    /// <summary>Where messages go now; null if nowhere.</summary>
+    public string? PostTo() => Enabled ? ReadAddress() : null;
 
     /// <summary>Null if there is none, or if it was encrypted on another PC or by another Windows user.</summary>
     public string? ReadAddress() => ProtectedAddress.Length == 0 ? null : DiscordWebhook.Unprotect(ProtectedAddress);
@@ -77,6 +98,18 @@ public static partial class DiscordWebhook
         }
         return text.ToString();
     }
+
+    /// <summary>The text of a "say" command, without Minecraft's colour codes; null for any other command.</summary>
+    public static string? Announcement(string command)
+    {
+        command = command.Trim().TrimStart('/');
+        if (!command.StartsWith("say ", StringComparison.OrdinalIgnoreCase)) return null;
+        var text = ColourCode().Replace(command[4..], "").Trim();
+        return text.Length > 0 ? text : null;
+    }
+
+    [GeneratedRegex("§.?")]
+    private static partial Regex ColourCode();
 
     public static string Bold(string name) => $"**{Plain(name)}**";
 

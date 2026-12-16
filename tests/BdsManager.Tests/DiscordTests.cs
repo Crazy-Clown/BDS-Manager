@@ -64,6 +64,11 @@ public class DiscordTests
         Assert.DoesNotContain("webhooks", json);
         Assert.Equal(Address, JsonSerializer.Deserialize<AppSettings>(json)!.Discord.ReadAddress());
 
+        Assert.Equal(Address, settings.Discord.PostTo());
+        settings.Discord.Enabled = false; // paused: the address stays
+        Assert.Null(settings.Discord.PostTo());
+        Assert.Equal(Address, settings.Discord.ReadAddress());
+
         Assert.Null(new DiscordSettings { ProtectedAddress = "AAAA" }.ReadAddress()); // from another PC
         Assert.Null(new DiscordSettings { ProtectedAddress = "not base64!" }.ReadAddress());
         Assert.NotNull(JsonSerializer.Deserialize<AppSettings>("""{"Discord":null}""")!.Discord);
@@ -81,6 +86,34 @@ public class DiscordTests
         using var longOne = JsonDocument.Parse(DiscordWebhook.Payload(new string('x', 5000)));
         Assert.Equal(DiscordWebhook.MaxMessageLength, longOne.RootElement.GetProperty("content").GetString()!.Length);
     }
+
+    /// <summary>The switches are in two columns: in the smallest window, half of it has to be enough for the text in every language.</summary>
+    [Theory]
+    [InlineData("english")]
+    [InlineData("german")]
+    [InlineData("french")]
+    [InlineData("spanish")]
+    public void The_switches_fit_beside_each_other(string language)
+    {
+        using var stream = typeof(AppSettings).Assembly.GetManifestResourceStream($"BdsManager.languages.{language}.json")!;
+        using var json = JsonDocument.Parse(stream);
+        var texts = json.RootElement.EnumerateObject().Where(p => p.Value.ValueKind == JsonValueKind.Object).SelectMany(p => p.Value.EnumerateObject()).ToList();
+        foreach (var key in new[] { "startstop", "crash", "players", "backup", "update", "app-update", "restart", "first", "say" })
+        {
+            var text = texts.Single(t => t.Name == "worlds.discord-" + key).Value.GetString()!;
+            using var box = new OreCheckBox { Text = text, Switch = true, AutoSize = true };
+            Assert.True(box.GetPreferredSize(System.Drawing.Size.Empty).Width <= 365 * box.DeviceDpi / 96, $"{language}: \"{text}\" is {box.GetPreferredSize(System.Drawing.Size.Empty).Width} wide");
+        }
+    }
+
+    [Theory]
+    [InlineData("say Hello all", "Hello all")]
+    [InlineData("/SAY  §aHello §lall", "Hello all")]
+    [InlineData("say", null)]
+    [InlineData("say §a", null)]
+    [InlineData("saying no", null)]
+    [InlineData("stop", null)]
+    public void Only_say_is_an_announcement(string command, string? text) => Assert.Equal(text, DiscordWebhook.Announcement(command));
 
     [Fact]
     public void Reads_how_long_to_wait()

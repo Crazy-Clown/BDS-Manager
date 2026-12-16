@@ -189,13 +189,22 @@ Then switch on what you want to hear about:
 
 | Switch | Example |
 | --- | --- |
-| The server starts and stops | 🟢 **Survival Island** is online (version 1.26.71.1). |
-| The server crashes | 🔴 **Survival Island** stopped unexpectedly and is being started again (attempt 1 of 3). |
-| Players join and leave (off at first) | ➡️ **Alex** joined (2/10 online). |
-| A backup fails | ⚠️ The backup of **Survival Island** failed. The Logs page of BDS Manager shows why. |
-| A server update is found or installed | ✅ The server was updated to version 1.26.71.1. |
+| Server start and stop | 🟢 **Survival Island** is online (version 1.26.71.1). |
+| Crashes | 🔴 **Survival Island** stopped unexpectedly and is being started again (attempt 1 of 3). |
+| Players joining and leaving (off at first) | ➡️ **Alex** joined (2/10 online). |
+| Failed backups | ⚠️ The backup of **Survival Island** failed. The Logs page of BDS Manager shows why. |
+| Bedrock server updates | 🆕 Version 1.26.80.1 of the Bedrock server is available (installed: 1.26.71.1). |
+| BDS Manager updates | 🆕 BDS Manager 3.21.0 is available (installed: 3.20.0), with a link to its release page. |
+| Daily restart warnings | ⏰ **Survival Island** restarts in 10 minutes. (The same warnings as in the game chat, so only if players are online.) |
+| First-time players (off at first) | 🎉 **Alex** joined for the first time (1/10 online). |
+| Console "say" messages (off at first) | 📢 Build contest tonight at 8! |
 
+**Your own announcements:** click **Announce…** on the Console page, type your message and choose where it appears: in the game chat, on Discord, or both. While the server is stopped you can still post on Discord, to say why for example. With the last switch on, whatever you type in the Console with `say` is posted too.
+
+- **Each update is mentioned once,** when the automatic checks (or yours) find it, and again when it is installed. With **Check for updates** or **Automatic updates** switched off, only your own checks find them.
+- **Post messages on Discord** is the main switch: off pauses everything, announcements too, and keeps the webhook and your choices.
 - **No bot, account or open port is needed.** Messages go straight from your PC to Discord. They only go out: nothing can be controlled from Discord.
+- **A first-time player** is one BDS Manager hasn't seen on any world of the instance before. Anyone who only played before you used BDS Manager counts as new once.
 - **Player names are only posted if you switch that on.** IP addresses, XUIDs and folders are never posted, and a name can't notify anyone, whatever is in it.
 - **The URL is like a password:** anyone who has it can post in the channel. It is saved encrypted for your Windows account and never appears in the logs. On another PC you need to paste it again. If it got out, delete the webhook on Discord and make a new one.
 - Messages are in the language of BDS Manager, and are posted while BDS Manager runs the server. If Discord can't be reached, BDS Manager tries again for about two and a half minutes, then writes it in the log. The server never waits for Discord.

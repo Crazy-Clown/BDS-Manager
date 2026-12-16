@@ -5,17 +5,24 @@ namespace BdsManager;
 public sealed partial class MainForm
 {
     private const int MaxDiscordAddressLength = 400;
+    private const int MaxAnnouncementLength = 400;
     private static readonly TimeSpan DiscordExitWait = TimeSpan.FromSeconds(5);
 
     private readonly Label _discordStatus = new() { AutoSize = true, Anchor = AnchorStyles.Left | AnchorStyles.Right, UseMnemonic = false, Margin = new Padding(4, 4, 4, 8) };
     private readonly OreButton _discordSetUpButton = new() { AutoSize = true };
     private readonly OreButton _discordTestButton = new() { Text = T("Send Test Message"), AutoSize = true };
     private readonly OreButton _discordRemoveButton = new() { Text = T("Disconnect Discord"), AutoSize = true };
-    private readonly OreCheckBox _discordStartStopBox = KeepRunningSwitch(T("The server starts and stops"));
-    private readonly OreCheckBox _discordCrashBox = KeepRunningSwitch(T("The server crashes"));
-    private readonly OreCheckBox _discordPlayersBox = KeepRunningSwitch(T("Players join and leave (with their names)"));
-    private readonly OreCheckBox _discordBackupBox = KeepRunningSwitch(T("A backup fails"));
-    private readonly OreCheckBox _discordUpdateBox = KeepRunningSwitch(T("A server update is found or installed"));
+    private readonly OreCheckBox _discordEnabledBox = KeepRunningSwitch(T("Post messages on Discord"));
+    private readonly OreCheckBox _discordStartStopBox = KeepRunningSwitch(T("Server start and stop"));
+    private readonly OreCheckBox _discordCrashBox = KeepRunningSwitch(T("Crashes"));
+    private readonly OreCheckBox _discordPlayersBox = KeepRunningSwitch(T("Players joining and leaving"));
+    private readonly OreCheckBox _discordBackupBox = KeepRunningSwitch(T("Failed backups"));
+    private readonly OreCheckBox _discordUpdateBox = KeepRunningSwitch(T("Bedrock server updates"));
+    private readonly OreCheckBox _discordAppUpdateBox = KeepRunningSwitch(T("BDS Manager updates"));
+    private readonly OreCheckBox _discordRestartBox = KeepRunningSwitch(T("Daily restart warnings"));
+    private readonly OreCheckBox _discordFirstTimeBox = KeepRunningSwitch(T("First-time players"));
+    private readonly OreCheckBox _discordSayBox = KeepRunningSwitch(T("Console \"say\" messages"));
+    private readonly OreButton _announceButton = new() { Text = T("Announce…"), AutoSize = true };
     private readonly DiscordSender _discord;
 
     /// <summary>The server that is online according to Discord: its world, and the settings of its instance (another one may be open by the time it has stopped).</summary>
@@ -23,18 +30,33 @@ public sealed partial class MainForm
     private bool _discordBackSoon; // the server is stopped only to start again, which was posted already
     private bool _discordTesting;
 
+    private OreCheckBox[] DiscordChoices =>
+    [
+        _discordStartStopBox, _discordCrashBox, _discordPlayersBox, _discordBackupBox, _discordUpdateBox,
+        _discordAppUpdateBox, _discordRestartBox, _discordFirstTimeBox, _discordSayBox,
+    ];
+
     private OreSection BuildDiscordGroup()
     {
         var grid = Grid(1);
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         grid.Controls.Add(_discordStatus);
         grid.Controls.Add(Row(_discordSetUpButton, _discordTestButton, _discordRemoveButton));
-        grid.Controls.Add(new Label { Text = T("Post a message when:"), AutoSize = true, Margin = new Padding(4, 8, 4, 2) });
-        foreach (var box in (OreCheckBox[])[_discordStartStopBox, _discordCrashBox, _discordPlayersBox, _discordBackupBox, _discordUpdateBox])
+        grid.Controls.Add(Row(_discordEnabledBox));
+        _discordEnabledBox.CheckedChanged += (_, _) => SetDiscordEnabled(_discordEnabledBox.Checked);
+        grid.Controls.Add(new Label { Text = T("Post messages about:"), AutoSize = true, Margin = new Padding(4, 8, 4, 2) });
+        // Two columns of the same width, filled from top to bottom.
+        var choices = Grid(2);
+        choices.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+        choices.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+        choices.Margin = Padding.Empty;
+        var rows = (DiscordChoices.Length + 1) / 2;
+        for (var i = 0; i < DiscordChoices.Length; i++)
         {
-            grid.Controls.Add(Row(box));
-            box.CheckedChanged += (_, _) => SetDiscordChoices();
+            choices.Controls.Add(Row(DiscordChoices[i]), i / rows, i % rows);
+            DiscordChoices[i].CheckedChanged += (_, _) => SetDiscordChoices();
         }
+        grid.Controls.Add(choices);
         ShowDiscord();
         _discordSetUpButton.Click += async (_, _) => await SetUpDiscordAsync();
         _discordTestButton.Click += async (_, _) => await TestDiscordAsync(_settings.Discord.ReadAddress());
@@ -49,11 +71,16 @@ public sealed partial class MainForm
         var showing = _showingInstance;
         _showingInstance = true;
         var discord = _settings.Discord;
+        _discordEnabledBox.Checked = discord.Enabled;
         _discordStartStopBox.Checked = discord.StartStop;
         _discordCrashBox.Checked = discord.Crashes;
         _discordPlayersBox.Checked = discord.Players;
         _discordBackupBox.Checked = discord.FailedBackups;
         _discordUpdateBox.Checked = discord.Updates;
+        _discordAppUpdateBox.Checked = discord.AppUpdates;
+        _discordRestartBox.Checked = discord.RestartWarnings;
+        _discordFirstTimeBox.Checked = discord.FirstTime;
+        _discordSayBox.Checked = discord.Announcements;
         _showingInstance = showing;
 
         var address = discord.ReadAddress();
@@ -61,6 +88,7 @@ public sealed partial class MainForm
         var unreadable = !ready && discord.ProtectedAddress.Length > 0;
         _discordStatus.Text = ready && _discord.IsGone(address!)
             ? T("Discord no longer knows this webhook, so nothing is posted. Copy its URL again, or make a new one.")
+            : ready && !discord.Enabled ? T("Paused. Nothing is posted until you switch this on again; the webhook and your choices are kept.")
             : ready ? T("Connected. Messages about this server are posted in the Discord channel you chose.")
             : unreadable ? T("The webhook address was saved on another PC or by another Windows user, so it can't be read here. Set up Discord again.")
             : T("Posts what happens with this server in a channel of your own Discord server. Messages only go out: nothing can be controlled from Discord.");
@@ -69,7 +97,17 @@ public sealed partial class MainForm
         _discordSetUpButton.Enabled = _settings.CurrentInstance != null && !_discordTesting;
         _discordTestButton.Enabled = ready && !_discordTesting;
         _discordRemoveButton.Enabled = (ready || unreadable) && !_discordTesting;
-        _discordStartStopBox.Enabled = _discordCrashBox.Enabled = _discordPlayersBox.Enabled = _discordBackupBox.Enabled = _discordUpdateBox.Enabled = ready;
+        _discordEnabledBox.Enabled = ready;
+        foreach (var box in DiscordChoices) box.Enabled = ready && discord.Enabled;
+    }
+
+    private void SetDiscordEnabled(bool on)
+    {
+        if (_showingInstance || _settings.Discord.Enabled == on) return;
+        _settings.Discord.Enabled = on;
+        SaveSettings();
+        Log(on ? "Messages are posted on Discord again." : "Messages on Discord are paused.");
+        ShowDiscord();
     }
 
     private void SetDiscordChoices()
@@ -81,6 +119,10 @@ public sealed partial class MainForm
         discord.Players = _discordPlayersBox.Checked;
         discord.FailedBackups = _discordBackupBox.Checked;
         discord.Updates = _discordUpdateBox.Checked;
+        discord.AppUpdates = _discordAppUpdateBox.Checked;
+        discord.RestartWarnings = _discordRestartBox.Checked;
+        discord.FirstTime = _discordFirstTimeBox.Checked;
+        discord.Announcements = _discordSayBox.Checked;
         SaveSettings();
     }
 
@@ -107,6 +149,7 @@ public sealed partial class MainForm
             if (DiscordWebhook.Normalize(input.Text) is { } address)
             {
                 _settings.Discord.ProtectedAddress = DiscordWebhook.Protect(address);
+                _settings.Discord.Enabled = true;
                 SaveSettings();
                 Log("Discord notifications are set up for this instance.");
                 ShowDiscord();
@@ -164,7 +207,7 @@ public sealed partial class MainForm
 
     private void PostOnDiscord(DiscordSettings settings, bool wanted, string text)
     {
-        if (wanted && settings.ReadAddress() is { } address) _discord.Post(address, text);
+        if (wanted && settings.PostTo() is { } address) _discord.Post(address, text);
     }
 
     private string DiscordWorld() => DiscordWebhook.Bold(RunningWorldName() ?? ActiveWorldName() ?? _settings.CurrentInstance?.Name ?? "");
@@ -188,6 +231,13 @@ public sealed partial class MainForm
             (update ? T($"{world} is being updated and will be back soon.") : T($"{world} is restarting and will be back soon.")));
     }
 
+    private void DiscordRestartWarning(int minutes)
+    {
+        var world = DiscordWorld();
+        PostOnDiscord(_settings.Discord, _settings.Discord.RestartWarnings, "⏰ " +
+            (minutes == 1 ? T($"{world} restarts in 1 minute.") : T($"{world} restarts in {minutes} minutes.")));
+    }
+
     private void DiscordServerStopped()
     {
         if (_discordOnline is var (world, settings) && !_discordBackSoon) PostOnDiscord(settings, settings.StartStop, "⚪ " + T($"{world} is offline."));
@@ -207,12 +257,22 @@ public sealed partial class MainForm
             : T($"{world} stopped unexpectedly and stays stopped.")));
     }
 
-    private void DiscordPlayer(string line)
+    /// <summary>True if this player hasn't been on any world of this instance before, as far as BDS Manager knows. Ask before the visit is noted.</summary>
+    private bool IsFirstTime(string line) =>
+        PlayerLists.ParsePlayerLine(line) is { } player && !line.Contains("disconnected", StringComparison.OrdinalIgnoreCase) &&
+        !_settings.WorldJoined.Values.Any(joined => joined.Contains(player.Xuid)) && _history?.Visits.Any(v => v.Xuid == player.Xuid) != true;
+
+    private void DiscordPlayer(string line, bool firstTime)
     {
         // When the server stops, everyone leaves: "offline" says enough.
         if (_runningOnce || _server.IsStopping || PlayerLists.ParsePlayerLine(line) is not { } found) return;
         var player = DiscordWebhook.Bold(found.Name);
         var count = MaxPlayers() is { } max ? $"{_players.OnlineCount}/{max}" : $"{_players.OnlineCount}";
+        if (firstTime && _settings.Discord.FirstTime)
+        {
+            PostOnDiscord(_settings.Discord, true, "🎉 " + T($"{player} joined for the first time ({count} online)."));
+            return;
+        }
         PostOnDiscord(_settings.Discord, _settings.Discord.Players, line.Contains("disconnected", StringComparison.OrdinalIgnoreCase)
             ? "⬅️ " + T($"{player} left ({count} online).") : "➡️ " + T($"{player} joined ({count} online)."));
     }
@@ -227,7 +287,7 @@ public sealed partial class MainForm
     private void DiscordUpdateFound(ServerRelease release)
     {
         var discord = _settings.Discord;
-        if (!discord.Updates || discord.UpdatePosted == release.DisplayText || discord.ReadAddress() == null) return;
+        if (!discord.Updates || discord.UpdatePosted == release.DisplayText || discord.PostTo() == null) return;
         discord.UpdatePosted = release.DisplayText;
         SaveSettings();
         var (version, installed) = (release.DisplayText, InstalledText);
@@ -238,6 +298,73 @@ public sealed partial class MainForm
     {
         var version = release.DisplayText;
         PostOnDiscord(_settings.Discord, _settings.Discord.Updates, "✅ " + T($"The server was updated to version {version}."));
+    }
+
+    private void DiscordAppUpdateFound(AppRelease release)
+    {
+        var discord = _settings.Discord;
+        if (!discord.AppUpdates || discord.AppUpdatePosted == release.Text || discord.PostTo() == null) return;
+        discord.AppUpdatePosted = release.Text;
+        SaveSettings();
+        var (version, installed) = (release.Text, AppUpdate.Current);
+        PostOnDiscord(discord, true, "🆕 " + T($"BDS Manager {version} is available (installed: {installed}).") + $" {release.Page.AbsoluteUri}");
+    }
+
+    private void DiscordAppUpdated()
+    {
+        var version = AppUpdate.Current;
+        PostOnDiscord(_settings.Discord, _settings.Discord.AppUpdates, "✅ " + T($"BDS Manager was updated to version {version}."));
+    }
+
+    // ───────────────────────────── Announcements ─────────────────────────────
+
+    /// <summary>A command typed in the console was sent: "say" also goes to Discord, if that is on.</summary>
+    private void DiscordConsoleCommand(string command)
+    {
+        if (DiscordWebhook.Announcement(command) is { } text) PostOnDiscord(_settings.Discord, _settings.Discord.Announcements, "📢 " + text);
+    }
+
+    /// <summary>The Announce button: a message of the user's own for the players, in the game chat, on Discord or both. On Discord also while the server is stopped.</summary>
+    private void Announce()
+    {
+        var address = _settings.Discord.PostTo();
+        var inGame = _server is { IsRunning: true, HasStarted: true, IsStopping: false };
+        if (!inGame && address == null)
+        {
+            Info(T("There is nowhere to send an announcement: the server isn't running, and Discord is paused or not set up on the Server page."));
+            return;
+        }
+
+        var both = new TaskDialogRadioButton(T("In the game chat and on Discord")) { Checked = true };
+        var gameOnly = new TaskDialogRadioButton(T("Only in the game chat"));
+        var discordOnly = new TaskDialogRadioButton(T("Only on Discord"));
+        var send = new TaskDialogButton(T("Send Announcement"));
+        var page = new TaskDialogPage
+        {
+            Heading = T("Announce something"),
+            Text = inGame && address != null ? T("Where should it appear?")
+                : inGame ? T("It appears in the game chat. To post it on Discord too, set up Discord on the Server page or switch it on there.")
+                : T("It is posted on Discord. The server isn't running, so it can't appear in the game chat."),
+            Buttons = { send, TaskDialogButton.Cancel },
+            DefaultButton = send,
+            AllowCancel = true,
+        };
+        if (inGame && address != null) foreach (var choice in (TaskDialogRadioButton[])[both, gameOnly, discordOnly]) page.RadioButtons.Add(choice);
+        var input = new PromptInput(T("Your message:"), MaxAnnouncementLength);
+        if (Prompt.Show(this, page, input) != send) return;
+        var command = "say " + input.Text.Trim();
+        if (DiscordWebhook.Announcement(command) is not { } text) return; // nothing typed
+
+        var toGame = inGame && !(address != null && discordOnly.Checked);
+        var toDiscord = address != null && !(inGame && gameOnly.Checked);
+        if (toGame)
+        {
+            if (_server.SendCommand(command)) Log($"> {command}");
+            else Log("The server is not running under BDS Manager, so the announcement was not sent to the game chat.");
+        }
+        if (!toDiscord) return;
+        _discord.Post(address!, "📢 " + text);
+        Log($"Announced on Discord: {text}");
     }
 
     /// <summary>BDS Manager is closing: posts what is still to be said, for a few seconds at most.</summary>

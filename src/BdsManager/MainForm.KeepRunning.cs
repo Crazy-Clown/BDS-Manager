@@ -203,6 +203,7 @@ public sealed partial class MainForm
             case RestartStep.Warn:
                 var minutes = next.Minutes;
                 _server.SendCommand("say " + (minutes == 1 ? T("The server restarts in 1 minute.") : T($"The server restarts in {minutes} minutes.")));
+                DiscordRestartWarning(minutes);
                 Log($"Daily restart: told the players that the server restarts in {minutes} minute(s).");
                 break;
             case RestartStep.Wait:

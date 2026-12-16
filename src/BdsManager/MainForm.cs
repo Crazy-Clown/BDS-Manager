@@ -122,7 +122,11 @@ public sealed partial class MainForm : OreForm
             foreach (var folder in settingsFolders) SettingsBackups.Prune(Path.Combine(folder, "backups"));
         });
         Log($"BDS Manager {Application.ProductVersion.Split('+')[0]} started.");
-        if (updated) Log("BDS Manager was updated.");
+        if (updated)
+        {
+            Log("BDS Manager was updated.");
+            DiscordAppUpdated();
+        }
         foreach (var line in instancesLog) Log(line);
         FollowMoveForWindowsStart();
         OpenHistory();
@@ -263,18 +267,20 @@ public sealed partial class MainForm : OreForm
         BuildShell();
 
         // Log and console
-        var logGrid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 2 };
+        var logGrid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 4, RowCount = 2 };
         logGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        logGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         logGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         logGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         logGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         logGrid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         var logFrame = new OreFrame(_logBox);
         logGrid.Controls.Add(logFrame, 0, 0);
-        logGrid.SetColumnSpan(logFrame, 3);
+        logGrid.SetColumnSpan(logFrame, 4);
         logGrid.Controls.Add(_commandBox, 0, 1);
         logGrid.Controls.Add(_sendButton, 1, 1);
-        logGrid.Controls.Add(_darkConsoleBox, 2, 1);
+        logGrid.Controls.Add(_announceButton, 2, 1);
+        logGrid.Controls.Add(_darkConsoleBox, 3, 1);
         _darkConsoleBox.Checked = _settings.DarkConsole;
         ApplyConsoleColours();
         _darkConsoleBox.CheckedChanged += (_, _) =>
@@ -349,6 +355,7 @@ public sealed partial class MainForm : OreForm
         _updateButton.Click += async (_, _) => await CheckForUpdatesAsync(userInitiated: true);
         _installPendingButton.Click += async (_, _) => await InstallPendingAsync();
         _sendButton.Click += (_, _) => SendConsoleCommand();
+        _announceButton.Click += (_, _) => Announce();
         _commandBox.KeyDown += (_, e) =>
         {
             if (e.KeyCode != Keys.Enter) return;
@@ -1226,6 +1233,7 @@ public sealed partial class MainForm : OreForm
             return;
         }
         Log($"> {command}");
+        DiscordConsoleCommand(command);
         _commandBox.Clear();
     }
 
@@ -1235,6 +1243,7 @@ public sealed partial class MainForm : OreForm
         if (quiet) return; // only for the Game Rules page
         AppendLog(line);
         if (!refusedRule && ServerProblems.Parse(line, DateTime.Now) is { } problem) ReportServerProblem(problem);
+        var firstTime = IsFirstTime(line);
         NoteVisit(line); // before the list of players is shown again
         RememberPlayer(line);
         // Who is on: for automatic installs (how long nobody has been on) and the players count under the server folder.
@@ -1242,7 +1251,7 @@ public sealed partial class MainForm : OreForm
         {
             RefreshExeStatus();
             _playersPanel?.Reload();
-            DiscordPlayer(line);
+            DiscordPlayer(line, firstTime);
         }
         if (LoadedWorldLine().Match(line) is { Success: true } level) _loadedWorld = level.Groups["name"].Value.Trim(); // "Level Name: Bedrock level"
         if (line.Contains("Level Name:", StringComparison.Ordinal))
