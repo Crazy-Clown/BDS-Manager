@@ -128,46 +128,57 @@ public sealed partial class MainForm
         return false;
     }
 
-    /// <summary>Asks where the new Preview server goes: next to the current one, unless another folder is chosen. Null if cancelled.</summary>
+    /// <summary>Asks where the new Preview server goes: in a folder next to the current one, unless another name or place is chosen. Null if cancelled.</summary>
     private string? AskPreviewFolder(string current, string worldName)
     {
         var folder = PreviewServers.Suggest(current) ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), PreviewServers.FolderName);
+        var place = Path.GetDirectoryName(folder)!;
+        var name = new PromptInput(T("Folder name:"), 100) { Text = Path.GetFileName(folder) };
         while (true)
         {
             var setUp = new TaskDialogButton(T("Download and Set Up"));
-            var other = new TaskDialogButton(T("Choose Another Folder…"));
+            var other = new TaskDialogButton(T("Browse…"));
             var answer = Prompt.Show(this, new TaskDialogPage
             {
                 Heading = T("Set up a Preview server"),
-                Text = T($"The Preview version of the Bedrock Dedicated Server is installed in this new folder:\n{folder}") + "\n\n" +
+                Text = T($"The Preview version of the Bedrock Dedicated Server is installed in a new folder, with the name below, in:\n{place}") + "\n\n" +
                        T($"BDS Manager then switches to the new server and shows the import of \"{worldName}\" again.") + "\n\n" +
                        T($"Your current server and its worlds aren't changed:\n{current}") + "\n" +
                        T("BDS Manager runs one server at a time, so the current one is stopped first if it's running. To go back to it, choose its folder with Browse… on the Server page.") + "\n\n" +
-                       T("The Windows Firewall rules are set for the new server (Windows asks for permission)."),
+                       T("During the set-up, Windows asks whether Windows PowerShell may make changes. That is BDS Manager setting the Windows Firewall rules, so players can connect to the new server."),
                 Icon = TaskDialogIcon.Information,
                 Buttons = { setUp, other, TaskDialogButton.Cancel },
                 DefaultButton = setUp,
                 AllowCancel = true,
-            });
-            if (answer == setUp) return folder;
+            }, name);
+            if (answer == setUp)
+            {
+                name.Text = name.Text.Trim();
+                try
+                {
+                    if (PreviewServers.Problem(place, name.Text, current) is not { } problem) return Path.Combine(place, name.Text);
+                    Error(problem);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Error(ex.Message); }
+                continue;
+            }
             if (answer != other) return null;
 
             using var dialog = new FolderBrowserDialog
             {
-                Description = T("Choose a folder for the Preview server"),
+                Description = T("Choose an empty folder for the Preview server, or where to create its folder"),
                 UseDescriptionForTitle = true,
                 ShowNewFolderButton = true,
-                SelectedPath = Path.GetDirectoryName(folder) ?? "",
+                SelectedPath = place,
             };
             if (dialog.ShowDialog(this) != DialogResult.OK) continue;
             try
             {
+                // An empty folder, such as one just made in the dialog, is taken to be the server's own.
                 var chosen = dialog.SelectedPath;
-                if (PreviewServers.Overlap(chosen, current) && PreviewServers.Overlap(PreviewServers.PlaceIn(chosen), current))
-                    Error(T("The Preview server needs a folder of its own, outside the folder of your current server."));
-                else if (File.Exists(Path.Combine(chosen, ServerInstaller.ServerExe)))
-                    Error(T("There is already a server in this folder. Choose a new or empty one, so nothing is replaced."));
-                else folder = PreviewServers.PlaceIn(chosen);
+                if (Path.GetDirectoryName(chosen) is { } parent && !Directory.EnumerateFileSystemEntries(chosen).Any())
+                    (place, name.Text) = (parent, Path.GetFileName(chosen));
+                else place = chosen;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Error(ex.Message); }
         }

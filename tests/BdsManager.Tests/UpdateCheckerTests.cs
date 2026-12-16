@@ -54,8 +54,11 @@ public sealed class UpdateCheckerTests
             File.WriteAllText(Path.Combine(suggested!, "a.txt"), "a");
             Assert.Equal(suggested + " (2)", PreviewServers.Suggest(server));
 
-            Assert.Equal(server, PreviewServers.PlaceIn(server));
-            Assert.Equal(suggested + " (2)", PreviewServers.PlaceIn(root)); // has files, so a new folder inside it
+            Assert.Null(PreviewServers.Problem(root, "My Beta", server));
+            Assert.Null(PreviewServers.Problem(Path.Combine(root, "not there yet"), "My Beta", server));
+            foreach (var bad in new[] { "", "a/b", @"..\x", "..", "a:b", "CON", "x.", PreviewServers.FolderName, "Server", "server" })
+                Assert.NotNull(PreviewServers.Problem(root, bad, server)); // not allowed, not empty, or the current server
+            Assert.NotNull(PreviewServers.Problem(server, "My Beta", server)); // inside it
             Assert.True(PreviewServers.Overlap(Path.Combine(server, "worlds"), server));
             Assert.True(PreviewServers.Overlap(root, server));
             Assert.False(PreviewServers.Overlap(server + " 2", server));

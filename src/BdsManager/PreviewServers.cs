@@ -22,9 +22,17 @@ public static class PreviewServers
     public static string? Suggest(string serverFolder) =>
         Path.GetDirectoryName(Full(serverFolder)) is { } parent ? FreeIn(parent) : null;
 
-    /// <summary>The folder a new server goes into if the user chooses this one: itself if it is empty, otherwise a new one inside it.</summary>
-    public static string PlaceIn(string chosen) =>
-        Directory.Exists(chosen) && Directory.EnumerateFileSystemEntries(chosen).Any() ? FreeIn(chosen) : chosen;
+    /// <summary>Why a new Preview server can't go in a folder with this name there, or null if it can. The name is trimmed already.</summary>
+    public static string? Problem(string place, string name, string currentServer)
+    {
+        if (name.Length == 0) return T("Enter a name for the folder.");
+        if (WorldNames.Validate(name) != null) // the same rules as for a world's folder
+            return T("Windows doesn't allow this folder name. It can't contain \\ / : * ? \" < > | or end with a full stop.");
+        var folder = Path.Combine(place, name);
+        if (Overlap(folder, currentServer)) return T("The Preview server needs a folder of its own, outside the folder of your current server.");
+        return File.Exists(folder) || Directory.Exists(folder) && Directory.EnumerateFileSystemEntries(folder).Any()
+            ? T($"\"{name}\" already exists there and isn't empty. Enter another name, so nothing is replaced.") : null;
+    }
 
     /// <summary>Whether one folder is the other, or is inside it.</summary>
     public static bool Overlap(string a, string b) => Within(a, b) || Within(b, a);

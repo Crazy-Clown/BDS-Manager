@@ -148,7 +148,7 @@ The list on the left of the window has eight pages: **Server** (status, updates,
 ### Preview servers
 
 Minecraft Preview (beta) needs its own version of the Bedrock Dedicated Server, and players need Minecraft Preview to join it. There are two ways to set one up:
-- **When you import a Minecraft Preview world**, choose **Set Up Preview Server…**. BDS Manager suggests a new folder, `Bedrock Server Preview`, next to your current server; you can choose another one. It downloads the Preview version from minecraft.net, stops the current server if it's running, switches to the new one and shows the import again. If the set-up fails, it goes back to the server you had. If you already have a Preview server, it offers **Use My Preview Server** instead.
+- **When you import a Minecraft Preview world**, choose **Set Up Preview Server…**. BDS Manager suggests a new folder, `Bedrock Server Preview`, next to your current server; you can type another name, or click **Browse…** to choose a folder or create one. It downloads the Preview version from minecraft.net, stops the current server if it's running, switches to the new one and shows the import again. If the set-up fails, it goes back to the server you had. If you already have a Preview server, it offers **Use My Preview Server** instead.
 - **When you set up a server in a new folder** (also at the first launch), choose **Preview (beta)** instead of **Official release**.
 
 The two are kept apart:
