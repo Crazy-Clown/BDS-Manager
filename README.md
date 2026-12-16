@@ -252,6 +252,14 @@ Everything about backups is on the **Backups** page.
 
 **To delete backups**, select one and click **Delete Backup…** under the list (or press Delete, or right-click it), then confirm. To delete several at once, Ctrl+click or Shift+click them (Ctrl+A selects all); the button then reads **Delete N Backups…**. Deleted backups go to the Recycle Bin. Deleting a full backup (the locked master) also deletes all the incremental backups in its chain, because they can't be restored without it: the confirmation warns you and lists each one first. Incremental backups are deleted before their full backup, so a failure part-way never leaves an incremental backup without its master.
 
+**To move backups to another PC**, use **Export…** here and **Import…** there (both at the right above the list).
+- **Export…** lists your backups with one row for each full backup and the incremental backups built on it: they are only of use together, so they can't be split. If backups are selected in the list, theirs are ticked; otherwise the ones of the world shown are. Then choose where to put them, such as a USB stick or a network share. They go into a `world_backups` folder there. Exporting to the same place again adds only what it doesn't have yet.
+- **Import…** takes such a folder, the other PC's own `world_backups` folder, one world's folder in it, or a folder that holds it (such as a copy of the whole BDS-Manager folder). Tick the ones you want. A row that can't be ticked is here already, or can't be restored because the full backup it is built on is missing.
+- If a world with that name is already here, the imported backups go under a name of their own, such as "Survival (imported)", and restoring one makes a world with that name. Tick **Add them to the backups of the world with the same name** if it is the same world and you want them together.
+- Every backup is copied, then read back and checked against its saved hashes. A damaged one is left out, with those built on it, and named at the end. **Cancel** keeps what was already copied completely. The originals are never changed.
+- **Imported backups are kept until you delete them.** They don't count towards "Keep the newest N backups", and new incremental backups never build on them.
+- Backups include the server's settings files, such as the allowlist with its player names, so treat an export like the server itself.
+
 ### Public Access
 
 The **Public Access** page writes your public IP address into `server-public-ip` and the UDP port range into `server-udp-ports`, the format servers from 1.26.70 expect:

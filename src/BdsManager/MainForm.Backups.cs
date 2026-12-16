@@ -154,7 +154,23 @@ public sealed partial class MainForm
         // Restore World sits beside Refresh at the top, where it stays in view however tall the window is.
         var show = NameLabel(T("Show:"));
         _restoreBackupButton.Margin = new Padding(12, 3, 3, 3);
-        var top = Row(show, _backupWorldFilter, _restoreBackupButton, _refreshBackupsButton);
+        // Import and Export are at the far right: they are about whole folders, not the selected backup.
+        var top = new TableLayoutPanel { ColumnCount = 2, RowCount = 1, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Dock = DockStyle.Fill, Margin = Padding.Empty };
+        top.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        top.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        var left = Row(show, _backupWorldFilter, _restoreBackupButton, _refreshBackupsButton);
+        var right = Row(_importBackupsButton, _exportBackupsButton);
+        top.Controls.Add(left, 0, 0);
+        top.Controls.Add(right, 1, 0);
+        // Where the buttons need the room (longer words, a narrow window), the world filter gives way.
+        void FitFilter()
+        {
+            var others = left.PreferredSize.Width + left.Margin.Horizontal - _backupWorldFilter.Width + right.PreferredSize.Width + right.Margin.Horizontal;
+            var width = Math.Clamp(top.ClientSize.Width - others, top.LogicalToDeviceUnits(90), top.LogicalToDeviceUnits(220));
+            if (_backupWorldFilter.Width != width) _backupWorldFilter.Width = width;
+        }
+        top.SizeChanged += (_, _) => FitFilter();
+        right.SizeChanged += (_, _) => FitFilter();
         grid.Controls.Add(top);
         _backupFilterRow = top;
 
@@ -179,6 +195,8 @@ public sealed partial class MainForm
 
         _backupWorldFilter.SelectedIndexChanged += (_, _) => FillBackupList();
         _refreshBackupsButton.Click += (_, _) => RefreshBackupList();
+        _importBackupsButton.Click += async (_, _) => await ImportBackupsAsync();
+        _exportBackupsButton.Click += async (_, _) => await ExportBackupsAsync();
         _backupList.SelectedIndexChanged += (_, _) => UpdateBackupButtons();
         _backupList.DoubleClick += async (_, _) => await RestoreSelectedBackupAsync();
         _restoreBackupButton.Click += async (_, _) => await RestoreSelectedBackupAsync();
@@ -555,7 +573,10 @@ public sealed partial class MainForm
         };
         var show = new ToolStripMenuItem(T("Show in Folder"), null, (_, _) => ShowSelectedBackup());
         var delete = new ToolStripMenuItem(T("Delete Backup…"), null, (_, _) => DeleteSelectedBackups());
-        menu.Items.AddRange([restore, show, new ToolStripSeparator(), delete]);
+        var export = new ToolStripMenuItem(T("Export Backups…"), null, async (_, _) => await ExportBackupsAsync());
+        var import = new ToolStripMenuItem(T("Import Backups…"), null, async (_, _) => await ImportBackupsAsync());
+        var line = new ToolStripSeparator();
+        menu.Items.AddRange([restore, show, export, import, line, delete]);
         menu.Opening += (_, e) =>
         {
             // Right-clicking a row that isn't selected selects just that row, so the menu acts on the row under the
@@ -571,7 +592,10 @@ public sealed partial class MainForm
             show.Enabled = _showBackupButton.Enabled;
             delete.Enabled = _deleteBackupButton.Enabled;
             delete.Text = _deleteBackupButton.Text;
-            if (SelectedBackups.Count == 0) e.Cancel = true;
+            export.Enabled = _exportBackupsButton.Enabled;
+            import.Enabled = _importBackupsButton.Enabled;
+            // With nothing selected only importing makes sense.
+            restore.Visible = show.Visible = export.Visible = line.Visible = delete.Visible = SelectedBackups.Count > 0;
         };
         return menu;
     }
@@ -591,6 +615,8 @@ public sealed partial class MainForm
         _deleteBackupButton.Enabled = count > 0 && !_busy;
         _deleteBackupButton.Text = count > 1 ? T($"Delete {count} Backups…") : T("Delete Backup…");
         _backupWorldFilter.Enabled = !_busy;
+        _importBackupsButton.Enabled = !_busy && BackupRoot != null;
+        _exportBackupsButton.Enabled = !_busy && _backups.Count > 0;
     }
 
     private void ShowSelectedBackup()

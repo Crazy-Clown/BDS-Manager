@@ -437,7 +437,7 @@ public sealed partial class MainForm
         if (stopped) page.Buttons.Add(start);
         page.Buttons.Add(open);
         page.Buttons.Add(TaskDialogButton.Close);
-        page.DefaultButton = stopped ? start : TaskDialogButton.Close;
+        page.DefaultButton = stopped ? start : open; // with Close as the default, the others would be red
         var answer = Prompt.Show(this, page);
         if (answer == start) StartServer();
         else if (answer == open)

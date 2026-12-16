@@ -158,7 +158,7 @@ public static partial class WorldBackup
     private const string ReadyText = "Files are now ready to be copied";
     private const string TimestampFormat = "yyyy-MM-dd_HH-mm-ss";
     private const string StagingFolder = ".staging";
-    private const string PartialExtension = ".partial";
+    internal const string PartialExtension = ".partial";
 
     /// <summary>The longest chain of incremental backups before a new full backup is started.</summary>
     public const int MaxChainLength = 50;
@@ -506,7 +506,9 @@ public static partial class WorldBackup
     {
         var limit = Math.Min(keep - 1, MaxChainLength);
         if (limit < 1) return (null, "only one backup of each world is kept, so every backup is a full one");
-        var newest = ListBackups(worldRoot, world).FirstOrDefault(b => b.Type is BackupType.Full or BackupType.Incremental);
+        var imported = ImportedIn(worldRoot); // another server's backups: this world's own chain doesn't build on them
+        var newest = ListBackups(worldRoot, world).FirstOrDefault(b =>
+            b.Type is BackupType.Full or BackupType.Incremental && !imported.Contains(Path.GetFileName(b.Path)));
         if (newest == null) return (null, "there is no full backup of this world yet, so this one becomes the locked master");
         var manifest = TryReadManifest(newest.Path);
         if (manifest == null) return (null, "the newest backup can't be read, so a new full backup was made");
@@ -595,12 +597,15 @@ public static partial class WorldBackup
     /// <summary>
     /// Keeps the newest <paramref name="keep"/> backups of the world, plus every backup they need to be restored (the
     /// full backup and earlier incremental ones in their chain), plus the newest full backup. Deletes the rest.
+    /// Imported backups don't count and are never deleted: only the user does that.
     /// </summary>
     private static void Prune(string worldRoot, string world, int keep)
     {
-        var all = ListBackups(worldRoot, world);
+        var imported = ImportedIn(worldRoot);
+        var (kept, all) = (new List<WorldBackupInfo>(), new List<WorldBackupInfo>());
+        foreach (var backup in ListBackups(worldRoot, world)) (imported.Contains(Path.GetFileName(backup.Path)) ? kept : all).Add(backup);
         var needed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var backup in all.Take(Math.Max(1, keep)))
+        foreach (var backup in all.Take(Math.Max(1, keep)).Concat(kept))
         {
             needed.Add(Path.GetFileName(backup.Path));
             if (backup.Type is BackupType.Full or BackupType.Incremental && TryReadManifest(backup.Path) is { } manifest)
@@ -617,6 +622,22 @@ public static partial class WorldBackup
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         }
+    }
+
+    /// <summary>The file in a world's backup folder that names the backups imported from elsewhere, one on each line.</summary>
+    internal const string ImportedList = ".imported";
+
+    /// <summary>The names of the imported backups in a world's backup folder.</summary>
+    public static IReadOnlySet<string> ImportedIn(string worldBackupDirectory)
+    {
+        var list = Path.Combine(worldBackupDirectory, ImportedList);
+        return (File.Exists(list) ? File.ReadAllLines(list) : []).ToHashSet(StringComparer.OrdinalIgnoreCase);
+    }
+
+    /// <summary>Notes that a backup is an imported one. Done before it is in place, so it's never there without the mark.</summary>
+    internal static void MarkImported(string worldBackupDirectory, string name)
+    {
+        if (!ImportedIn(worldBackupDirectory).Contains(name)) File.AppendAllLines(Path.Combine(worldBackupDirectory, ImportedList), [name]);
     }
 
     /// <summary>Deletes a backup ZIP, including a locked (read-only) full backup.</summary>
@@ -684,7 +705,7 @@ public static partial class WorldBackup
         return Convert.ToHexString(sha.GetHashAndReset());
     }
 
-    private static string HashBytes(Stream input, long length, CancellationToken ct) =>
+    internal static string HashBytes(Stream input, long length, CancellationToken ct) =>
         CopyAndHash(input, Stream.Null, length, ct);
 
     /// <summary>ZIP entries hold local times from 1980 to 2107.</summary>
@@ -965,7 +986,7 @@ public static partial class WorldBackup
         {
             if (backup.Type is BackupType.Full or BackupType.Incremental) ExtractFromChain(backup, temp);
             else if (backup.IsZip) ExtractWorld(backup.Path, temp);
-            else CopyDirectory(Directory.Exists(Path.Combine(backup.Path, backup.World)) ? Path.Combine(backup.Path, backup.World) : backup.Path, temp);
+            else CopyDirectory(WorldIn(backup), temp);
 
             if (!File.Exists(Path.Combine(temp, "level.dat")) && !Directory.Exists(Path.Combine(temp, "db")))
                 throw new InvalidDataException(T("The backup doesn't contain a world (no level.dat or db folder). Nothing was changed."));
@@ -1017,6 +1038,14 @@ public static partial class WorldBackup
         {
             TryDeleteDirectory(temp);
         }
+    }
+
+    /// <summary>The world in a folder backup: in a folder with its name (another one if it was imported under a new name), or the backup itself.</summary>
+    private static string WorldIn(WorldBackupInfo backup)
+    {
+        if (Directory.Exists(Path.Combine(backup.Path, backup.World))) return Path.Combine(backup.Path, backup.World);
+        return File.Exists(Path.Combine(backup.Path, "level.dat")) ? backup.Path
+            : Directory.GetDirectories(backup.Path).FirstOrDefault(d => File.Exists(Path.Combine(d, "level.dat"))) ?? backup.Path;
     }
 
     /// <summary>
