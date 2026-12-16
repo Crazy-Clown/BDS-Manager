@@ -282,6 +282,7 @@ public sealed partial class MainForm
             {
                 SetStatus(T("Stopping the server for the update…"), marquee: true);
                 Log("Stopping the server for the update (saving worlds)…");
+                DiscordBackSoon(update: true);
                 if (!await _server.StopAsync(AutoInstallStopTimeout))
                 {
                     _server.Kill();

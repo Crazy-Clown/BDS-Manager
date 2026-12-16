@@ -12,6 +12,9 @@ public sealed class CrashRestarts
 
     private readonly List<DateTime> _restarts = [];
 
+    /// <summary>How often the server was started again within the last hour, as of the last crash.</summary>
+    public int Count => _restarts.Count;
+
     /// <summary>The server stopped unexpectedly: how long to wait before starting it again, or null to leave it stopped.</summary>
     public TimeSpan? Next(DateTime now)
     {

@@ -155,6 +155,7 @@ public sealed partial class MainForm
             ShowDuration(_quietTimeValue, _quietTimeUnit, _settings.AutoInstallQuietTime, AppSettings.MinQuietMinutes);
             EnableUpdateSettings();
             ShowKeepRunning();
+            ShowDiscord();
             _autoBackupBox.Checked = _settings.AutoBackupEnabled;
             _autoBackupMinutes.Value = Math.Clamp(_settings.AutoBackupMinutes, 5, 1440);
             _keepBackups.Value = Math.Clamp(_settings.BackupsToKeep, 1, 999);

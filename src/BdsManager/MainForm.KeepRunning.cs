@@ -156,8 +156,10 @@ public sealed partial class MainForm
     private void ServerCrashed(int exitCode)
     {
         Log($"The server stopped unexpectedly (exit code {exitCode}).");
+        var restart = _settings.RestartAfterCrash && !_exiting ? _crashRestarts.Next(DateTime.Now) : null;
+        DiscordServerCrashed(restart != null ? _crashRestarts.Count : null);
         if (!_settings.RestartAfterCrash || _exiting) return;
-        if (_crashRestarts.Next(DateTime.Now) is { } wait)
+        if (restart is { } wait)
         {
             _crashRestartAt = DateTime.Now + wait;
             Log($"BDS Manager starts the server again in {wait.TotalSeconds:N0} seconds.");
@@ -225,6 +227,7 @@ public sealed partial class MainForm
         try
         {
             Log("Daily restart: stopping the server (saving worlds)…");
+            DiscordBackSoon(update: false);
             SetStatus(T("Restarting the server…"), marquee: true);
             if (!await _server.StopAsync(AutoInstallStopTimeout))
             {
@@ -242,7 +245,11 @@ public sealed partial class MainForm
             SetBusy(false);
         }
         if (_exiting) return;
-        if (_server.IsRunning) Log("Daily restart: the server is still running, so it was not restarted.");
+        if (_server.IsRunning)
+        {
+            _discordBackSoon = false;
+            Log("Daily restart: the server is still running, so it was not restarted.");
+        }
         else StartServer(interactive: false);
     }
 }

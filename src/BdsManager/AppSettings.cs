@@ -92,6 +92,11 @@ public sealed class AppSettings
         set => _dailyRestartWithPlayers = Enum.IsDefined(value) ? value : RestartWithPlayers.Warn;
     }
 
+    /// <summary>What is posted on Discord, and where. Off until an address is there.</summary>
+    public DiscordSettings Discord { get => _discord; set => _discord = value ?? new(); }
+
+    private DiscordSettings _discord = new();
+
     /// <summary>Keep the visits of players. See <see cref="PlayerHistory"/>.</summary>
     public bool KeepPlayerHistory { get; set; } = true;
 

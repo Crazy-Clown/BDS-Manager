@@ -472,6 +472,7 @@ public sealed partial class MainForm
                                        or InvalidOperationException or TimeoutException)
         {
             Log($"Backup failed: {ex.Message}");
+            DiscordBackupFailed(world);
             if (scheduled)
                 _tray.ShowBalloonTip(5000, T("World backup failed"), ex.Message, ToolTipIcon.Warning);
             else

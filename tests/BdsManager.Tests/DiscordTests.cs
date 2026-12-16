@@ -1,0 +1,161 @@
+using System.Net;
+using System.Text.Json;
+using Xunit;
+
+namespace BdsManager.Tests;
+
+public class DiscordTests
+{
+    private static readonly string Token = new('a', 60);
+    private static readonly string Address = $"https://discord.com/api/webhooks/123456789012345678/{Token}";
+
+    /// <summary>Stands in for Discord: nothing here reaches the internet.</summary>
+    private sealed class FakeDiscord(params Func<HttpResponseMessage>[] answers) : HttpMessageHandler
+    {
+        private int _next;
+        public List<(string Address, string Text)> Received { get; } = [];
+        public TaskCompletionSource? Hold { get; init; }
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            using var json = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(cancellationToken));
+            lock (Received) Received.Add((request.RequestUri!.ToString(), json.RootElement.GetProperty("content").GetString()!));
+            if (Hold != null) await Hold.Task;
+            var n = Interlocked.Increment(ref _next) - 1;
+            return n < answers.Length ? answers[n]() : new HttpResponseMessage(HttpStatusCode.NoContent);
+        }
+    }
+
+    private static Func<HttpResponseMessage> Answer(HttpStatusCode status, string body = "") => () => new(status) { Content = new StringContent(body) };
+
+    private static (DiscordSender Sender, List<string> Log, List<TimeSpan> Waits) Sender(HttpMessageHandler discord)
+    {
+        var (log, waits) = (new List<string>(), new List<TimeSpan>());
+        return (new DiscordSender(log.Add, discord, wait => { waits.Add(wait); return Task.CompletedTask; }), log, waits);
+    }
+
+    [Fact]
+    public void Only_the_address_of_a_Discord_webhook_is_taken()
+    {
+        Assert.Equal(Address, DiscordWebhook.Normalize(Address));
+        Assert.Equal(Address, DiscordWebhook.Normalize($"  <{Address}/> \r\n"));
+        Assert.Equal(Address, DiscordWebhook.Normalize(Address.Replace("discord.com", "ptb.discord.com")));
+        Assert.Equal(Address, DiscordWebhook.Normalize(Address.Replace("discord.com/api", "discordapp.com/api/v10")));
+        Assert.Equal(Address + "?thread_id=223456789012345678", DiscordWebhook.Normalize(Address + "?wait=true&thread_id=223456789012345678"));
+        foreach (var wrong in new[]
+                 {
+                     "", "hello", "https://discord.com/channels/123456789012345678/123456789012345678", "https://discord.gg/abc",
+                     Address.Replace("https", "http"), Address.Replace("discord.com", "discord.com.example.org"), Address.Replace("discord.com", "example.org"),
+                     Address.Replace("https://", "https://example.org@evil."), Address.Replace("discord.com", "discord.com:8443"),
+                     Address[..^30], Address + "/slack", Address + "/../../x",
+                 })
+            Assert.Null(DiscordWebhook.Normalize(wrong));
+    }
+
+    [Fact]
+    public void The_address_is_saved_encrypted_and_for_each_instance()
+    {
+        var settings = new AppSettings();
+        Assert.Null(settings.Discord.ReadAddress());
+        Assert.False(settings.Discord.Players); // names are only posted once asked for
+        settings.Discord.ProtectedAddress = DiscordWebhook.Protect(Address);
+        var json = JsonSerializer.Serialize(settings);
+        Assert.DoesNotContain(Token, json);
+        Assert.DoesNotContain("webhooks", json);
+        Assert.Equal(Address, JsonSerializer.Deserialize<AppSettings>(json)!.Discord.ReadAddress());
+
+        Assert.Null(new DiscordSettings { ProtectedAddress = "AAAA" }.ReadAddress()); // from another PC
+        Assert.Null(new DiscordSettings { ProtectedAddress = "not base64!" }.ReadAddress());
+        Assert.NotNull(JsonSerializer.Deserialize<AppSettings>("""{"Discord":null}""")!.Discord);
+        Assert.False(typeof(AppSettings).GetProperty(nameof(AppSettings.Discord))!.IsDefined(typeof(AppWideAttribute), false));
+    }
+
+    [Fact]
+    public void Names_are_shown_as_they_are_and_notify_nobody()
+    {
+        Assert.Equal(@"\_\*Alex\*\_ 1", DiscordWebhook.Plain("_*Alex*_ 1"));
+        Assert.Equal(@"\@everyone \<\@1\>", DiscordWebhook.Plain("@everyone\n <@1>"));
+        Assert.Equal("**Zoë 世界**", DiscordWebhook.Bold("Zoë 世界"));
+        using var json = JsonDocument.Parse(DiscordWebhook.Payload("hi @everyone"));
+        Assert.Equal(0, json.RootElement.GetProperty("allowed_mentions").GetProperty("parse").GetArrayLength());
+        using var longOne = JsonDocument.Parse(DiscordWebhook.Payload(new string('x', 5000)));
+        Assert.Equal(DiscordWebhook.MaxMessageLength, longOne.RootElement.GetProperty("content").GetString()!.Length);
+    }
+
+    [Fact]
+    public void Reads_how_long_to_wait()
+    {
+        Assert.Equal(TimeSpan.FromSeconds(1.5), DiscordWebhook.RetryAfter("9", """{"retry_after": 1.5}"""));
+        Assert.Equal(TimeSpan.FromSeconds(9), DiscordWebhook.RetryAfter("9", "<html>"));
+        Assert.Equal(TimeSpan.FromSeconds(5), DiscordWebhook.RetryAfter(null, "[]"));
+        Assert.Equal(TimeSpan.FromSeconds(300), DiscordWebhook.RetryAfter("86400", ""));
+    }
+
+    [Fact]
+    public async Task Messages_go_out_in_order_and_waiting_ones_together()
+    {
+        var hold = new TaskCompletionSource();
+        var discord = new FakeDiscord { Hold = hold };
+        var (sender, log, _) = Sender(discord);
+        sender.Post(Address, "one");
+        while (true) { lock (discord.Received) if (discord.Received.Count == 1) break; await Task.Delay(5); }
+        sender.Post(Address, "two");
+        sender.Post(Address, "three");
+        sender.Post(Address + "?thread_id=1", "elsewhere");
+        hold.SetResult();
+        Assert.True(sender.Finish(TimeSpan.FromSeconds(10)));
+        Assert.Equal([(Address, "one"), (Address, "two\nthree"), (Address + "?thread_id=1", "elsewhere")], discord.Received);
+        Assert.Empty(log);
+        sender.Post(Address, "four"); // starts again
+        Assert.True(sender.Finish(TimeSpan.FromSeconds(10)));
+        Assert.Equal(4, discord.Received.Count);
+    }
+
+    [Fact]
+    public void Waits_when_Discord_says_so_and_tries_again_when_it_is_out_of_reach()
+    {
+        var discord = new FakeDiscord(Answer(HttpStatusCode.TooManyRequests, """{"retry_after": 2}"""), Answer(HttpStatusCode.BadGateway),
+            () => throw new HttpRequestException("No such host is known. (discord.com:443)"));
+        var (sender, log, waits) = Sender(discord);
+        sender.Post(Address, "hello");
+        Assert.True(sender.Finish(TimeSpan.FromSeconds(10)));
+        Assert.Equal(4, discord.Received.Count);
+        Assert.Equal([TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(30)], waits);
+        Assert.Empty(log);
+    }
+
+    [Fact]
+    public void Gives_up_after_a_while_without_naming_the_address()
+    {
+        var down = Enumerable.Repeat(Answer(HttpStatusCode.ServiceUnavailable), 4).ToArray();
+        var discord = new FakeDiscord(down);
+        var (sender, log, _) = Sender(discord);
+        sender.Post(Address, "lost");
+        Assert.True(sender.Finish(TimeSpan.FromSeconds(10)));
+        Assert.Contains("503", Assert.Single(log));
+        Assert.DoesNotContain(Token, log[0]);
+        sender.Post(Address, "back");
+        Assert.True(sender.Finish(TimeSpan.FromSeconds(10)));
+        Assert.Equal("back", discord.Received[^1].Text);
+    }
+
+    [Fact]
+    public async Task Stops_posting_to_a_deleted_webhook_until_a_test_works()
+    {
+        var discord = new FakeDiscord(Answer(HttpStatusCode.NotFound));
+        var (sender, log, _) = Sender(discord);
+        sender.Post(Address, "one");
+        Assert.True(sender.Finish(TimeSpan.FromSeconds(10)));
+        Assert.True(sender.IsGone(Address));
+        Assert.DoesNotContain(Token, Assert.Single(log));
+        sender.Post(Address, "two");
+        Assert.True(sender.Finish(TimeSpan.FromSeconds(10)));
+        Assert.Single(discord.Received);
+
+        Assert.Equal(DiscordAnswer.Sent, (await sender.TestAsync(Address, "test")).Answer);
+        Assert.False(sender.IsGone(Address));
+        sender.Post(Address, "three");
+        Assert.True(sender.Finish(TimeSpan.FromSeconds(10)));
+        Assert.Equal(["one", "test", "three"], discord.Received.Select(r => r.Text));
+    }
+}

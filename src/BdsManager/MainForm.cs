@@ -98,6 +98,11 @@ public sealed partial class MainForm : OreForm
         ClientSize = new Size(1200, 840);
         MinimumSize = new Size(1080, 660);
 
+        _discord = new DiscordSender(problem => RunOnUi(() =>
+        {
+            Log(problem);
+            ShowDiscord();
+        }));
         BuildLayout();
         ResumeLayout(performLayout: true);
         _tray = BuildTray();
@@ -245,7 +250,7 @@ public sealed partial class MainForm : OreForm
         updateGrid.SetColumnSpan(installRow, 3);
         var updateGroup = Group(T("Bedrock Server Updater"), updateGrid);
 
-        _tabs.Add(TabWith(T("Server"), OreIcons.Server, folderGroup, statusGroup, updateGroup, BuildKeepRunningGroup(), BuildSettingsGroup()));
+        _tabs.Add(TabWith(T("Server"), OreIcons.Server, folderGroup, statusGroup, updateGroup, BuildKeepRunningGroup(), BuildDiscordGroup(), BuildSettingsGroup()));
         _tabs.Add(_consoleTab = new OrePage(T("Console"), OreIcons.Console));
         _tabs.Add(_worldsTab = BuildWorldsTab());
         _tabs.Add(BuildGameRulesTab());
@@ -356,6 +361,7 @@ public sealed partial class MainForm : OreForm
         _server.Exited += code => RunOnUi(() =>
         {
             Log($"Server stopped (exit code {code}).");
+            DiscordServerStopped();
             _players.ServerStopped(DateTime.Now);
             EndVisits();
             _playersPanel?.Reload();
@@ -443,6 +449,7 @@ public sealed partial class MainForm : OreForm
         _exeStatusTimer.Dispose();
         _exePlayersTip.Dispose();
         _backupTimer.Dispose();
+        FinishDiscord();
         _server.Dispose();
         _warningsForm?.Dispose();
         _activityLog.Dispose();
@@ -570,6 +577,7 @@ public sealed partial class MainForm : OreForm
             if (IsUpdateAvailable())
             {
                 Log($"Update available: {InstalledText} → {_latest.DisplayText}");
+                DiscordUpdateFound(_latest);
                 if (!userInitiated && AutoInstallOn)
                 {
                     QueueAutoInstall(_latest); // installs by itself once no players have been online for the chosen time
@@ -869,9 +877,11 @@ public sealed partial class MainForm : OreForm
         }
 
         _pending = null;
+        var updated = _settings.InstalledVersion is { Length: > 0 } before && before != release.VersionText;
         _settings.InstalledVersion = release.VersionText;
         SaveSettings();
         RefreshVersions();
+        if (updated) DiscordUpdated(release);
         Log($"Installed version {release.DisplayText}: {result.FilesWritten} files written, " +
             $"{result.FilesUnchanged} unchanged files skipped.");
         if (result.Merge is { } merge)
@@ -1232,6 +1242,7 @@ public sealed partial class MainForm : OreForm
         {
             RefreshExeStatus();
             _playersPanel?.Reload();
+            DiscordPlayer(line);
         }
         if (LoadedWorldLine().Match(line) is { Success: true } level) _loadedWorld = level.Groups["name"].Value.Trim(); // "Level Name: Bedrock level"
         if (line.Contains("Level Name:", StringComparison.Ordinal))
@@ -1244,6 +1255,7 @@ public sealed partial class MainForm : OreForm
             RefreshWorld(); // the world folder now exists
             RefreshExeStatus();
             RefreshGameRules();
+            DiscordServerOnline();
         }
         var m = ServerVersionLine().Match(line);
         if (m.Success && m.Groups["v"].Value != _settings.InstalledVersion)

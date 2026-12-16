@@ -175,6 +175,31 @@ Three switches under **Keep the server running** on the Server page, all off unt
   A server that is stopped at that time isn't started. If the time passed more than half an hour ago, because the PC was asleep for example, the restart is left for the next day.
 - **Start BDS Manager and the server when you sign in to Windows.** BDS Manager starts in the notification area and starts the server of the instance that was open last, also if you had stopped it. After a power cut or a Windows update, the server comes back once you have signed in. This is a normal start-up entry for your Windows account: you can also turn it off in Task Manager, and the switch follows. If you move BDS Manager, start it once from its new folder.
 
+### Discord notifications
+
+BDS Manager can post what happens with your server in a channel of your own Discord server. It is off until you set it up, under **Discord notifications** on the Server page, and each instance has its own: another channel, another Discord server, or none.
+
+1. In Discord, on a PC or in a browser, point at the channel and click its gear (**Edit Channel**). Click **Integrations**, **Webhooks**, then **New Webhook**. You need the **Manage Webhooks** permission on that Discord server.
+2. Click the new webhook, then **Copy Webhook URL**.
+3. In BDS Manager, click **Set Up Discord…**, paste the URL and click **Save and Send Test Message**. The message appears in the channel straight away.
+
+<img src="docs/screenshots/discord.png" alt="BDS Manager: Discord notifications" width="700">
+
+Then switch on what you want to hear about:
+
+| Switch | Example |
+| --- | --- |
+| The server starts and stops | 🟢 **Survival Island** is online (version 1.26.71.1). |
+| The server crashes | 🔴 **Survival Island** stopped unexpectedly and is being started again (attempt 1 of 3). |
+| Players join and leave (off at first) | ➡️ **Alex** joined (2/10 online). |
+| A backup fails | ⚠️ The backup of **Survival Island** failed. The Logs page of BDS Manager shows why. |
+| A server update is found or installed | ✅ The server was updated to version 1.26.71.1. |
+
+- **No bot, account or open port is needed.** Messages go straight from your PC to Discord. They only go out: nothing can be controlled from Discord.
+- **Player names are only posted if you switch that on.** IP addresses, XUIDs and folders are never posted, and a name can't notify anyone, whatever is in it.
+- **The URL is like a password:** anyone who has it can post in the channel. It is saved encrypted for your Windows account and never appears in the logs. On another PC you need to paste it again. If it got out, delete the webhook on Discord and make a new one.
+- Messages are in the language of BDS Manager, and are posted while BDS Manager runs the server. If Discord can't be reached, BDS Manager tries again for about two and a half minutes, then writes it in the log. The server never waits for Discord.
+
 ### Setting up a new server
 
 BDS Manager sets up a server in three situations, always asking first:
@@ -635,6 +660,9 @@ Run `BDS-Manager.exe --minimized` to start it in the tray. Add `--start-server` 
 | `src/BdsManager/GameRules.cs` | The known game rules, the search, and reading the server's answers |
 | `src/BdsManager/LogFiles.cs` | Lists, reads and filters the daily log files, and finds visits in them |
 | `src/BdsManager/MainForm.KeepRunning.cs` | "Keep the server running" on the Server page: restarts after a crash, the daily restart and starting with Windows |
+| `src/BdsManager/MainForm.Discord.cs` | "Discord notifications" on the Server page, and the messages |
+| `src/BdsManager/DiscordWebhook.cs` | The webhook address (checked and encrypted) and the form messages are sent in |
+| `src/BdsManager/DiscordSender.cs` | Posts messages in the background, in order, and tries again if needed |
 | `src/BdsManager/CrashRestarts.cs` | Decides whether a server that crashed is started again |
 | `src/BdsManager/RestartSchedule.cs` | Decides when the daily restart happens, and when players are warned |
 | `src/BdsManager/WindowsStart.cs` | The Windows start-up entry |

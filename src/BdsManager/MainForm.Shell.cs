@@ -114,6 +114,7 @@ public sealed partial class MainForm
         SaveSettings();
 
         LangForms.Switch(to, this, [_tray.ContextMenuStrip!, _worldMenu, _worldListMenu]);
+        ShowDiscord();
         if (_warningsForm != null) LangForms.Switch(to, _warningsForm);
         ShowLanguage();
         ShowPage();
