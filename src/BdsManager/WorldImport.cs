@@ -14,6 +14,9 @@ public sealed record WorldArchive(string Name, string Root, string? Nested, long
 {
     /// <summary>The packs it uses that a dedicated server can't: they are encrypted or from the Marketplace.</summary>
     public IReadOnlyList<AddonPacks.LinkedPack> Unusable { get; init; } = [];
+
+    /// <summary>The version of Minecraft that last opened it, and whether that was Minecraft Preview. Null if it isn't noted.</summary>
+    public (string Version, bool Preview)? OpenedWith { get; init; }
 }
 
 /// <summary>A file of a world, in an archive or a folder. Its name is relative to the world.</summary>
@@ -127,6 +130,7 @@ public static class WorldImport
         return new WorldArchive(name, root, nested, details.Seed, details.LastPlayed, Gameplay(level), PacksIn(files), files.Values.Sum(e => e.Length))
         {
             Unusable = UnusablePacksIn(files),
+            OpenedWith = LevelDat.OpenedWith(level),
         };
     }
 

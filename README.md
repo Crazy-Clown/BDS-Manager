@@ -135,7 +135,7 @@ BDS Manager offers to set up a server in three situations, always asking first:
 - **The server folder is gone at start-up:** it was deleted, or `bedrock_server.exe` was removed, while BDS Manager was closed. Choose **Download and Set Up** to recreate it there, or **Choose Another Folder…**. If the folder is on a drive that isn't connected, BDS Manager says so and doesn't recreate it.
 
 **Download and Set Up** then:
-1. Downloads the latest server from minecraft.net, or reuses a download it already has.
+1. Downloads the latest server from minecraft.net (the official release or the Preview version, as you chose), or reuses a download it already has.
 2. Installs it with the usual progress window. Worlds and settings already in the folder are kept.
 3. Starts the server once in the background, with no prompts from BDS Manager. As soon as the server reports that it started, BDS Manager stops it. This first run creates the server's own files and the default world. Just before that first run, BDS Manager points the Windows Firewall rules at the new folder's `bedrock_server.exe` (Windows asks for permission), so players can connect and Windows doesn't ask about the firewall itself. The rules follow the server folder: they no longer cover a server folder used before.
 4. Shows that the server is installed and ready, with these buttons:
@@ -144,6 +144,20 @@ BDS Manager offers to set up a server in three situations, always asking first:
    - **Close** closes the message.
 
 The list on the left of the window has eight pages: **Server** (status, updates, core server settings), **Console** (the activity log and server console), **Worlds** (world list, loading, editing and new worlds), **Permissions** (allowlist, player permissions and kicking), **Add-ons** (resource and behavior packs), **Public Access** (making the server reachable online), **Backups** (backup settings, saved backups, restoring) and **About** (an overview of everything at a glance). The server's status, the **START** / **STOP** button and **Stop Server and Quit** stay beside the list whichever page is open. Ctrl+Tab and Ctrl+Shift+Tab go to the next and previous page. The **Console** page uses the whole area for the activity log and server console: type a server command at the bottom and click **Send**. By default the console shows white text on a black background, so it's easier to read. Untick **Dark console** (beside **Send**) for black text on white; the choice is remembered. **Open Logs** opens the `Data\logs` folder, where the console is saved each day (see [Log files and server warnings](#log-files-and-server-warnings)).
+
+### Preview servers
+
+Minecraft Preview (beta) needs its own version of the Bedrock Dedicated Server, and players need Minecraft Preview to join it. There are two ways to set one up:
+- **When you import a Minecraft Preview world**, choose **Set Up Preview Server…**. BDS Manager suggests a new folder, `Bedrock Server Preview`, next to your current server; you can choose another one. It downloads the Preview version from minecraft.net, stops the current server if it's running, switches to the new one and shows the import again. If the set-up fails, it goes back to the server you had. If you already have a Preview server, it offers **Use My Preview Server** instead.
+- **When you set up a server in a new folder** (also at the first launch), choose **Preview (beta)** instead of **Official release**.
+
+The two are kept apart:
+- Each server has its own folder, with its own worlds, settings, players and add-ons. Setting up a Preview server changes nothing in the other folder.
+- Preview servers are only updated with Preview versions, and full releases only with full releases.
+- Worlds of a Preview server are backed up in `world_backups_preview` instead of `world_backups`, and each server lists only its own. Importing backups of the other kind is refused. Backups from older versions of the same kind can still be restored: the server upgrades the world when it loads it. Saved copies of a Preview server's settings are in `Data\preview\backups`.
+- "Preview" is shown with the version and, on every page, under the server's status.
+
+BDS Manager runs one server at a time. **To switch**, stop the server, click **Browse…** on the Server page and choose the other folder. The Windows Firewall rules belong to one server at a time, so BDS Manager offers to repair them when you start the other one. If you choose a server that is newer than the latest official release and that BDS Manager didn't set up, it asks whether it is a Preview server.
 
 ### Language
 
@@ -197,6 +211,7 @@ The buttons under the list are in two rows of equal width:
 - You see what the file holds and can change the world's name. An existing world is never replaced.
 - Resource and behavior packs that come with the world are put in the world's folder and copied to the server's `resource_packs` and `behavior_packs` folders. If the world uses packs that aren't in the file or on the server, they're listed by name and you choose: **Load World and Add Packs** loads the world and opens the Add-ons page, where you can import them; **Remove Missing Packs** takes them out of the world. Either way, the original world isn't changed.
 - **Marketplace packs don't work on a dedicated server:** they're encrypted, and only Minecraft itself and Realms can use them. If the world uses any, or encrypted packs inside it, BDS Manager names them before you import it, so you can decide whether the world is still worth importing without them. If you go ahead, they're removed from the imported world. The original isn't changed. On the Add-ons page they show "(Marketplace)" as their folder.
+- **Minecraft Preview worlds need a Preview server:** a world last opened in Minecraft Preview (beta) doesn't work with the full release of Minecraft or its server. BDS Manager tells you before the import and offers to set up a Preview server for it (see [Preview servers](#preview-servers)). On a Preview server, a world from the full release becomes a Preview world; the original isn't changed.
 - The world's own game mode, difficulty and cheats setting are used when you load it.
 - **Player data isn't carried over.** Everyone starts without their items, XP and ender chest. To keep items, open the world offline first, put them in a normal chest and export it again; then collect them from the chest on the server.
 - Afterwards you can load the world straight away. From there it works as for a new world: you're asked which players may join if each world has its own allowlist, and whether to start the server.
@@ -535,6 +550,7 @@ Run `BDS-Manager.exe --minimized` to start it in the tray, for example from your
 | `src/BdsManager/WaitingPermissions.cs` | Permissions chosen for players who haven't joined yet |
 | `src/BdsManager/SettingsBackups.cs`, `RestoreSettingsDialog.cs` | Lists the copies of settings files, compares them with now and tidies old ones |
 | `src/BdsManager/SettingsReset.cs`, `ResetSettingsDialog.cs` | Puts chosen settings files back to the server's defaults |
+| `src/BdsManager/MainForm.PreviewServer.cs`, `PreviewServers.cs` | Preview servers: setting one up for a Minecraft Preview world, and telling the two kinds apart |
 | `src/BdsManager/MainForm.Addons.cs` | The Add-ons page: importing packs, load order and removing packs |
 | `src/BdsManager/AddonPacks.cs` | Reads pack manifests, extracts `.mcaddon` / `.mcpack` files, and reads and writes `world_resource_packs.json` / `world_behavior_packs.json` |
 | `src/BdsManager/MainForm.About.cs` | The About page: overview of BDS Manager, the server, the world, the network and this PC |

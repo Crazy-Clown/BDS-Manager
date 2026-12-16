@@ -160,7 +160,7 @@ public sealed partial class MainForm
         if (_autoInstallTarget is { } queued && queued.Version >= release.Version) return;
         _autoInstallTarget = release;
         var quiet = _players.QuietFor(DateTime.Now);
-        Log($"Update {release.VersionText} will be installed automatically once no players have been online for {_settings.AutoInstallQuietTime}" +
+        Log($"Update {release.DisplayText} will be installed automatically once no players have been online for {_settings.AutoInstallQuietTime}" +
             (quiet >= AutoInstallQuietTime ? " (already the case)." : $" (quiet for {SystemSummary.FormatDuration(quiet)} so far)."));
         RefreshVersions();
     }
@@ -169,9 +169,9 @@ public sealed partial class MainForm
     private async Task TryAutoInstallAsync()
     {
         if (_autoInstallTarget is not { } target || _autoInstallRunning || !AutoInstallOn) return;
-        if (!Version.TryParse(_settings.InstalledVersion, out var installed) || (installed >= target.Version && !TestForceUpdate))
+        if (!Version.TryParse(_settings.InstalledVersion, out var installed) || target.Preview != ServerIsPreview || (installed >= target.Version && !TestForceUpdate))
         {
-            _autoInstallTarget = null; // installed meanwhile (or the version is unknown): nothing to do
+            _autoInstallTarget = null; // installed meanwhile, for another server (or the version is unknown): nothing to do
             RefreshVersions();
             return;
         }
@@ -248,10 +248,10 @@ public sealed partial class MainForm
         SetBusy(true);
         _installStarted = false;
         var stopped = false;
-        var installedVersion = _settings.InstalledVersion;
+        var installedVersion = InstalledText;
         try
         {
-            Log($"Installing update {target.VersionText} automatically: nobody has been online for " +
+            Log($"Installing update {target.DisplayText} automatically: nobody has been online for " +
                 $"{SystemSummary.FormatDuration(_players.QuietFor(DateTime.Now))}.");
 
             // A download kept from earlier is used if it's this version or newer.
@@ -266,7 +266,7 @@ public sealed partial class MainForm
             if (_players.QuietFor(DateTime.Now) < AutoInstallQuietTime || !await ConfirmNoPlayersAsync())
             {
                 SetPending(release, zipPath);
-                Log($"Automatic install postponed. Version {release.VersionText} is downloaded and waits until nobody has been online for {_settings.AutoInstallQuietTime}.");
+                Log($"Automatic install postponed. Version {release.DisplayText} is downloaded and waits until nobody has been online for {_settings.AutoInstallQuietTime}.");
                 SetStatus(T("Idle"));
                 return;
             }
@@ -285,10 +285,10 @@ public sealed partial class MainForm
 
             await InstallPackageAsync(release, zipPath, serverDir, quiet: true);
             _autoInstallTarget = null;
-            Log($"Automatic update complete: {installedVersion} → {release.VersionText}." +
+            Log($"Automatic update complete: {installedVersion} → {release.DisplayText}." +
                 (stopped ? " Starting the server again." : ""));
             _tray.ShowBalloonTip(5000, T("Bedrock server updated"),
-                T($"Updated to {release.VersionText} automatically while no players were online."), ToolTipIcon.Info);
+                T($"Updated to {release.DisplayText} automatically while no players were online."), ToolTipIcon.Info);
         }
         catch (Exception ex)
         {

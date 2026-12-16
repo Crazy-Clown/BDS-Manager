@@ -148,6 +148,8 @@ public sealed record ManifestFile(string Path, long Length, long Modified, strin
 public static partial class WorldBackup
 {
     public const string FolderName = "world_backups";
+    /// <summary>Where the worlds of a Preview server are backed up, so they never mix with those of the full release.</summary>
+    public const string PreviewFolderName = "world_backups_preview";
     /// <summary>The folder name used by BDS Manager 1.2 and earlier.</summary>
     public const string LegacyFolderName = "world backups";
     public const string BeforeRestoreNote = "before restore";
@@ -807,6 +809,39 @@ public static partial class WorldBackup
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
         {
             return null; // still listed, without its note
+        }
+    }
+
+    /// <summary>The version of Minecraft that last opened the world in a backup. Null if that can't be told.</summary>
+    public static (string Version, bool Preview)? OpenedWith(WorldBackupInfo backup)
+    {
+        try
+        {
+            if (!backup.IsZip)
+            {
+                using var file = File.OpenRead(Path.Combine(WorldIn(backup), "level.dat"));
+                return LevelDat.OpenedWith(LevelDat.ReadValues(file));
+            }
+            string? path = null;
+            var zipPath = backup.Path;
+            if (TryReadManifest(backup.Path) is { Files: not null } manifest)
+            {
+                // An incremental backup can have it in an earlier one, in the same folder.
+                if (manifest.Files.FirstOrDefault(f => f.Path.EndsWith("/level.dat", StringComparison.OrdinalIgnoreCase) && f.Path.Count(c => c == '/') == 1) is not { } level) return null;
+                path = level.Path;
+                zipPath = Path.Combine(Path.GetDirectoryName(backup.Path)!, Path.GetFileName(level.Source));
+            }
+            using var zip = ZipFile.OpenRead(zipPath);
+            var entry = path != null ? zip.GetEntry(path) : zip.Entries.FirstOrDefault(e => e.Name.Equals("level.dat", StringComparison.OrdinalIgnoreCase));
+            if (entry is null or { Length: > 64 << 20 }) return null;
+            using var data = new MemoryStream();
+            using (var stream = entry.Open()) stream.CopyTo(data);
+            data.Position = 0;
+            return LevelDat.OpenedWith(LevelDat.ReadValues(data));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or OverflowException)
+        {
+            return null;
         }
     }
 

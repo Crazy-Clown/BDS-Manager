@@ -13,6 +13,9 @@ public sealed class AppSettings
     /// <summary>Version last installed into <see cref="ServerDirectory"/> by this utility (or detected).</summary>
     public string? InstalledVersion { get; set; }
 
+    /// <summary>The server folders with the Preview version of the server (see <see cref="BdsManager.PreviewServers"/>).</summary>
+    public List<string> PreviewServers { get; set; } = [];
+
     /// <summary>
     /// "Check for updates automatically" on the Server page: when on, minecraft.net is checked each time BDS Manager
     /// starts and every <see cref="UpdateCheckInterval"/> while it runs. (The name is kept from earlier versions so the choice carries over.)
@@ -82,6 +85,8 @@ public sealed class AppSettings
     public bool DarkConsole { get; set; } = true;
 
     public DateTime? LastBackup { get; set; }
+    /// <summary>The same for the worlds of a Preview server.</summary>
+    public DateTime? LastPreviewBackup { get; set; }
 
     /// <summary>Public UDP port range last applied to server.properties, e.g. "19135-19155".</summary>
     public string? UdpPorts { get; set; }

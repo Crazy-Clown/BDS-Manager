@@ -44,6 +44,47 @@ public sealed class BackupTransferTests : IDisposable
     private string[] Here(string world) => Directory.Exists(Path.Combine(Backups, world))
         ? Directory.GetFiles(Path.Combine(Backups, world), "*.zip").Select(f => Path.GetFileName(f)!).Order().ToArray() : [];
 
+    private static byte[] Level(params int[] version)
+    {
+        using var body = new MemoryStream();
+        using var w = new BinaryWriter(body);
+        void Tag(byte type, string name) { w.Write(type); w.Write((ushort)name.Length); w.Write(System.Text.Encoding.UTF8.GetBytes(name)); }
+        Tag(10, "");
+        Tag(9, "lastOpenedWithVersion"); w.Write((byte)3); w.Write(version.Length); foreach (var n in version) w.Write(n);
+        w.Write((byte)0);
+        return [.. BitConverter.GetBytes(10), .. BitConverter.GetBytes((int)body.Length), .. body.ToArray()];
+    }
+
+    [Theory]
+    [InlineData(new[] { 1, 27, 0, 22, 1 }, "world_backups", true)]
+    [InlineData(new[] { 1, 26, 71, 1, 0 }, "world_backups", false)]
+    [InlineData(new[] { 1, 16, 40, 2, 0 }, "world_backups", false)] // an older release is not kept out: the server upgrades the world
+    [InlineData(new[] { 1, 27, 0, 22, 0 }, "world_backups_preview", true)]
+    public void Backups_of_Preview_and_of_the_full_release_are_told_apart(int[] version, string folder, bool preview)
+    {
+        var backups = Path.Combine(_root, "other", folder);
+        Directory.CreateDirectory(Path.Combine(OtherWorlds, "W", "db"));
+        File.WriteAllBytes(Path.Combine(OtherWorlds, "W", "level.dat"), Level(version));
+        File.WriteAllText(Path.Combine(OtherWorlds, "W", "db", "1.ldb"), "a");
+        WorldBackup.BackupStoppedServer(OtherWorlds, "W", backups, 24, incremental: false);
+        Write(OtherWorlds, "W", "db/1.ldb", "b"); // level.dat is then only in the full backup
+        WorldBackup.BackupStoppedServer(OtherWorlds, "W", backups, 24, incremental: true);
+
+        var set = Assert.Single(BackupTransfer.Find(Path.Combine(_root, "other")));
+        Assert.Equal("W", set.World);
+        Assert.Equal(1, set.Incrementals);
+        Assert.Equal(preview, BackupTransfer.IsPreview(set));
+        Assert.Equal((string.Join('.', version[..4]), version[4] == 1), WorldBackup.OpenedWith(set.Backups[^1]));
+    }
+
+    [Fact]
+    public void Exports_of_Preview_worlds_go_in_a_folder_of_their_own()
+    {
+        Assert.Equal(@"E:\x\world_backups_preview", BackupTransfer.RootIn(@"E:\x", WorldBackup.PreviewFolderName));
+        Assert.Equal(@"E:\x\world_backups_preview", BackupTransfer.RootIn(@"E:\x\world_backups", WorldBackup.PreviewFolderName));
+        Assert.Equal(@"E:\x\world_backups", BackupTransfer.RootIn(@"E:\x\world_backups_preview"));
+    }
+
     private static void Damage(string zip)
     {
         File.SetAttributes(zip, FileAttributes.Normal);

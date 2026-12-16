@@ -13,7 +13,7 @@ public sealed partial class MainForm
         if (_busy || BackupRoot is not { } root) return;
         using var picker = new FolderBrowserDialog
         {
-            Description = T($"Choose the folder with the backups: a \"{WorldBackup.FolderName}\" folder, one world's folder in it, or the folder that holds it."),
+            Description = T($"Choose the folder with the backups: a \"{BackupFolderName}\" folder, one world's folder in it, or the folder that holds it."),
             UseDescriptionForTitle = true,
             ShowNewFolderButton = false,
         };
@@ -30,8 +30,26 @@ public sealed partial class MainForm
                 (_, cancel) => found = BackupTransfer.Find(folder, cancel), T("The backups could not be imported.")) || found == null) return;
         if (found.Count == 0)
         {
-            Info(T($"No backups made by BDS Manager were found in this folder:\n\n{folder}\n\nThey are in a \"{WorldBackup.FolderName}\" folder, in BDS Manager's Data folder or where you chose to keep them. For a world in a .zip or .mcworld file, use Import World… on the Worlds page."));
+            Info(T($"No backups made by BDS Manager were found in this folder:\n\n{folder}\n\nThey are in a \"{BackupFolderName}\" folder, in BDS Manager's Data folder or where you chose to keep them. For a world in a .zip or .mcworld file, use Import World… on the Worlds page."));
             return;
+        }
+
+        // Worlds of Minecraft Preview and of the full release are kept apart.
+        IReadOnlyList<BackupSet> others = [];
+        var preview = ServerIsPreview;
+        if (!await RunBackupTransferAsync(T("Import Backups"), T("Looking for backups…"), folder, quick: true,
+                (_, _) => others = found.Where(s => BackupTransfer.IsPreview(s) != preview).ToList(), T("The backups could not be imported."))) return;
+        if (others.Count > 0)
+        {
+            found = found.Except(others).ToList();
+            var names = string.Join("\n", others.Select(s => s.World).Distinct(StringComparer.OrdinalIgnoreCase).Select(w => "    " + w));
+            Log($"{others.Count} backup set(s) left out: they are from {(preview ? "the full release" : "Minecraft Preview")}.");
+            Prompt.Message(this, (preview
+                    ? T("These worlds are from the full release of Minecraft, and your server is a Preview server:")
+                    : T("These worlds are from Minecraft Preview (beta), and your server is the full release:")) + "\n" + names + "\n\n" +
+                T("Backups of the two are kept apart, so these can't be imported here."),
+                TaskDialogIcon.Warning, found.Count == 0 ? T("No backups were imported") : T("Some backups are left out"));
+            if (found.Count == 0) return;
         }
 
         using var dialog = new BackupSetsDialog(_appIcon, import: true, combine => BackupTransfer.PlanImport(found, root, WorldsDirectory, combine));
@@ -66,12 +84,12 @@ public sealed partial class MainForm
 
         using var picker = new FolderBrowserDialog
         {
-            Description = T($"Choose where to put the backups, such as a USB stick. They go into a \"{WorldBackup.FolderName}\" folder there."),
+            Description = T($"Choose where to put the backups, such as a USB stick. They go into a \"{BackupFolderName}\" folder there."),
             UseDescriptionForTitle = true,
             ShowNewFolderButton = true,
         };
         if (picker.ShowDialog(this) != DialogResult.OK) return;
-        var target = BackupTransfer.RootIn(picker.SelectedPath);
+        var target = BackupTransfer.RootIn(picker.SelectedPath, BackupFolderName);
         if (IsSame(target, root) || IsInside(target, root))
         {
             Info(T("That is the folder BDS Manager keeps its own backups in. Choose another one."));

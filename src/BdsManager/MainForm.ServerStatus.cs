@@ -96,7 +96,10 @@ public sealed partial class MainForm
     {
         // Players are counted from the console, so only for a server BDS Manager runs.
         var names = _players.OnlineNames;
-        _exePlayers.Text = showPlayers ? T($"Players: {names.Count}") + (MaxPlayers() is { } max ? $"/{max}" : "") : "";
+        var players = showPlayers ? T($"Players: {names.Count}") + (MaxPlayers() is { } max ? $"/{max}" : "") : "";
+        // On every page: which of the two kinds of server this is.
+        _exePlayers.Text = !ServerIsPreview ? players : players.Length > 0 ? $"{players}  •  {T("Preview server")}" : T("Preview server");
+        _exePlayers.ForeColor = ServerIsPreview ? Ore.Orange : Ore.Muted;
         _exePlayersTip.SetToolTip(_exePlayers, !showPlayers ? null : names.Count == 0 ? T("Nobody is online.") : T("Online now:\n") + string.Join("\n", names));
         _exeDot.ForeColor = color;
         _exeState.Text = state;

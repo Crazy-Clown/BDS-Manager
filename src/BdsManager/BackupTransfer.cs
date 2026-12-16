@@ -129,8 +129,16 @@ public static class BackupTransfer
         return WorldNames.Validate(name) == null ? name : "World";
     }
 
-    private static bool IsBackupsFolder(string name) =>
-        name.Equals(WorldBackup.FolderName, StringComparison.OrdinalIgnoreCase) || name.Equals(WorldBackup.LegacyFolderName, StringComparison.OrdinalIgnoreCase);
+    internal static bool IsBackupsFolder(string name) =>
+        name.Equals(WorldBackup.FolderName, StringComparison.OrdinalIgnoreCase) || name.Equals(WorldBackup.PreviewFolderName, StringComparison.OrdinalIgnoreCase) || name.Equals(WorldBackup.LegacyFolderName, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Whether the world in a set is one of Minecraft Preview: the set comes from the backups folder of a Preview server, or the
+    /// world says that Preview last opened it.
+    /// </summary>
+    public static bool IsPreview(BackupSet set) =>
+        Path.GetFileName(Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(set.Folder)) ?? "").Equals(WorldBackup.PreviewFolderName, StringComparison.OrdinalIgnoreCase) ||
+        set.Backups.LastOrDefault() is { } newest && WorldBackup.OpenedWith(newest) is { Preview: true };
 
     // ───────────────────────────── Planning ─────────────────────────────
 
@@ -177,10 +185,15 @@ public static class BackupTransfer
             : Directory.Exists(target) && new DirectoryInfo(target).EnumerateFiles("*", SearchOption.AllDirectories).Sum(f => f.Length) == backup.Size;
     }
 
-    /// <summary>The "world_backups" folder in a chosen folder, which may be that folder itself.</summary>
-    public static string RootIn(string chosen) =>
-        Path.GetFileName(Path.TrimEndingDirectorySeparator(chosen)).Equals(WorldBackup.FolderName, StringComparison.OrdinalIgnoreCase)
-            ? chosen : Path.Combine(chosen, WorldBackup.FolderName);
+    /// <summary>The "world_backups" folder (or the one for Preview) in a chosen folder, which may be that folder itself.</summary>
+    public static string RootIn(string chosen, string folderName = WorldBackup.FolderName)
+    {
+        var name = Path.GetFileName(Path.TrimEndingDirectorySeparator(chosen));
+        if (name.Equals(folderName, StringComparison.OrdinalIgnoreCase)) return chosen;
+        // The folder of the other kind was chosen: this one goes next to it.
+        if (IsBackupsFolder(name) && Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(chosen)) is { } parent) return Path.Combine(parent, folderName);
+        return Path.Combine(chosen, folderName);
+    }
 
     // ───────────────────────────── Copying ─────────────────────────────
 

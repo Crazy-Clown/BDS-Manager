@@ -128,7 +128,7 @@ public sealed partial class MainForm
                 return helper?.Worlds;
             });
             if (dialog.ShowDialog(this) != DialogResult.OK || dialog.Chosen is not { } world) return;
-            if (world.Owner == null) await ImportWorldAsync(world.Folder, world.Name, local: true);
+            if (world.Owner == null) await ImportWorldAsync(world.Folder, world.Name, local: true, world.Preview);
             else if (helper != null) await ImportFromOtherUserAsync(helper, world);
         }
         finally
@@ -168,7 +168,7 @@ public sealed partial class MainForm
                 Log($"Copying the world \"{world.Name}\" of another Windows user failed: {failure.Message}");
                 Error(T($"\"{world.Name}\" could not be imported.\n\n{failure.Message}"));
             }
-            else if (!cancelled) await ImportWorldAsync(copy, world.Name, local: true);
+            else if (!cancelled) await ImportWorldAsync(copy, world.Name, local: true, world.Preview);
         }
         finally
         {
@@ -183,7 +183,9 @@ public sealed partial class MainForm
 
     /// <param name="file">The file, or the world's folder if it is one on this PC.</param>
     /// <param name="fileName">What it is called in messages and the log. The folder itself isn't named: it holds the user's name.</param>
-    private async Task ImportWorldAsync(string file, string fileName, bool local)
+    /// <param name="preview">It is a world of Minecraft Preview, if the world itself doesn't say.</param>
+    /// <param name="intro">Shown above what is imported.</param>
+    private async Task ImportWorldAsync(string file, string fileName, bool local, bool preview = false, string intro = "")
     {
         if (_busy || ServerDirectory is not { } dir || WorldsDirectory is not { } worlds) return;
         // What the file is, is decided by what's in it, not by its extension.
@@ -205,7 +207,14 @@ public sealed partial class MainForm
             return;
         }
 
-        if (AskWorldImport(world, fileName, worlds, local) is not { } name) return;
+        if ((world.OpenedWith?.Preview ?? preview) && !ServerIsPreview && !(LooksLikePreview && ConfirmLooksLikePreview()))
+        {
+            var choice = AskPreviewWorld(world);
+            if (choice == PreviewChoice.OtherServer && await UsePreviewServerAsync(world.Name))
+                await ImportWorldAsync(file, fileName, local, preview, T("The Preview server is ready. Import the world into it now.")); // into the new folder
+            if (choice != PreviewChoice.ImportHere) return;
+        }
+        if (AskWorldImport(world, fileName, worlds, local, intro) is not { } name) return;
 
         SetBusy(true);
         var from = local ? "Minecraft on this PC" : fileName;
@@ -346,7 +355,7 @@ public sealed partial class MainForm
     /// Shows what is imported, and which packs are removed because they don't work on a server, and asks for the world's
     /// name. Null if cancelled.
     /// </summary>
-    private string? AskWorldImport(WorldArchive world, string fileName, string worlds, bool local)
+    private string? AskWorldImport(WorldArchive world, string fileName, string worlds, bool local, string intro)
     {
         bool Taken(string name) => Directory.Exists(Path.Combine(worlds, name)) || File.Exists(Path.Combine(worlds, name)) ||
                                    NewWorlds.Find(_settings.NewWorlds, Path.Combine(worlds, name)) != null;
@@ -370,13 +379,15 @@ public sealed partial class MainForm
             T("These packs won't work on your server. They are encrypted or from the Marketplace, so they only work in Minecraft itself and on Realms:") + "\n" + PackLines(unusable) +
             "\n" + T("They will be removed from the imported world. The original stays as it is.") +
             (unusable.Any(m => m.Kind == PackKind.Behavior) ? " " + T("Without its behavior packs, the blocks, items and creatures they add are gone from this copy of the world.") : "") + "\n\n";
+        if (ServerIsPreview && world.OpenedWith is { Preview: false })
+            notice = T("This world is from the official release, and your server is a Preview server. The copy becomes a Preview world and won't work with the official release any more. The original stays as it is.") + "\n\n" + notice;
         while (true)
         {
             var import = new TaskDialogButton(T("Import World")); // a new one each time: a button can be in one question only
             var answer = Prompt.Show(this, new TaskDialogPage
             {
                 Heading = T($"Import \"{world.Name}\"?"),
-                Text = string.Join("\n", lines) + "\n\n" + notice +
+                Text = (intro.Length > 0 ? intro + "\n\n" : "") + string.Join("\n", lines) + "\n\n" + notice +
                        (local
                            ? T("Player data isn't carried over: everyone starts without their items, XP and ender chest. To keep items, cancel, open the world in Minecraft, " +
                                "put them in a normal chest, then save and quit the world and import it. You can then collect them from that chest on the server.")

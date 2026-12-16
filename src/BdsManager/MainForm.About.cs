@@ -174,11 +174,11 @@ public sealed partial class MainForm
         // Server
         var dir = ServerDirectory;
         SetAbout("Server folder", dir ?? T("Not set: choose it with Browse… on the Server page"));
-        var installed = _settings.InstalledVersion;
+        var installed = InstalledText;
         SetAbout("Server version",
             installed == null ? (dir != null && File.Exists(Path.Combine(dir, ServerInstaller.ServerExe)) ? T("Unknown") : T("Not installed")) :
                         _latest == null ? T($"{installed} (latest not checked yet)") :
-                        IsUpdateAvailable() ? T($"{installed} (update {_latest.VersionText} available)") : T($"{installed} (up to date)"),
+                        IsUpdateAvailable() ? T($"{installed} (update {_latest.DisplayText} available)") : T($"{installed} (up to date)"),
             IsUpdateAvailable() ? Ore.Orange : null);
         if (_server.IsRunning)
         {

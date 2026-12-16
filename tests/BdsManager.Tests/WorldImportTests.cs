@@ -18,7 +18,7 @@ public sealed class WorldImportTests : IDisposable
 
     public void Dispose() => TestFolders.Delete(_root);
 
-    private static byte[] LevelDat(int gameType = 1, int difficulty = 3, bool cheats = true)
+    private static byte[] LevelDat(int gameType = 1, int difficulty = 3, bool cheats = true, int[]? openedWith = null)
     {
         var body = new MemoryStream();
         var w = new BinaryWriter(body);
@@ -28,6 +28,7 @@ public sealed class WorldImportTests : IDisposable
         Tag(3, "Difficulty"); w.Write(difficulty);
         Tag(4, "LastPlayed"); w.Write(1_700_000_000L);
         Tag(4, "RandomSeed"); w.Write(-42L);
+        if (openedWith != null) { Tag(9, "lastOpenedWithVersion"); w.Write((byte)3); w.Write(openedWith.Length); foreach (var n in openedWith) w.Write(n); }
         Tag(1, "commandsEnabled"); w.Write(cheats);
         w.Write((byte)0);
         return [.. BitConverter.GetBytes(10), .. BitConverter.GetBytes((int)body.Length), .. body.ToArray()];
@@ -195,6 +196,18 @@ public sealed class WorldImportTests : IDisposable
         Assert.Equal(list, File.ReadAllText(Path.Combine(running, "world_resource_packs.json")));
         Assert.True(File.Exists(Path.Combine(running, "resource_packs", "Shared", "manifest.json")));
         Assert.True(File.Exists(Path.Combine(Server, "resource_packs", "Shared", "manifest.json")));
+    }
+
+    [Fact]
+    public void A_world_of_Minecraft_Preview_is_recognised()
+    {
+        WorldArchive With(int[]? version) => WorldImport.Inspect(File_("p.mcworld", Zip([.. WorldFiles()[1..], ("level.dat", LevelDat(openedWith: version))])));
+        Assert.Equal(("1.26.70.26", true), With([1, 26, 70, 26, 1]).OpenedWith);
+        Assert.Equal(("1.26.71.1", false), With([1, 26, 71, 1, 0]).OpenedWith);
+        Assert.Null(With(null).OpenedWith);
+        Assert.Null(With([1, 26]).OpenedWith);
+        Assert.Equal(-42, With([1, 26, 70, 26, 1]).Seed); // what comes after and before the list is still read
+        Assert.NotEmpty(With([1, 26, 70, 26, 1]).Settings);
     }
 
     [Fact]

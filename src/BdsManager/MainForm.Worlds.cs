@@ -814,6 +814,6 @@ public sealed partial class MainForm
         return true;
     }
 
-    private static string PropertiesBackupDirectory(string reason) =>
-        Path.Combine(AppSettings.AppDataDirectory, "backups", DateTime.Now.ToString("yyyyMMdd-HHmmss") + "-" + reason);
+    private string PropertiesBackupDirectory(string reason) =>
+        Path.Combine(SettingsBackupsDirectory, DateTime.Now.ToString("yyyyMMdd-HHmmss") + "-" + reason);
 }

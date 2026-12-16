@@ -21,6 +21,13 @@ public sealed partial class MainForm
         var keeps = Directory.Exists(worlds) || ProtectedFiles.All.Any(f => File.Exists(Path.Combine(folder, f)))
             ? T("\n\nWorlds and settings files already in the folder are kept.")
             : "";
+        // Worlds in the folder decide which version it gets; otherwise the user does.
+        var wasPreview = PreviewServers.Contains(_settings.PreviewServers, folder);
+        var release = new TaskDialogRadioButton(T("Official release (recommended)")) { Checked = !wasPreview };
+        var preview = new TaskDialogRadioButton(T("Preview (beta): only for players with Minecraft Preview")) { Checked = wasPreview };
+        var ask = LevelDat.ListWorlds(worlds).Count == 0;
+        if (ask) keeps += T("\n\nWhich version do you want?");
+        else if (wasPreview) keeps += T("\n\nThis folder is for a Preview server, so the Preview version is installed.");
         var setUp = new TaskDialogButton(T("Download and Set Up"));
         var otherButton = new TaskDialogButton(other);
         var page = new TaskDialogPage
@@ -38,7 +45,13 @@ public sealed partial class MainForm
             DefaultButton = setUp,
             AllowCancel = true,
         };
+        if (ask)
+        {
+            page.RadioButtons.Add(release);
+            page.RadioButtons.Add(preview);
+        }
         var choice = Prompt.Show(this, page);
+        if (choice == setUp && ask) SetPreviewServer(folder, preview.Checked);
         return choice == setUp ? SetupChoice.SetUp : choice == otherButton ? SetupChoice.Other : SetupChoice.Cancel;
     }
 
@@ -106,7 +119,7 @@ public sealed partial class MainForm
             Log($"Setting up Bedrock Dedicated Server in {dir}…");
 
             SetStatus(T("Checking minecraft.net for the latest version…"), marquee: true);
-            var release = await UpdateChecker.GetLatestAsync(Http);
+            var release = await UpdateChecker.GetLatestAsync(Http, ServerIsPreview);
             _latest = release;
             RefreshVersions();
 
@@ -124,7 +137,7 @@ public sealed partial class MainForm
         if (installed == null) return;
 
         RefreshAll();
-        SetStatus(T($"Bedrock Dedicated Server {installed.VersionText} is set up."), percent: 100);
+        SetStatus(T($"Bedrock Dedicated Server {installed.DisplayText} is set up."), percent: 100);
         await ShowSetupCompleteAsync(installed, started);
     }
 
@@ -143,7 +156,7 @@ public sealed partial class MainForm
         var start = new TaskDialogButton(T("Start Server"));
         var page = new TaskDialogPage
         {
-            Heading = T($"Bedrock Dedicated Server {release.VersionText} is installed and ready"),
+            Heading = T($"Bedrock Dedicated Server {release.DisplayText} is installed and ready"),
             Text = T($"The server is set up in:\n{dir}\n\n") +
                    (started
                        ? T("It was started once in the background to create its settings and permission files, then stopped.") +

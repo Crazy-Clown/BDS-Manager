@@ -4,7 +4,7 @@ namespace BdsManager;
 
 /// <summary>A world of Minecraft on this PC.</summary>
 /// <param name="Folder">Its folder, which Minecraft names with random characters.</param>
-/// <param name="Preview">It belongs to Minecraft Preview.</param>
+/// <param name="Preview">Minecraft Preview last opened it, or it is in its folder and the version isn't noted.</param>
 /// <param name="Owner">The other Windows user it belongs to, or null for the one who is signed in.</param>
 public sealed record LocalWorld(string Folder, string Name, DateTime? LastPlayed, string? GameMode, long Size, bool Preview, string? Owner = null);
 
@@ -89,7 +89,7 @@ public static class LocalWorlds
             var name = WorldImport.NameOf(File.Exists(nameFile) ? File.ReadAllText(nameFile, Encoding.UTF8) : "", level, Path.GetFileName(folder));
             return new LocalWorld(folder, name, LevelDat.ToDetails(level).LastPlayed,
                 WorldImport.Gameplay(level).GetValueOrDefault(NewWorldDialog.GameMode),
-                new DirectoryInfo(folder).EnumerateFiles("*", SearchOption.AllDirectories).Sum(f => f.Length), preview);
+                new DirectoryInfo(folder).EnumerateFiles("*", SearchOption.AllDirectories).Sum(f => f.Length), LevelDat.OpenedWith(level)?.Preview ?? preview);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or OverflowException)
         {

@@ -25,6 +25,48 @@ public sealed class UpdateCheckerTests
     }
 
     [Fact]
+    public void A_preview_server_gets_the_preview_version_with_a_name_of_its_own()
+    {
+        var release = UpdateChecker.ParseLinksJson(SampleJson, preview: true);
+        Assert.NotNull(release);
+        Assert.True(release.Preview);
+        Assert.Equal("1.27.0.22", release.VersionText);
+        Assert.Contains("/bin-win-preview/bedrock-server-1.27.0.22.zip", release.DownloadUrl.AbsoluteUri);
+        Assert.Equal("bedrock-server-preview-1.27.0.22.zip", release.FileName);
+
+        Assert.Equal(release, UpdateChecker.FromFileName(release.FileName, preview: true));
+        Assert.Null(UpdateChecker.FromFileName(release.FileName, preview: false)); // never offered to a full release
+        Assert.Null(UpdateChecker.FromFileName("bedrock-server-1.26.70.3.zip", preview: true));
+        Assert.Equal("1.26.70.3", UpdateChecker.FromFileName("bedrock-server-1.26.70.3.zip", preview: false)?.VersionText);
+    }
+
+    [Fact]
+    public void A_preview_server_gets_a_folder_of_its_own()
+    {
+        var root = Directory.CreateTempSubdirectory("bds-preview-").FullName;
+        try
+        {
+            var server = Directory.CreateDirectory(Path.Combine(root, "Server")).FullName;
+            var suggested = PreviewServers.Suggest(server + "\\");
+            Assert.Equal(Path.Combine(root, PreviewServers.FolderName), suggested);
+            Directory.CreateDirectory(suggested!);
+            Assert.Equal(suggested, PreviewServers.Suggest(server)); // empty, so still free
+            File.WriteAllText(Path.Combine(suggested!, "a.txt"), "a");
+            Assert.Equal(suggested + " (2)", PreviewServers.Suggest(server));
+
+            Assert.Equal(server, PreviewServers.PlaceIn(server));
+            Assert.Equal(suggested + " (2)", PreviewServers.PlaceIn(root)); // has files, so a new folder inside it
+            Assert.True(PreviewServers.Overlap(Path.Combine(server, "worlds"), server));
+            Assert.True(PreviewServers.Overlap(root, server));
+            Assert.False(PreviewServers.Overlap(server + " 2", server));
+            Assert.True(PreviewServers.Contains([server], server.ToUpperInvariant() + "\\"));
+            Assert.False(PreviewServers.Contains([server], null));
+            Assert.Null(PreviewServers.Suggest(Path.GetPathRoot(root)!));
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    [Fact]
     public void Returns_null_when_windows_link_missing() =>
         Assert.Null(UpdateChecker.ParseLinksJson("""{"result":{"links":[]}}"""));
 

@@ -7,7 +7,12 @@ public sealed partial class MainForm
     private readonly OreButton _resetSettingsButton = new() { Text = T("Reset to Defaults…"), AutoSize = true };
     private readonly OreButton _restoreSettingsButton = new() { Text = T("Restore Settings…"), AutoSize = true };
 
-    private static string SettingsBackupsDirectory => Path.Combine(AppSettings.AppDataDirectory, "backups");
+    /// <summary>Where the saved settings files of the server are kept. A Preview server has its own place, so the two are never mixed.</summary>
+    private string ServerDataDirectory => ServerIsPreview ? PreviewDataDirectory : AppSettings.AppDataDirectory;
+
+    private static string PreviewDataDirectory => Path.Combine(AppSettings.AppDataDirectory, "preview");
+
+    private string SettingsBackupsDirectory => Path.Combine(ServerDataDirectory, "backups");
 
     private OreSection BuildSettingsGroup()
     {
@@ -78,7 +83,7 @@ public sealed partial class MainForm
             var plan = Plan(backup, wanted);
             RememberWorldSettings();
             var saved = PropertiesBackupDirectory("restore-settings");
-            await Task.Run(() => SettingsReset.Replace(plan.Contents, dir, AppSettings.AppDataDirectory, saved, asShipped: false));
+            await Task.Run(() => SettingsReset.Replace(plan.Contents, dir, ServerDataDirectory, saved, asShipped: false));
             RememberWorldSettings();
             Log($"Restored {string.Join(", ", plan.Contents.Keys)} from {backup.Folder}: " +
                 string.Join(", ", plan.Changes.Select(c => $"{c.What}: {c.Now} → {c.After}")) + $". Previous files backed up to {saved}");
@@ -145,7 +150,7 @@ public sealed partial class MainForm
                 stopped = true;
             }
             var backup = PropertiesBackupDirectory("reset-settings");
-            await Task.Run(() => SettingsReset.Reset(zipPath, dir, files, AppSettings.AppDataDirectory, backup));
+            await Task.Run(() => SettingsReset.Reset(zipPath, dir, files, ServerDataDirectory, backup));
             RememberWorldSettings();
             if (files.Contains(PlayerLists.PermissionsFile) && WaitingPermissions.Clear(_settings.WaitingPermissions, dir)) SaveSettings();
             Log($"Reset to the server's defaults: {string.Join(", ", files)}. Previous files backed up to {backup}");
@@ -179,9 +184,9 @@ public sealed partial class MainForm
     private async Task<string> GetInstalledPackageAsync()
     {
         var release = _settings.InstalledVersion is { Length: > 0 } version
-            ? UpdateChecker.FromUrl($"https://www.minecraft.net/bedrockdedicatedserver/bin-win/bedrock-server-{version}.zip")
+            ? UpdateChecker.FromVersion(version, ServerIsPreview)
             : null;
-        release ??= await UpdateChecker.GetLatestAsync(Http);
+        release ??= await UpdateChecker.GetLatestAsync(Http, ServerIsPreview);
         var kept = Path.Combine(AppSettings.DownloadsDirectory, release.FileName);
         return File.Exists(kept) && Downloader.IsServerPackage(kept) ? kept : await DownloadReleaseAsync(release);
     }

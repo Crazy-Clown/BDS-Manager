@@ -450,7 +450,7 @@ public sealed partial class MainForm
             };
             if (plan.Action != ImportAction.Skip && m.MinEngineVersion is { } engine && Version.TryParse(engine, out var needs) &&
                 Version.TryParse(_settings.InstalledVersion, out var have) && have < needs)
-                line += T($"\n   Needs Minecraft {engine} or newer; this server is {_settings.InstalledVersion}.");
+                line += T($"\n   Needs Minecraft {engine} or newer; this server is {InstalledText}.");
             lines.Add(line);
         }
         if (toImport.Count > 0)

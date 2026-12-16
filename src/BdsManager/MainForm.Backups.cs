@@ -222,13 +222,17 @@ public sealed partial class MainForm
     /// <summary>The folder that holds "world_backups": the chosen folder, or BDS Manager's Data folder by default.</summary>
     private string BackupLocation => _settings.BackupLocation ?? AppSettings.AppDataDirectory;
 
-    /// <summary>"&lt;chosen folder or Data folder&gt;\world_backups".</summary>
-    private string? BackupRoot => Path.Combine(BackupLocation, WorldBackup.FolderName);
+    /// <summary>"&lt;chosen folder or Data folder&gt;\world_backups", or world_backups_preview.</summary>
+    private string? BackupRoot => Path.Combine(BackupLocation, BackupFolderName);
+
+    /// <summary>The worlds of a Preview server have a backups folder of their own.</summary>
+    private string BackupFolderName => ServerIsPreview ? WorldBackup.PreviewFolderName : WorldBackup.FolderName;
 
     private void RefreshBackupUi()
     {
         _backupFolderBox.Text = BackupRoot;
-        _lastBackupLabel.Text = _settings.LastBackup is { } last ? T($"Last backup: {last:g}") : T("No backups yet");
+        if (_backupListGroup != null) _backupListGroup.Text = ServerIsPreview ? T("Saved backups (Preview worlds)") : T("Saved backups");
+        _lastBackupLabel.Text = (ServerIsPreview ? _settings.LastPreviewBackup : _settings.LastBackup) is { } last ? T($"Last backup: {last:g}") : T("No backups yet");
         _backupNowButton.Enabled = _changeBackupFolderButton.Enabled = !_busy && ServerDirectory != null;
         _openBackupFolderButton.Enabled = BackupRoot != null;
         _refreshBackupsButton.Enabled = BackupRoot != null;
@@ -239,7 +243,7 @@ public sealed partial class MainForm
     {
         using var dialog = new FolderBrowserDialog
         {
-            Description = T($"Choose where to keep backups. A \"{WorldBackup.FolderName}\" folder is created inside it."),
+            Description = T($"Choose where to keep backups. A \"{BackupFolderName}\" folder is created inside it."),
             UseDescriptionForTitle = true,
             ShowNewFolderButton = true,
             SelectedPath = BackupLocation,
@@ -249,8 +253,7 @@ public sealed partial class MainForm
         var chosen = dialog.SelectedPath;
         // Picking the "world_backups" folder itself shouldn't nest another one inside it.
         var picked = Path.GetFileName(Path.TrimEndingDirectorySeparator(chosen));
-        if (picked.Equals(WorldBackup.FolderName, StringComparison.OrdinalIgnoreCase) ||
-            picked.Equals(WorldBackup.LegacyFolderName, StringComparison.OrdinalIgnoreCase))
+        if (BackupTransfer.IsBackupsFolder(picked))
             chosen = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(chosen)) ?? chosen;
 
         _settings.BackupLocation = chosen;
@@ -287,7 +290,7 @@ public sealed partial class MainForm
     /// </summary>
     private void KeepExistingServerFolderBackups()
     {
-        if (_settings.BackupLocation != null || ServerDirectory is not { } dir) return;
+        if (_settings.BackupLocation != null || ServerIsPreview || ServerDirectory is not { } dir) return;
         if (!HasFiles(Path.Combine(dir, WorldBackup.FolderName)) && !HasFiles(Path.Combine(dir, WorldBackup.LegacyFolderName))) return;
 
         _settings.BackupLocation = dir;
@@ -450,7 +453,8 @@ public sealed partial class MainForm
 
             if (isActive)
             {
-                _settings.LastBackup = DateTime.Now;
+                if (ServerIsPreview) _settings.LastPreviewBackup = DateTime.Now;
+                else _settings.LastBackup = DateTime.Now;
                 SaveSettings();
             }
             var what = result.Type == BackupType.Full

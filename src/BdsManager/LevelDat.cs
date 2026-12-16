@@ -75,7 +75,7 @@ public static class LevelDat
         }
     }
 
-    /// <summary>All top-level numbers (as long) and texts (as string) in level.dat. Reads it to the end, so a damaged file throws.</summary>
+    /// <summary>All top-level numbers (as long), texts (as string) and lists of whole numbers (as int[]) in level.dat. Reads it to the end, so a damaged file throws.</summary>
     public static Dictionary<string, object> ReadValues(Stream stream)
     {
         using var reader = new BinaryReader(stream, Encoding.UTF8, leaveOpen: true);
@@ -95,11 +95,26 @@ public static class LevelDat
                 case 3: values[name] = (long)reader.ReadInt32(); break;
                 case TagLong: values[name] = reader.ReadInt64(); break;
                 case 8: values[name] = ReadName(reader); break;
+                case 9:
+                    var elements = reader.ReadByte();
+                    var count = reader.ReadInt32();
+                    if (elements == 3 && count is >= 0 and <= 64) values[name] = Enumerable.Range(0, count).Select(_ => reader.ReadInt32()).ToArray();
+                    else for (var i = 0; i < count; i++) Skip(reader, elements, depth: 1);
+                    break;
                 default: Skip(reader, type, depth: 0); break;
             }
         }
         return values;
     }
+
+    /// <summary>
+    /// The version of Minecraft that last opened the world, and whether that was a beta or Minecraft Preview: the fifth number
+    /// of "lastOpenedWithVersion" is then 1. Null if it isn't noted.
+    /// </summary>
+    public static (string Version, bool Preview)? OpenedWith(IReadOnlyDictionary<string, object> values) =>
+        values.TryGetValue("lastOpenedWithVersion", out var v) && v is int[] { Length: >= 5 } n && n.Any(part => part != 0)
+            ? (string.Join('.', n.Take(4)), n[4] != 0)
+            : null;
 
     public static LevelDetails ToDetails(IReadOnlyDictionary<string, object> values) =>
         new(values.TryGetValue("RandomSeed", out var seed) && seed is long s ? s : null,

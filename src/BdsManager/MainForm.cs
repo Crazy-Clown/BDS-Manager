@@ -113,12 +113,16 @@ public sealed partial class MainForm : OreForm
         LangForms.Remember(this, _tray.ContextMenuStrip!, _worldMenu, _worldListMenu);
         RefreshAll();
         ApplyBackupSchedule();
-        Task.Run(() => SettingsBackups.Prune(SettingsBackupsDirectory));
+        Task.Run(() =>
+        {
+            SettingsBackups.Prune(Path.Combine(AppSettings.AppDataDirectory, "backups"));
+            SettingsBackups.Prune(Path.Combine(PreviewDataDirectory, "backups"));
+        });
         Log($"BDS Manager {Application.ProductVersion.Split('+')[0]} started.");
         if (updated) Log("BDS Manager was updated.");
         if (Lang.StartNote is { } languageNote) Log(languageNote);
         if (_pending != null)
-            Log($"Version {_pending.Release.VersionText} is downloaded but not installed. Use \"Install downloaded {_pending.Release.VersionText}\" when ready.");
+            Log($"Version {_pending.Release.DisplayText} is downloaded but not installed. Use \"Install downloaded {_pending.Release.DisplayText}\" when ready.");
         if (AppSettings.DataFolderNote is { } dataNote) Log(dataNote);
         Log($"Settings and downloads are kept in {AppSettings.AppDataDirectory}");
         Log($"This log is also saved to {_activityLog.TodayPath} (one file per day, kept for {ActivityLog.DaysToKeep} days).");
@@ -507,6 +511,7 @@ public sealed partial class MainForm : OreForm
         }
         UseServerFolder(folder);
         if (setUp) await SetUpServerAsync();
+        else if (LooksLikePreview) ConfirmLooksLikePreview();
     }
 
     /// <summary>Makes <paramref name="folder"/> the server folder and refreshes everything shown.</summary>
@@ -514,6 +519,9 @@ public sealed partial class MainForm : OreForm
     {
         _settings.ServerDirectory = folder;
         _settings.InstalledVersion = DetectInstalledVersion(folder);
+        // Preview servers and full releases have their own updates.
+        if (_latest?.Preview != ServerIsPreview) _latest = null;
+        _autoInstallTarget = null;
         _pending = null;
         FindPendingDownload();
         SaveSettings();
@@ -574,13 +582,15 @@ public sealed partial class MainForm : OreForm
         try
         {
             if (userInitiated) SetStatus(T("Checking minecraft.net for the latest version…"), marquee: true);
-            _latest = await UpdateChecker.GetLatestAsync(Http);
+            var latest = await UpdateChecker.GetLatestAsync(Http, ServerIsPreview);
+            if (latest.Preview != ServerIsPreview) return; // another server folder was chosen meanwhile
+            _latest = latest;
             _settings.LastUpdateCheck = DateTime.Now;
             SaveSettings();
             RefreshVersions();
             if (IsUpdateAvailable())
             {
-                Log($"Update available: {_settings.InstalledVersion} → {_latest.VersionText}");
+                Log($"Update available: {InstalledText} → {_latest.DisplayText}");
                 if (!userInitiated && AutoInstallOn)
                 {
                     QueueAutoInstall(_latest); // installs by itself once no players have been online for the chosen time
@@ -593,12 +603,12 @@ public sealed partial class MainForm : OreForm
                     await OfferUpdateAsync(); // asks now, or via a notification if BDS Manager is in the tray
                 else if (!Visible)
                     _tray.ShowBalloonTip(5000, T("Bedrock server update available"),
-                        T($"Version {_latest.VersionText} is available (installed: {_settings.InstalledVersion}). Click to open BDS Manager."),
+                        T($"Version {_latest.DisplayText} is available (installed: {InstalledText}). Click to open BDS Manager."),
                         ToolTipIcon.Info);
             }
             else if (userInitiated)
             {
-                Log($"Latest version on minecraft.net: {_latest.VersionText}");
+                Log($"Latest version on minecraft.net: {_latest.DisplayText}");
                 SetStatus(T("Idle"));
                 reinstall = OfferReinstall(_latest);
             }
@@ -626,9 +636,9 @@ public sealed partial class MainForm : OreForm
         var page = new TaskDialogPage
         {
             Caption = "BDS Manager",
-            Heading = unknown ? T($"The latest server on minecraft.net is version {latest.VersionText}")
-                : _server.IsRunning || HasExternalServer() ? T($"The server is already running the latest version, {_settings.InstalledVersion}")
-                : T($"Your server is already on the latest version, {_settings.InstalledVersion}"),
+            Heading = unknown ? T($"The latest server on minecraft.net is version {latest.DisplayText}")
+                : _server.IsRunning || HasExternalServer() ? T($"The server is already running the latest version, {InstalledText}")
+                : T($"Your server is already on the latest version, {InstalledText}"),
             Text = unknown
                 ? T("BDS Manager doesn't know which version your server has yet; it finds out the next time the server starts. " +
                     "You can also download and install the latest version now.")
@@ -693,7 +703,7 @@ public sealed partial class MainForm : OreForm
         {
             _updateOfferWaiting = true;
             _tray.ShowBalloonTip(10000, T("Bedrock server update available"),
-                T($"Version {latest.VersionText} is available (installed: {_settings.InstalledVersion}). Click here to update."),
+                T($"Version {latest.DisplayText} is available (installed: {InstalledText}). Click here to update."),
                 ToolTipIcon.Info);
             return;
         }
@@ -706,12 +716,12 @@ public sealed partial class MainForm : OreForm
         var page = new TaskDialogPage
         {
             Caption = "BDS Manager",
-            Heading = T($"Bedrock Dedicated Server {latest.VersionText} is available"),
+            Heading = T($"Bedrock Dedicated Server {latest.DisplayText} is available"),
             Text = serverRunning
-                ? T($"You have version {_settings.InstalledVersion}.\n\n" +
+                ? T($"You have version {InstalledText}.\n\n" +
                     "Update now? BDS Manager will download it, stop the server safely, and install it. Your worlds are never " +
                     "touched, and you can choose which settings files to keep before anything is installed.")
-                : T($"You have version {_settings.InstalledVersion}.\n\n" +
+                : T($"You have version {InstalledText}.\n\n" +
                     "Update now? BDS Manager will download it and install it. Your worlds are never touched, and you can " +
                     "choose which settings files to keep before anything is installed."),
             Icon = TaskDialogIcon.Information,
@@ -720,7 +730,7 @@ public sealed partial class MainForm : OreForm
         };
         if (Prompt.Show(this, page) != update)
         {
-            Log($"Update to {latest.VersionText} postponed. Click Update Available on the Server page when you're ready.");
+            Log($"Update to {latest.DisplayText} postponed. Click Update Available on the Server page when you're ready.");
             return;
         }
 
@@ -731,18 +741,18 @@ public sealed partial class MainForm : OreForm
     }
 
     private bool IsUpdateAvailable() =>
-        _latest != null && Version.TryParse(_settings.InstalledVersion, out var installed) && (installed < _latest.Version || TestForceUpdate);
+        _latest != null && _latest.Preview == ServerIsPreview && Version.TryParse(_settings.InstalledVersion, out var installed) && (installed < _latest.Version || TestForceUpdate);
 
     /// <param name="confirmed">True if the user already chose to reinstall the version they have.</param>
     private Task DownloadAndInstallAsync(bool confirmed = false) => RunUpdateOperationAsync(async () =>
     {
         SetStatus(T("Checking minecraft.net for the latest version…"), marquee: true);
-        var release = await UpdateChecker.GetLatestAsync(Http);
+        var release = await UpdateChecker.GetLatestAsync(Http, ServerIsPreview);
         _latest = release;
         RefreshVersions();
 
         if (!confirmed && Version.TryParse(_settings.InstalledVersion, out var installed) && installed >= release.Version &&
-            Ask(T($"Your server is already on version {_settings.InstalledVersion}, the latest available.\n\n" +
+            Ask(T($"Your server is already on version {InstalledText}, the latest available.\n\n" +
                   $"Download and reinstall it anyway?")) != DialogResult.Yes)
             return;
 
@@ -765,7 +775,7 @@ public sealed partial class MainForm : OreForm
         });
         var zipPath = await Downloader.DownloadAsync(Http, release, AppSettings.DownloadsDirectory, progress);
         Log($"Saved {zipPath}");
-        SetStatus(T($"Downloaded version {release.VersionText}."), percent: 100);
+        SetStatus(T($"Downloaded version {release.DisplayText}."), percent: 100);
         return zipPath;
     }
 
@@ -777,7 +787,7 @@ public sealed partial class MainForm : OreForm
         {
             _pending = null;
             RefreshVersions();
-            Info(T($"The downloaded file for version {pending.Release.VersionText} is missing or damaged. " +
+            Info(T($"The downloaded file for version {pending.Release.DisplayText} is missing or damaged. " +
                    $"Click {_updateButton.Text} on the Server page to download it again."));
             return;
         }
@@ -821,19 +831,19 @@ public sealed partial class MainForm : OreForm
     {
         var serverDir = ServerDirectory!;
         var summary =
-            (justDownloaded ? T($"Bedrock Dedicated Server {release.VersionText} has been downloaded.\n\n") : T($"Bedrock Dedicated Server {release.VersionText} is ready to install.\n\n")) +
+            (justDownloaded ? T($"Bedrock Dedicated Server {release.DisplayText} has been downloaded.\n\n") : T($"Bedrock Dedicated Server {release.DisplayText} is ready to install.\n\n")) +
             T($"Install it now into:\n{serverDir}\n\n" +
               $"If the server is running it will be stopped safely first. World folders are never overwritten.\n\n") +
             T($"Your settings, allowlist and permissions are kept. New settings are added to {ServerProperties.FileName}.");
         if (Ask(summary) != DialogResult.Yes)
         {
             SetPending(release, zipPath);
-            Log($"Install postponed. Click \"Install {release.VersionText}\" when you are ready.");
+            Log($"Install postponed. Click \"Install {release.DisplayText}\" when you are ready.");
             return;
         }
 
         SetStatus(T("Stopping the server…"), marquee: true);
-        if (!await EnsureServerStoppedAsync(serverDir, T($"Installing version {release.VersionText}")))
+        if (!await EnsureServerStoppedAsync(serverDir, T($"Installing version {release.DisplayText}")))
         {
             SetPending(release, zipPath);
             Log("Install cancelled: the server is still running.");
@@ -841,7 +851,7 @@ public sealed partial class MainForm : OreForm
         }
 
         await InstallPackageAsync(release, zipPath, serverDir);
-        if (Ask(T($"The server has been updated to version {release.VersionText}.\n\nStart the server now?")) == DialogResult.Yes)
+        if (Ask(T($"The server has been updated to version {release.DisplayText}.\n\nStart the server now?")) == DialogResult.Yes)
             StartServer();
     }
 
@@ -851,6 +861,7 @@ public sealed partial class MainForm : OreForm
         SetStatus(T("Installing…"), percent: 0);
         _installStarted = true;
         var installLog = new Progress<string>(Log);
+        var dataDir = ServerDataDirectory;
         InstallResult result;
         if (quiet)
         {
@@ -858,17 +869,17 @@ public sealed partial class MainForm : OreForm
             var status = new Progress<InstallProgress>(p =>
                 SetStatus($"{p.StageText}… {p.Percent}%", percent: p.Percent));
             result = await Task.Run(() => ServerInstaller.Install(zipPath, serverDir,
-                AppSettings.AppDataDirectory, status, installLog));
+                dataDir, status, installLog));
         }
         else
-        using (var progressWindow = new InstallProgressForm(release.VersionText, Icon!,
+        using (var progressWindow = new InstallProgressForm(release.DisplayText, Icon!,
                    p => SetStatus($"{p.StageText}… {p.Percent}%", percent: p.Percent)))
         {
             progressWindow.Show(this);
             try
             {
                 result = await Task.Run(() => ServerInstaller.Install(zipPath, serverDir,
-                    AppSettings.AppDataDirectory, progressWindow, installLog));
+                    dataDir, progressWindow, installLog));
                 progressWindow.Flush();
             }
             finally
@@ -881,7 +892,7 @@ public sealed partial class MainForm : OreForm
         _settings.InstalledVersion = release.VersionText;
         SaveSettings();
         RefreshVersions();
-        Log($"Installed version {release.VersionText}: {result.FilesWritten} files written, " +
+        Log($"Installed version {release.DisplayText}: {result.FilesWritten} files written, " +
             $"{result.FilesUnchanged} unchanged files skipped.");
         if (result.Merge is { } merge)
         {
@@ -899,7 +910,7 @@ public sealed partial class MainForm : OreForm
         if (result.FilesRetained.Count > 0) Log("Kept your: " + string.Join(", ", result.FilesRetained));
         if (result.WorldEntriesSkipped.Count > 0) Log($"Skipped {result.WorldEntriesSkipped.Count} world file(s) in the package.");
         Log($"Previous files backed up to {result.BackupDirectory}");
-        SetStatus(T($"Version {release.VersionText} installed."), percent: 100);
+        SetStatus(T($"Version {release.DisplayText} installed."), percent: 100);
     }
 
     private void SetPending(ServerRelease release, string zipPath)
@@ -916,8 +927,7 @@ public sealed partial class MainForm : OreForm
     {
         if (ServerDirectory == null || !Directory.Exists(AppSettings.DownloadsDirectory)) return;
         var newest = Directory.GetFiles(AppSettings.DownloadsDirectory, "bedrock-server-*.zip")
-            .Select(path => (Path: path, Release: UpdateChecker.FromUrl(
-                "https://www.minecraft.net/bedrockdedicatedserver/bin-win/" + Path.GetFileName(path))))
+            .Select(path => (Path: path, Release: UpdateChecker.FromFileName(Path.GetFileName(path), ServerIsPreview)))
             .Where(x => x.Release != null)
             .OrderByDescending(x => x.Release!.Version)
             .FirstOrDefault();
@@ -1269,24 +1279,24 @@ public sealed partial class MainForm : OreForm
     private void RefreshVersions()
     {
         SyncInstalledVersionFromExe();
-        _installedValue.Text = _settings.InstalledVersion ??
+        _installedValue.Text = InstalledText ??
             (ServerDirectory == null ? "—" :
                           File.Exists(Path.Combine(ServerDirectory, ServerInstaller.ServerExe)) ? T("Unknown (start the server once to detect it)") :
              T($"Not installed (no {ServerInstaller.ServerExe} in the server folder)"));
         _latestValue.Text = _latest == null ? T("Not checked yet") :
-            _latest.VersionText +
+            _latest.DisplayText +
             (!IsUpdateAvailable() ? "" :
                                 _autoInstallTarget != null && AutoInstallOn ? T($"   ← update available; installs automatically when no players have been on for {_settings.AutoInstallQuietTime}") :
                 T("   ← update available"));
         _updateButton.Text = IsUpdateAvailable() ? T("Update Available") : T("Check for Updates"); // either way it checks, then offers the update
         _latestValue.ForeColor = IsUpdateAvailable() ? Ore.Green : Ore.Text;
-        _tray.Text = IsUpdateAvailable() ? T($"BDS Manager: update {_latest!.VersionText} available") : "BDS Manager";
+        _tray.Text = IsUpdateAvailable() ? T($"BDS Manager: update {_latest!.DisplayText} available") : ServerIsPreview ? "BDS Manager (Preview)" : "BDS Manager";
 
         // A postponed download stays installable until that version (or newer) is installed.
         if (_pending != null && Version.TryParse(_settings.InstalledVersion, out var installed) &&
             installed >= _pending.Release.Version)
             _pending = null;
-        var pendingText = _pending == null ? "" : T($"Install downloaded {_pending.Release.VersionText}");
+        var pendingText = _pending == null ? "" : T($"Install downloaded {_pending.Release.DisplayText}");
         _installPendingButton.Text = _trayInstallPending.Text = pendingText;
         _installPendingButton.Visible = _trayInstallPending.Visible = _pending != null;
     }
