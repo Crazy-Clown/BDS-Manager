@@ -71,6 +71,23 @@ public sealed class WorldPlayersTests : IDisposable
     }
 
     [Fact]
+    public void A_player_is_known_elsewhere_from_the_lists_or_joins_of_other_worlds_only()
+    {
+        const string here = @"C:\Server\worlds\One", other = @"C:\Server\worlds\Two";
+        var worlds = new Dictionary<string, WorldPlayers>
+        {
+            [here] = new() { Permissions = [new("11111", "member")] },
+            [other] = new() { Permissions = [new("22222", "member")], Allowlist = [new("Alex", "33333", false)] },
+        };
+        var joined = new Dictionary<string, List<string>> { [here] = ["11111", "44444"], [other] = ["44444"] };
+
+        Assert.False(WorldPlayers.KnownElsewhere(worlds, joined, here, "11111"));
+        foreach (var xuid in new[] { "22222", "33333", "44444" }) Assert.True(WorldPlayers.KnownElsewhere(worlds, joined, here, xuid));
+        WorldPlayers.ForgetJoined(joined, other, "44444");
+        Assert.False(WorldPlayers.KnownElsewhere(worlds, joined, here, "44444"));
+    }
+
+    [Fact]
     public void Worlds_are_found_by_folder_whatever_the_case()
     {
         var worlds = new Dictionary<string, WorldPlayers>();

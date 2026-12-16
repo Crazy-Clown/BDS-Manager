@@ -140,17 +140,6 @@ public sealed class PlayerListsTests : IDisposable
     }
 
     [Fact]
-    public void The_player_limit_is_switched_for_several_players_together()
-    {
-        List<AllowlistEntry> entries = [new("Alex", null, true), new("Steve", null, false), new("Noor", null, false)];
-        Assert.True(PlayerLists.ToggleIgnoresLimit(entries, ["alex", "Steve"])); // one of them doesn't have it: on for both
-        Assert.Equal([true, true, false], entries.Select(e => e.IgnoresPlayerLimit));
-        Assert.False(PlayerLists.ToggleIgnoresLimit(entries, ["Alex", "Steve"]));
-        Assert.Equal([false, false, false], entries.Select(e => e.IgnoresPlayerLimit));
-        Assert.Null(PlayerLists.ToggleIgnoresLimit(entries, ["Nobody"]));
-    }
-
-    [Fact]
     public void A_long_list_of_names_is_cut_short()
     {
         Assert.Equal("A, B, C", PlayerLists.NameList(["A", "B", "C"], 3));

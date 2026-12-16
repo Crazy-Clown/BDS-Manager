@@ -762,7 +762,6 @@ public sealed partial class MainForm
             if (portsChanged) await SyncPortsAsync(udp, local, before, values);
         }
         RefreshWorld();
-        _allowlistWindow?.Reload();
         if (quiet) return true;
         if (start)
         {

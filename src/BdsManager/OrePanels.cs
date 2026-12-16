@@ -106,6 +106,14 @@ internal sealed class OreListView : ListView
         if (rest > last.Width) last.Width = rest;
     }
 
+    /// <summary>Narrows the last column before the list gets narrower: afterwards Windows has already added a scroll bar, and leaves it there.</summary>
+    protected override void SetBoundsCore(int x, int y, int width, int height, BoundsSpecified specified)
+    {
+        if (_fitted && IsHandleCreated && Columns.Count > 0 && _lastWidth > 0 && width < Width)
+            Columns[^1].Width = Math.Max(_lastWidth, Columns[^1].Width - (Width - width));
+        base.SetBoundsCore(x, y, width, height, specified);
+    }
+
     protected override void OnClientSizeChanged(EventArgs e)
     {
         base.OnClientSizeChanged(e);

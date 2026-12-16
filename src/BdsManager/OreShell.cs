@@ -20,6 +20,41 @@ internal sealed class OrePage : LiveScrollPanel
     }
 
     public string[] Icon { get; }
+
+    private bool _settling;
+
+    /// <summary>
+    /// Lays the page out once more after its content got another height. Windows Forms decides whether the scroll bar is
+    /// needed before the content has wrapped to the new width, so the bar could stay without need, or be missing.
+    /// </summary>
+    private void Settle()
+    {
+        if (_settling || !IsHandleCreated || !Visible) return;
+        _settling = true;
+        BeginInvoke(() =>
+        {
+            _settling = false;
+            if (!IsDisposed) PerformLayout();
+        });
+    }
+
+    protected override void OnControlAdded(ControlEventArgs e)
+    {
+        base.OnControlAdded(e);
+        if (e.Control != null) e.Control.SizeChanged += (_, _) => Settle();
+    }
+
+    protected override void OnSizeChanged(EventArgs e)
+    {
+        base.OnSizeChanged(e);
+        Settle();
+    }
+
+    protected override void OnVisibleChanged(EventArgs e)
+    {
+        base.OnVisibleChanged(e);
+        Settle();
+    }
 }
 
 /// <summary>Holds the pages and shows one at a time.</summary>

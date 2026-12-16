@@ -441,8 +441,8 @@ public sealed partial class MainForm : OreForm
     /// <summary>Before quitting: asks about permission and allowlist changes that aren't applied yet. False to keep BDS Manager open.</summary>
     private bool ConfirmPlayerChanges()
     {
-        if (_playersPanel is { HasChanges: true } || _allowlistWindow is { HasChanges: true }) ShowMainWindow();
-        return (_playersPanel?.ConfirmLeave() ?? true) && (_allowlistWindow?.ConfirmLeave() ?? true);
+        if (_playersPanel is { HasChanges: true }) ShowMainWindow();
+        return _playersPanel?.ConfirmLeave() ?? true;
     }
 
     /// <summary>

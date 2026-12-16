@@ -43,7 +43,7 @@ The main `server.properties` settings in one form, each with a short explanation
 
 **Permissions**
 
-Turn players into operators, members or visitors, even before they first join; see who is online and who is on the allowlist, and kick players. **Show Allowlist** opens the list of who may join. Worlds can share one allowlist and set of permissions, or each have their own.
+Turn players into operators, members or visitors, even before they first join; see who is online and who is on the allowlist, and kick players. The allowlist is part of the same list. Worlds can share one allowlist and set of permissions, or each have their own.
 
 <img src="docs/screenshots/permissions.png" alt="BDS Manager: Permissions" width="700">
 
@@ -285,7 +285,7 @@ On your router, forward TCP `server-port` and the UDP range to this PC. The **Ro
 ### Permissions: allowlist, players and kicking
 
 The **Permissions** page has two boxes:
-- **Allowlist** shows whether the allowlist is on, with a colored square, and what that means: green when only players on it can join, gray when it's off and anyone can join, orange when it's on but empty, so nobody can join. **Show Allowlist** opens it in its own window; click the button again to close it.
+- **Allowlist** shows whether the allowlist is on, with a colored square, and what that means: green when only players on it can join, gray when it's off and anyone can join, orange when it's on but empty, so nobody can join. The switch turns it on or off (`allow-list` in `server.properties`). The server reads that only when it starts, so BDS Manager offers to restart a running server.
 - **Players** lists everyone BDS Manager knows about, with their **Status**, **XUID**, **Permission** and whether they're on the **Allowlist**. The status is **Online** or **Offline**; online players come first, in bold. If the server runs outside BDS Manager, it is **Unknown**, because BDS Manager can't see who is on it. Players appear here once they join while BDS Manager runs the server, or when they're on the allowlist or in `permissions.json`.
 
 Changes are only marked at first, and saved to the file when you click **Apply Changes**. The previous file is backed up first. If BDS Manager is running the server, it sends `allowlist reload` or `permission reload` so the change applies at once. A server started outside BDS Manager is sent the same command through its console window, if possible; otherwise the change applies at the next start.
@@ -296,13 +296,10 @@ Changes are only marked at first, and saved to the file when you click **Apply C
 - Switch worlds with BDS Manager. If you change `level-name` in `server.properties` yourself, the lists don't follow.
 - If you turn it off, the lists in use stay for all worlds. Those of your other worlds are kept, and come back if you turn it on again.
 
-**Allowlist** (`allowlist.json` in the server folder):
-- Lists each player's gamertag, XUID and whether they ignore the player limit.
-- **Add player:** type an Xbox gamertag. BDS fills in the XUID the first time the player joins, or BDS Manager does straight away if it has seen that player join.
-- **Remove Selected** (or the Delete key) marks the selected players to be removed; click it again (**Keep Selected**) to keep them after all. **Player Limit On/Off** lets the selected players join even when the server is full; if all of them already can, it turns that off.
-- **To select several players,** hold Ctrl and click them, or hold Shift to select a range (Ctrl+A selects everyone). Both buttons then work on all of them at once.
-- **Allowlist on** turns `allow-list` on or off in `server.properties`. This takes effect when the server restarts.
-- **Apply Changes** saves everything that is marked in orange, with one backup and one reload of the server, and closes the window. Closing the window (or quitting) without it asks whether to apply or discard the changes, or to go back to them.
+**Allowlist** (`allowlist.json` in the server folder): the **Allowlist** column of the players list shows who is on it.
+- **To add someone,** type their Xbox gamertag in the **Player** box (or pick a known player), choose a permission and click **Add Player**. BDS fills in the XUID the first time the player joins, or BDS Manager does straight away if it has seen that player join.
+- **Allow** and **Disallow** put the selected players on the allowlist or take them off it. A disallowed player stays in the players list, with **No** in the column, until you remove them with **Remove Player**. The right-click menu has the same as **On the allowlist**.
+- **Ignores player limit,** in the right-click menu, lets a player on the allowlist join even when the server is full. The column then says **Yes (ignores limit)**.
 
 **Players** (permission levels are saved in `permissions.json` in the server folder):
 - Permission levels:
@@ -311,12 +308,13 @@ Changes are only marked at first, and saved to the file when you click **Apply C
   - **Visitor** can only look around.
   - Players not in `permissions.json` get `default-player-permission-level` from `server.properties`, shown as **Default (member)** for example.
 - `permissions.json` only stores XUIDs. BDS Manager shows names for players it knows: those on the allowlist with an XUID, and anyone who joined while BDS Manager ran the server (it reads "Player connected" lines from the console).
-- **Players who haven't joined yet** have no XUID, so their permission waits: choose it as for anyone else (type the gamertag if they aren't in the list) and it is shown as **Visitor (when they join)**, for example. BDS Manager saves it to `permissions.json` the first time they join the server it runs. If the server runs without BDS Manager, that happens once the server has added their XUID to `allowlist.json` and BDS Manager is open. **Remove Permission** forgets a waiting permission.
-- **To add or change someone**, pick a known player or type a gamertag or an XUID, choose a level and click **Modify**. Selecting a row fills these in. **Remove Permission** (or the Delete key) gives the player the default level again.
+- **Players who haven't joined yet** have no XUID, so their permission waits: choose it as for anyone else (type the gamertag if they aren't in the list) and it is shown as **Visitor (when they join)**, for example. BDS Manager saves it to `permissions.json` the first time they join the server it runs. If the server runs without BDS Manager, that happens once the server has added their XUID to `allowlist.json` and BDS Manager is open. **Reset Permission** forgets a waiting permission.
+- **To add or change someone**, pick a known player or type a gamertag or an XUID, choose a level and click **Modify**. Selecting a row fills these in. **Reset Permission** gives the player the default level again.
+- **Remove Player** (or the Delete key) removes the selected players completely: from this list, the allowlist and `permissions.json`, along with a permission waiting for them. They are marked **Will be removed** until you click **Apply Changes**. Online players have to leave or be kicked first. A removed player shows up again if they join later. With separate lists for each world, they are removed from the loaded world only.
 - **Nothing is saved until you click Apply Changes.** Until then the list shows each change in orange, for example **Member → Operator**, and **Discard** forgets them all. **Apply Changes** saves them together, with one backup and one reload of the server. If you go to another page, close the window or quit with changes you haven't applied, BDS Manager asks whether to apply or discard them, or to stay (**Cancel**). Minimizing the window keeps them waiting.
-- **To change several players at once,** select them with Ctrl+click or Shift+click (Ctrl+A selects everyone). The **Player** box then says **Multiple Selected**, and **Modify**, **Remove Permission** and the right-click menu apply to all of them. Kicking is one player at a time.
-- **Right-click a player** to set **Operator**, **Member** or **Visitor**, remove their permission, or kick them.
-- **Kick…** (the button, or the right-click menu) removes an online player from the server, while BDS Manager runs it. It asks for a reason, which the player sees; the reason is optional. It sends, for example, `kick "Steve" Breaking server rules` to the server console. A kicked player can join again unless the allowlist stops them.
+- **To change several players at once,** select them with Ctrl+click or Shift+click (Ctrl+A selects everyone). The **Player** box then says **Multiple Selected**, and **Modify**, **Reset Permission**, **Allow**, **Remove Player** and the right-click menu apply to all of them. Kicking is one player at a time.
+- **Right-click a player** to set **Operator**, **Member** or **Visitor**, reset their permission, put them on the allowlist or take them off it, remove or kick them.
+- **Kick…** (the button, or the right-click menu) removes an online player from the server, while BDS Manager runs it. One window asks for a reason, which the player sees (optional), and whether to take the player off the allowlist too; below that it says whether they can join again. **Kick** then does both at once, without **Apply Changes**: the allowlist is saved first (the previous one is backed up), the player is kicked, and the server reloads the allowlist. Their permission is kept, and they stay in the players list. It sends, for example, `kick "Steve" Breaking server rules` to the server console. A kicked player can join again unless the allowlist is on and they are no longer on it.
 
 ### New worlds
 
@@ -370,7 +368,7 @@ When the server prints a warning or an error (a `WARN` or `ERROR` line in its co
 
 The list starts empty each time the server starts. The warning the server prints on every normal start ("Content logging to console is disabled") isn't shown in the window.
 
-If the server starts with the allowlist on and nobody on it, it prints a warning of several lines. BDS Manager shows one message for that instead: **Add Players** opens the allowlist, and **Turn Off and Restart Server** lets anyone join. The server's own lines stay in the console and the log file.
+If the server starts with the allowlist on and nobody on it, it prints a warning of several lines. BDS Manager shows one message for that instead: **Add Players** opens the Permissions page, and **Turn Off and Restart Server** lets anyone join. The server's own lines stay in the console and the log file.
 
 ### Servers started outside BDS Manager
 
@@ -520,8 +518,8 @@ Run `BDS-Manager.exe --minimized` to start it in the tray, for example from your
 | `src/BdsManager/LevelDat.cs` | Lists worlds and reads each world's seed and last-played time from `level.dat` |
 | `src/BdsManager/NewWorlds.cs` | New worlds waiting to be loaded for the first time |
 | `src/BdsManager/PlayerLists.cs` | Reads and writes `allowlist.json` and `permissions.json` |
-| `src/BdsManager/PlayerWindows.cs` | The Allowlist window |
-| `src/BdsManager/PlayersPanel.cs` | The Players list on the Permissions page, and the Kick reason prompt |
+| `src/BdsManager/IPlayerListHost.cs` | What the players list needs from the main window |
+| `src/BdsManager/PlayersPanel.cs` | The Players list on the Permissions page, and the Kick window |
 | `tests/BdsManager.Tests` | Tests for the installer's safety rules and the update check |
 
 ## Fonts and artwork

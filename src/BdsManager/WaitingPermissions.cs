@@ -6,13 +6,19 @@ namespace BdsManager;
 /// </summary>
 public static class WaitingPermissions
 {
+    /// <summary>
+    /// In place of a level: no permission is waiting, but the player stays in the players list, though neither
+    /// the allowlist nor a permission names them any more.
+    /// </summary>
+    public const string ListedOnly = "default";
+
     /// <summary>Gamertag → level for this server. A copy; gamertags are compared without regard to case.</summary>
     public static Dictionary<string, string> Get(Dictionary<string, Dictionary<string, string>> all, string serverDirectory)
     {
         var found = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         if (KeyOf(all, serverDirectory) is { } key)
             foreach (var (name, level) in all[key])
-                if (PlayerLists.PermissionLevels.Contains(level)) found[name] = level;
+                if (level == ListedOnly || PlayerLists.PermissionLevels.Contains(level)) found[name] = level;
         return found;
     }
 

@@ -114,7 +114,7 @@ public sealed partial class MainForm
         SaveSettings();
 
         LangForms.Switch(to, this, [_tray.ContextMenuStrip!, _worldMenu, _worldListMenu]);
-        foreach (var window in new Form?[] { _allowlistWindow, _warningsForm }.OfType<Form>()) LangForms.Switch(to, window);
+        if (_warningsForm != null) LangForms.Switch(to, _warningsForm);
         ShowLanguage();
         ShowPage();
 
@@ -126,7 +126,6 @@ public sealed partial class MainForm
         RefreshAppUpdate();
         RefreshAbout(evenIfHidden: true);
         _ = RefreshAboutSlowAsync(forcePublicIp: false, evenIfHidden: true);
-        _allowlistWindow?.Reload();
         Log($"Language: {Lang.CurrentName} ({Lang.Current}.json)");
     }
 

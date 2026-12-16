@@ -152,19 +152,6 @@ public static partial class PlayerLists
         return changed;
     }
 
-    /// <summary>
-    /// Turns "ignores player limit" on for these players, or off if all of them have it. Returns what it is now, or null if
-    /// none of them is on the list.
-    /// </summary>
-    public static bool? ToggleIgnoresLimit(List<AllowlistEntry> entries, IReadOnlyCollection<string> names)
-    {
-        var at = Enumerable.Range(0, entries.Count).Where(i => names.Contains(entries[i].Name, StringComparer.OrdinalIgnoreCase)).ToList();
-        if (at.Count == 0) return null;
-        var on = at.Any(i => !entries[i].IgnoresPlayerLimit);
-        foreach (var i in at) entries[i] = entries[i] with { IgnoresPlayerLimit = on };
-        return on;
-    }
-
     /// <summary>"Alex, Steve, Noor", or "Alex, Steve and 12 more" for a long list.</summary>
     public static string NameList(IReadOnlyList<string> names, int most = 10)
     {

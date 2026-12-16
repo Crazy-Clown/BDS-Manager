@@ -98,7 +98,6 @@ public sealed partial class MainForm
             SetBusy(false);
             RefreshAll();
             RefreshPlayers();
-            _allowlistWindow?.Reload();
         }
 
         var result = problem == null ? T("Your settings have been restored.") : T($"The settings could not be restored. Your files are as they were.\n\n{problem}");
@@ -162,7 +161,6 @@ public sealed partial class MainForm
             SetBusy(false);
             RefreshAll(); // the allowlist, permissions and ports shown come from these files
             RefreshPlayers();
-            _allowlistWindow?.Reload();
         }
 
         var result = problem == null

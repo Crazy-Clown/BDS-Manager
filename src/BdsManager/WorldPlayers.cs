@@ -78,8 +78,21 @@ public sealed class WorldPlayers
         return true;
     }
 
+    public static void ForgetJoined(Dictionary<string, List<string>> joined, string worldFolder, string xuid)
+    {
+        if (KeyOf(joined, worldFolder) is { } key) joined[key].Remove(xuid);
+    }
+
     public static IReadOnlySet<string> JoinedIn(Dictionary<string, List<string>> joined, string worldFolder) =>
         KeyOf(joined, worldFolder) is { } key ? joined[key].ToHashSet() : new HashSet<string>();
+
+    /// <summary>True if another world than this one has the player on its lists, or they joined it.</summary>
+    public static bool KnownElsewhere(Dictionary<string, WorldPlayers> worlds, Dictionary<string, List<string>> joined, string? worldFolder, string xuid)
+    {
+        var (here, hereJoined) = worldFolder == null ? (null, null) : (KeyOf(worlds, worldFolder), KeyOf(joined, worldFolder));
+        return joined.Any(j => j.Key != hereJoined && j.Value.Contains(xuid)) ||
+               worlds.Any(w => w.Key != here && (w.Value.Allowlist.Any(a => a.Xuid == xuid) || w.Value.Permissions.Any(p => p.Xuid == xuid)));
+    }
 
     private static string? KeyOf<T>(Dictionary<string, T> worlds, string worldFolder)
     {

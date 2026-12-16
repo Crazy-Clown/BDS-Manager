@@ -36,6 +36,17 @@ public class WaitingPermissionsTests
     }
 
     [Fact]
+    public void A_player_can_stay_listed_without_a_permission()
+    {
+        var all = new Dictionary<string, Dictionary<string, string>>();
+        WaitingPermissions.Change(all, Server, new Dictionary<string, string?> { ["Alex"] = WaitingPermissions.ListedOnly });
+        WaitingPermissions.Change(all, Server, new Dictionary<string, string?> { ["Steve"] = "member" }); // keeps the others
+        Assert.Equal(WaitingPermissions.ListedOnly, WaitingPermissions.Get(all, Server)["alex"]);
+        WaitingPermissions.Change(all, Server, new Dictionary<string, string?> { ["ALEX"] = null });
+        Assert.Equal(["Steve"], WaitingPermissions.Get(all, Server).Keys);
+    }
+
+    [Fact]
     public void Only_players_whose_xuid_is_known_have_joined()
     {
         var waiting = new Dictionary<string, string> { ["alex"] = "visitor", ["Steve"] = "operator" };
