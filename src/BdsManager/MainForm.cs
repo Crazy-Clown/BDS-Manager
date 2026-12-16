@@ -73,7 +73,6 @@ public sealed partial class MainForm : OreForm
     private readonly OreTextBox _commandBox = new() { Anchor = AnchorStyles.Left | AnchorStyles.Right, PlaceholderText = T("Server command, e.g. list or say Hello") };
     private readonly OreButton _sendButton = new() { Text = T("Send"), AutoSize = true };
     private readonly OreCheckBox _darkConsoleBox = new() { Text = T("Dark console"), AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(8, 5, 3, 3) };
-    private readonly OreButton _openLogsButton = new() { Text = T("Open Logs"), AutoSize = true, Margin = new Padding(8, 3, 3, 3) };
 
     // Tray menu items whose state changes
     private readonly ToolStripMenuItem _trayUpdate = new(T("Check for Server Updates"));
@@ -96,7 +95,7 @@ public sealed partial class MainForm : OreForm
         Text = "BDS Manager";
         Icon = _appIcon;
         StartPosition = FormStartPosition.CenterScreen;
-        ClientSize = new Size(1200, 800);
+        ClientSize = new Size(1200, 840);
         MinimumSize = new Size(1080, 660);
 
         BuildLayout();
@@ -121,6 +120,8 @@ public sealed partial class MainForm : OreForm
         if (updated) Log("BDS Manager was updated.");
         foreach (var line in instancesLog) Log(line);
         FollowMoveForWindowsStart();
+        OpenHistory();
+        _ = FillHistoryFromLogsAsync();
         SortBackups(ask: false);
         if (Lang.StartNote is { } languageNote) Log(languageNote);
         if (_pending != null)
@@ -247,29 +248,28 @@ public sealed partial class MainForm : OreForm
         _tabs.Add(TabWith(T("Server"), OreIcons.Server, folderGroup, statusGroup, updateGroup, BuildKeepRunningGroup(), BuildSettingsGroup()));
         _tabs.Add(_consoleTab = new OrePage(T("Console"), OreIcons.Console));
         _tabs.Add(_worldsTab = BuildWorldsTab());
+        _tabs.Add(BuildGameRulesTab());
         _tabs.Add(_permissionsTab = TabWith(T("Permissions"), OreIcons.Permissions, BuildPermissionsGroups()));
         _tabs.Add(_addonsTab = BuildAddonsTab());
         _tabs.Add(_networkTab = TabWith(T("Public Access"), OreIcons.PublicAccess, BuildInternetGroup(), BuildRouterGroup()));
         _tabs.Add(BuildBackupsTab());
+        _tabs.Add(BuildLogsTab());
         _tabs.Add(_aboutTab = BuildAboutTab());
         BuildShell();
 
         // Log and console
-        var logGrid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 4, RowCount = 2 };
+        var logGrid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 2 };
         logGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        logGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         logGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         logGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         logGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         logGrid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         var logFrame = new OreFrame(_logBox);
         logGrid.Controls.Add(logFrame, 0, 0);
-        logGrid.SetColumnSpan(logFrame, 4);
+        logGrid.SetColumnSpan(logFrame, 3);
         logGrid.Controls.Add(_commandBox, 0, 1);
         logGrid.Controls.Add(_sendButton, 1, 1);
         logGrid.Controls.Add(_darkConsoleBox, 2, 1);
-        logGrid.Controls.Add(_openLogsButton, 3, 1);
-        _openLogsButton.Click += (_, _) => OpenLogsFolder();
         _darkConsoleBox.Checked = _settings.DarkConsole;
         ApplyConsoleColours();
         _darkConsoleBox.CheckedChanged += (_, _) =>
@@ -298,8 +298,8 @@ public sealed partial class MainForm : OreForm
     private void ApplyConsoleColours()
     {
         // A read-only TextBox only uses ForeColor when BackColor is set explicitly, which it always is here.
-        _logBox.BackColor = _settings.DarkConsole ? Color.Black : Color.White;
-        _logBox.ForeColor = _settings.DarkConsole ? Color.White : Color.Black;
+        _logBox.BackColor = _logFileBox.BackColor = _settings.DarkConsole ? Color.Black : Color.White;
+        _logBox.ForeColor = _logFileBox.ForeColor = _settings.DarkConsole ? Color.White : Color.Black;
     }
 
     private NotifyIcon BuildTray()
@@ -357,6 +357,7 @@ public sealed partial class MainForm : OreForm
         {
             Log($"Server stopped (exit code {code}).");
             _players.ServerStopped(DateTime.Now);
+            EndVisits();
             _playersPanel?.Reload();
             _loadedWorld = null;
             RefreshServerState();
@@ -436,6 +437,9 @@ public sealed partial class MainForm : OreForm
         _tray.Dispose();
         _checkTimer.Dispose();
         _keepRunningTimer.Dispose();
+        _history?.EveryoneLeft(DateTime.UtcNow);
+        _historyTimer.Dispose();
+        _logSearchTimer.Dispose();
         _exeStatusTimer.Dispose();
         _exePlayersTip.Dispose();
         _backupTimer.Dispose();
@@ -1140,7 +1144,7 @@ public sealed partial class MainForm : OreForm
         {
             ResetServerProblems();
             _server.Start(dir);
-            Log($"Server started (process {_server.ProcessId}).");
+            Log($"Server started (process {_server.ProcessId}, instance \"{_settings.CurrentInstance?.Name}\").");
         }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
         {
@@ -1217,8 +1221,11 @@ public sealed partial class MainForm : OreForm
 
     private void OnServerOutput(string line)
     {
+        var (refusedRule, quiet) = NoteGameRules(line);
+        if (quiet) return; // only for the Game Rules page
         AppendLog(line);
-        if (ServerProblems.Parse(line, DateTime.Now) is { } problem) ReportServerProblem(problem);
+        if (!refusedRule && ServerProblems.Parse(line, DateTime.Now) is { } problem) ReportServerProblem(problem);
+        NoteVisit(line); // before the list of players is shown again
         RememberPlayer(line);
         // Who is on: for automatic installs (how long nobody has been on) and the players count under the server folder.
         if (_players.OnLine(line, DateTime.Now))
@@ -1236,6 +1243,7 @@ public sealed partial class MainForm : OreForm
         {
             RefreshWorld(); // the world folder now exists
             RefreshExeStatus();
+            RefreshGameRules();
         }
         var m = ServerVersionLine().Match(line);
         if (m.Success && m.Groups["v"].Value != _settings.InstalledVersion)
@@ -1295,6 +1303,7 @@ public sealed partial class MainForm : OreForm
         ShowHeroButton(running);
         ShowWorldStatus();
         ShowAddonWorld();
+        RefreshGameRules();
         _sendButton.Enabled = _commandBox.Enabled = running;
         _newInstanceButton.Enabled = _openInstanceButton.Enabled = _manageInstancesButton.Enabled = !_busy && !_startChecking;
         _resetSettingsButton.Enabled = _restoreSettingsButton.Enabled = !_busy && ServerDirectory != null;

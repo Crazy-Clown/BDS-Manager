@@ -124,6 +124,8 @@ public sealed partial class MainForm
         RefreshPlayers();
         RefreshAddons();
         RefreshAppUpdate();
+        TranslateGameRules();
+        RefreshLogsPage();
         RefreshAbout(evenIfHidden: true);
         _ = RefreshAboutSlowAsync(forcePublicIp: false, evenIfHidden: true);
         Log($"Language: {Lang.CurrentName} ({Lang.Current}.json)");
@@ -168,14 +170,17 @@ public sealed partial class MainForm
         sidebar.Controls.Add(_languageButton, 0, 5);
         sidebar.Controls.Add(_stopAndQuitButton, 0, 6);
 
-        // In a short window the picture makes way for the pages, whose buttons are a little lower too.
+        // In a short window the picture makes way for the pages, whose buttons get lower too.
+        var shown = true; // _scene.Visible is false for as long as the window itself isn't shown
         sidebar.SizeChanged += (_, _) =>
         {
-            var show = sidebar.Height >= LogicalToDeviceUnits(690);
-            if (_scene.Visible == show) return;
-            _scene.Visible = show;
+            var show = sidebar.Height >= LogicalToDeviceUnits(774);
+            // The rows have 232 units beside the pages: they share what is left.
+            var row = show ? LogicalToDeviceUnits(42) : Math.Clamp((sidebar.Height - LogicalToDeviceUnits(234)) / _navigation.Count, LogicalToDeviceUnits(30), LogicalToDeviceUnits(38));
+            foreach (var button in _navigation) button.Height = row;
+            if (shown == show) return;
+            _scene.Visible = shown = show;
             picture.Height = show ? LogicalToDeviceUnits(PictureHeight) : LogicalToDeviceUnits(8);
-            foreach (var button in _navigation) button.Height = LogicalToDeviceUnits(show ? 42 : 38);
         };
 
         var edge = new Panel { Dock = DockStyle.Left, Width = 2, BackColor = Ore.Outline };

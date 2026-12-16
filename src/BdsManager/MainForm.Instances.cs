@@ -164,6 +164,7 @@ public sealed partial class MainForm
             _playersPerWorldBox.Checked = _settings.PlayersPerWorld;
         }
         finally { _showingInstance = false; }
+        OpenHistory();
         _aboutPublicIp = null; // it may be of the other kind
         ShowIpPlaceholder();
         ApplyBackupSchedule();

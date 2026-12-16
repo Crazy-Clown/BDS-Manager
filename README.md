@@ -25,7 +25,7 @@ Shown with a made-up server, players and addresses. The look is inspired by Ore 
 
 **Console**
 
-The server's live console together with BDS Manager's own activity log. Type server commands at the bottom and click **Send**. **Open Logs** opens the daily log files, kept for 30 days.
+The server's live console together with BDS Manager's own activity log. Type server commands at the bottom and click **Send**. The [Logs](#logs-player-history-and-log-files) page has everything from the last 30 days.
 
 <img src="docs/screenshots/console.png" alt="BDS Manager: Console" width="700">
 
@@ -40,6 +40,12 @@ Every world on the server, with its status, seed, when it was created and last p
 The main `server.properties` settings in one form, each with a short explanation and its allowed values: server name, max players, allow list, default permission, texture packs, game mode, difficulty, view and tick distance, ports and more.
 
 <img src="docs/screenshots/edit-world.png" alt="BDS Manager: New World and Edit World" width="700">
+
+**Game Rules**
+
+Every game rule of the loaded world with a description, its value and its default. Search as you type, flip a switch or pick a number, and the running server changes it at once.
+
+<img src="docs/screenshots/game-rules.png" alt="BDS Manager: Game Rules" width="700">
 
 **Permissions**
 
@@ -64,6 +70,12 @@ Everything needed to let friends join over the internet: detect your public IP (
 Back up worlds by hand or on a schedule, even while the server is running. Incremental backups store only what changed since the last one. Restore any saved backup from the list.
 
 <img src="docs/screenshots/backups.png" alt="BDS Manager: Backups" width="700">
+
+**Logs**
+
+Who played when, in which world and for how long, with the total time of each player. The daily log files can be read, filtered and searched here too, or opened in Windows.
+
+<img src="docs/screenshots/logs.png" alt="BDS Manager: Logs" width="700">
 
 **About**
 
@@ -179,7 +191,7 @@ BDS Manager then:
    - **Start Server** starts the server.
    - **Close** closes the message.
 
-The list on the left of the window has eight pages: **Server** (status, updates, core server settings), **Console** (the activity log and server console), **Worlds** (world list, loading, editing and new worlds), **Permissions** (allowlist, player permissions and kicking), **Add-ons** (resource and behavior packs), **Public Access** (making the server reachable online), **Backups** (backup settings, saved backups, restoring) and **About** (an overview of everything at a glance). The server's status, the **START** / **STOP** button and **Stop Server and Quit** stay beside the list whichever page is open. Ctrl+Tab and Ctrl+Shift+Tab go to the next and previous page. The **Console** page uses the whole area for the activity log and server console: type a server command at the bottom and click **Send**. By default the console shows white text on a black background, so it's easier to read. Untick **Dark console** (beside **Send**) for black text on white; the choice is remembered. **Open Logs** opens the `Data\logs` folder, where the console is saved each day (see [Log files and server warnings](#log-files-and-server-warnings)).
+The list on the left of the window has ten pages: **Server** (status, updates, core server settings), **Console** (the activity log and server console), **Worlds** (world list, loading, editing and new worlds), **Game Rules** (the rules of the loaded world), **Permissions** (allowlist, player permissions and kicking), **Add-ons** (resource and behavior packs), **Public Access** (making the server reachable online), **Backups** (backup settings, saved backups, restoring), **Logs** (who played when, and the daily log files) and **About** (an overview of everything at a glance). The server's status, the **START** / **STOP** button and **Stop Server and Quit** stay beside the list whichever page is open. Ctrl+Tab and Ctrl+Shift+Tab go to the next and previous page. The **Console** page uses the whole area for the activity log and server console: type a server command at the bottom and click **Send**. By default the console shows white text on a black background, so it's easier to read. Untick **Dark console** (beside **Send**) for black text on white; the choice is remembered. The console is saved each day, and the **Logs** page shows those files (see [Logs](#logs-player-history-and-log-files)).
 
 ### Preview servers
 
@@ -444,6 +456,33 @@ When you click **Save Changes**, the changed settings are written to `server.pro
 
 Closing the window keeps BDS Manager running in the notification area. Right-click its icon there to open the window, **Check for Server Updates**, **Check for BDS Manager Updates**, or start and stop the server. To quit, right-click the tray icon and choose **Exit**.
 
+### Game rules
+
+The **Game Rules** page shows the rules of the loaded world, such as Keep Inventory, Fire Spread or Random Tick Speed. Each has its name, the id used in commands, what it does, its default and its value now. A rule that differs from Minecraft's default has an orange stripe.
+
+- **Search** filters the list with every letter you type. It looks in the names, ids and descriptions; Esc clears it. The drop-down beside it shows one kind of rule, or only those **changed from the default**.
+- **Switches** are for rules that are on or off. For rules with a number, type it and click **Apply**, or click one of the buttons with common values.
+- Changes are sent to the server as `gamerule` commands and apply at once. The page shows the new value when the server has confirmed it; if the server refuses, the page says why.
+- The server must be running to change rules. While it is stopped, the page shows the rules saved in the world.
+- A `gamerule` command typed on the **Console** page shows on this page too. Changes an operator makes in the game show when you open the page again or click **Refresh**.
+
+BDS Manager never sets rules by itself: they belong to the world and are saved in it. Only the rules your version of the server has are listed. In newer versions, for example, **Player Waypoints** takes the place of **Locator Bar**, and **Invisible Armor** is new.
+
+### Logs: player history and log files
+
+The **Logs** page has two parts, chosen at the top.
+
+**Player history** lists every visit to the server of the open instance, the newest first: the player, the world, when they joined and left, and how long they were on. Choose a player or a world to see only their visits; the line below adds them up.
+
+- The **Permissions** page shows when each player was **last online** and their **total time**. Right-click a player there and choose **Player History** to see their visits.
+- **Export…** saves the visits shown as a `.csv` file, which opens in Excel and other spreadsheets. **Clear History…** deletes the whole history of the instance after asking.
+- **Keep a history of players for** sets how long visits are kept: 30 days, 90 days, 1 year (the default) or without a limit. Turn the switch off to stop adding visits. Both are set for each instance.
+- The first time, the history is filled from the log files of the last 30 days. Those files are shared by all instances, so if you have several, only visits to a world that just one of them has are added.
+- Only visits while BDS Manager runs the server are seen. The time is the time connected, also when a player is idle. If BDS Manager is cut off, by a power cut for example, the visits going on end at the last minute it noted.
+- The history stays on this PC, in `Data\instances\<instance>`. Removing a player on the Permissions page doesn't delete their visits.
+
+**Log files** shows the daily files: pick a day on the left to read it. The drop-down shows everything, only the lines of the server, only those of BDS Manager, or only warnings and errors, and the search box shows only the lines with that text. **Open in Windows** opens the file in the program Windows uses for `.log` files, and **Open Folder** shows them all in File Explorer. The files are shared by all instances; the line "Server started" says which instance it was.
+
 ### Log files and server warnings
 
 Everything shown in the activity and server console is also written to a log file in BDS Manager's data folder: `Data\logs\<date>.log`, for example `Data\logs\2026-12-13.log`. Each day starts a new file, and files older than 30 days are deleted automatically. The first lines of the console say where today's file is.
@@ -587,6 +626,13 @@ Run `BDS-Manager.exe --minimized` to start it in the tray. Add `--start-server` 
 | `src/BdsManager/BackupWorker.cs` | Runs a backup in a separate `--backup-worker` process and reports its progress |
 | `src/BdsManager/BackupProgressForm.cs` | The progress window shown during a manual backup |
 | `src/BdsManager/MainForm.AutoInstall.cs` | Installing updates automatically once no players have been online for the chosen time, and the durations in the Bedrock Server Updater section |
+| `src/BdsManager/MainForm.Logs.cs` | The Logs page, and its log files |
+| `src/BdsManager/MainForm.PlayerHistory.cs` | The player history on the Logs page |
+| `src/BdsManager/PlayerHistory.cs` | Keeps the visits of players to an instance |
+| `src/BdsManager/MainForm.GameRules.cs` | The Game Rules page |
+| `src/BdsManager/GameRuleCard.cs` | One game rule on the page, and the scrolling list of them |
+| `src/BdsManager/GameRules.cs` | The known game rules, the search, and reading the server's answers |
+| `src/BdsManager/LogFiles.cs` | Lists, reads and filters the daily log files, and finds visits in them |
 | `src/BdsManager/MainForm.KeepRunning.cs` | "Keep the server running" on the Server page: restarts after a crash, the daily restart and starting with Windows |
 | `src/BdsManager/CrashRestarts.cs` | Decides whether a server that crashed is started again |
 | `src/BdsManager/RestartSchedule.cs` | Decides when the daily restart happens, and when players are warned |

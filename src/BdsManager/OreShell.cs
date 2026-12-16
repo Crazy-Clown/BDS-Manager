@@ -404,6 +404,27 @@ internal static class OreIcons
         "                ",
     ];
 
+    /// <summary>Three levers at different heights.</summary>
+    public static readonly string[] GameRules =
+    [
+        "                ",
+        "  kk   kk   kk  ",
+        "  gk   gk   gk  ",
+        " GGGk  gk   gk  ",
+        " GHGk  gk  uuuk ",
+        " kkkk  gk  uUuk ",
+        "  gk   gk  kkkk ",
+        "  gk   gk   gk  ",
+        "  gk  yyyk  gk  ",
+        "  gk  yoyk  gk  ",
+        "  gk  kkkk  gk  ",
+        "  gk   gk   gk  ",
+        "  gk   gk   gk  ",
+        "  kk   kk   kk  ",
+        "                ",
+        "                ",
+    ];
+
     public static readonly string[] Permissions =
     [
         "                ",
@@ -481,6 +502,27 @@ internal static class OreIcons
         " BtbbbbbbbbbbtB ",
         " BttttttttttttB ",
         " BBBBBBBBBBBBBB ",
+        "                ",
+    ];
+
+    /// <summary>A written page, for the Logs page.</summary>
+    public static readonly string[] Logs =
+    [
+        "                ",
+        "  llllllllll    ",
+        "  lwwwwwwwwdl   ",
+        "  lwwwwwwwwdll  ",
+        "  lwuuuuwwwdddd ",
+        "  lwwwwwwwwwwwd ",
+        "  lwddddddddwwd ",
+        "  lwwwwwwwwwwwd ",
+        "  lwdddddddwwwd ",
+        "  lwwwwwwwwwwwd ",
+        "  lwrrrrrrwwwwd ",
+        "  lwwwwwwwwwwwd ",
+        "  lwddddddddwwd ",
+        "  lwwwwwwwwwwwd ",
+        "  ddddddddddddd ",
         "                ",
     ];
 

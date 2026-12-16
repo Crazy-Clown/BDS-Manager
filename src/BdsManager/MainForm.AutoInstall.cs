@@ -29,7 +29,6 @@ public sealed partial class MainForm
         AutoSize = true,
         Switch = true,
         Anchor = AnchorStyles.Left,
-        Margin = new Padding(23, 3, 3, 3), // under "Check for updates automatically", as part of it
     };
     private readonly OreNumberBox _quietTimeValue = DurationValueBox(T("Time without players before installing"));
     private readonly OreComboBox _quietTimeUnit = DurationUnitBox(T("Unit for the time without players"));

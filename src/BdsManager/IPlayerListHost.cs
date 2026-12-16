@@ -62,6 +62,12 @@ public interface IPlayerListHost
     /// <summary>Players online now on the server BDS Manager runs, XUID → gamertag.</summary>
     IReadOnlyDictionary<string, string> OnlinePlayers();
 
+    /// <summary>When players were last on and for how long in all, by XUID.</summary>
+    IReadOnlyDictionary<string, PlayerTimes> PlayerTimes();
+
+    /// <summary>Opens the Logs page with the visits of this player.</summary>
+    void ShowHistory(string xuid, string name);
+
     /// <summary>False if the server runs outside BDS Manager, which can't see who is on it then.</summary>
     bool OnlineKnown { get; }
 

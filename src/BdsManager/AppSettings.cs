@@ -92,6 +92,16 @@ public sealed class AppSettings
         set => _dailyRestartWithPlayers = Enum.IsDefined(value) ? value : RestartWithPlayers.Warn;
     }
 
+    /// <summary>Keep the visits of players. See <see cref="PlayerHistory"/>.</summary>
+    public bool KeepPlayerHistory { get; set; } = true;
+
+    /// <summary>After how many days visits are deleted; 0 for never.</summary>
+    public int PlayerHistoryDays { get; set; } = 365;
+
+    /// <summary>The histories were filled from the log files, which is done once.</summary>
+    [AppWide]
+    public bool PlayerHistoryFromLogs { get; set; }
+
     /// <summary>When minecraft.net was last checked successfully (automatically or by Check for Updates).</summary>
     public DateTime? LastUpdateCheck { get; set; }
 

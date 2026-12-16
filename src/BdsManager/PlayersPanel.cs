@@ -12,7 +12,7 @@ internal sealed partial class PlayersPanel : TableLayoutPanel
     private static string NoXuid => T("(set when they first join)");
 
     private readonly IPlayerListHost _host;
-    private readonly OreListView _list = NewList((T("Player"), 150), (T("Status"), 70), ("XUID", 150), (T("Permission"), 120), (T("Allowlist"), 70));
+    private readonly OreListView _list = NewList((T("Player"), 150), (T("Status"), 70), ("XUID", 150), (T("Permission"), 120), (T("Allowlist"), 70), (T("Last online"), 120), (T("Total time"), 90));
     private readonly OreComboBox _player;
     private readonly OreComboBox _level = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 130 };
     private readonly OreButton _set = new() { Text = T("Modify"), AutoSize = true };
@@ -35,6 +35,7 @@ internal sealed partial class PlayersPanel : TableLayoutPanel
     private readonly ToolStripMenuItem _menuLimit = new(T("Ignores player limit"));
     private readonly ToolStripMenuItem _menuDelete = new(T("Remove Player"));
     private readonly ToolStripMenuItem _menuKick = new(T("Kick…"));
+    private readonly ToolStripMenuItem _menuHistory = new(T("Player History"));
     private readonly Dictionary<string, ToolStripMenuItem> _menuLevels = new();
 
     /// <summary>One line of the list. Xuid is null for an allowlist player who hasn't joined yet.</summary>
@@ -102,6 +103,9 @@ internal sealed partial class PlayersPanel : TableLayoutPanel
         _menu.Items.Add(new ToolStripSeparator());
         _menu.Items.Add(_menuDelete);
         _menu.Items.Add(_menuKick);
+        _menu.Items.Add(new ToolStripSeparator());
+        _menu.Items.Add(_menuHistory);
+        _menuHistory.Click += (_, _) => { if (Selected is { Xuid: { } xuid, Name: var name }) _host.ShowHistory(xuid, name); };
         _menuRemove.Click += (_, _) => RemoveSelected();
         _menuAllow.Click += (_, _) => ToggleAllowed();
         _menuLimit.Click += (_, _) => ToggleLimit();
@@ -306,6 +310,7 @@ internal sealed partial class PlayersPanel : TableLayoutPanel
         }
         var known = KnownWithImported();
         var online = _host.OnlinePlayers();
+        var times = _host.PlayerTimes();
 
         if (!_player.DroppedDown)
         {
@@ -407,12 +412,15 @@ internal sealed partial class PlayersPanel : TableLayoutPanel
             foreach (var r in ordered)
             {
                 var changed = Changed.Contains(r.Id);
+                var time = r.Xuid is { } id ? times.GetValueOrDefault(id) : null;
                 var item = new ListViewItem([
                     r.NameKnown ? r.Name : T("(unknown player)"),
                     r.Online ? T("Online") : _host.OnlineKnown ? T("Offline") : T("Unknown"),
                     r.Xuid ?? NoXuid,
                     LevelText(r.Id, defaultLevel),
                     AllowText(r.Id),
+                    r.Online ? T("Online now") : time?.LastSeen.ToLocalTime().ToString("g", System.Globalization.CultureInfo.CurrentCulture) ?? "—",
+                    time == null ? "—" : SystemSummary.FormatDuration(time.Total),
                 ]) { Tag = r };
                 if (r.Online) item.Font = new Font(_list.Font, FontStyle.Bold);
                 if (changed) item.ForeColor = Ore.Orange;
@@ -546,6 +554,7 @@ internal sealed partial class PlayersPanel : TableLayoutPanel
         _menuLimit.Enabled = canSet && named.Any(r => AllowOf(r.Id) != Allowed.No);
         _menuLimit.Checked = _menuLimit.Enabled && named.Where(r => AllowOf(r.Id) != Allowed.No).All(r => AllowOf(r.Id) == Allowed.Always);
         _menuDelete.Enabled = canSet;
+        _menuHistory.Enabled = Selected is { Xuid: not null };
         _menuKick.Enabled = Selected is { Online: true } && _host.CanKick;
         _menuKick.Text = Selected is not { } row ? T("Kick… (one player at a time)") : row.Online ? T($"Kick {row.Name}…") : T("Kick… (only online players)");
         _menu.Show(_list, at);
