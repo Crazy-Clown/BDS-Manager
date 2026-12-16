@@ -1,19 +1,32 @@
-using System.Text.Json;
-
 namespace BdsManager;
 
 /// <summary>Settings remembered between runs, stored in settings.json in the Data folder next to BDS-Manager.exe.</summary>
 public sealed class AppSettings
 {
+    [AppWide]
     public string? ServerDirectory { get; set; }
 
+    /// <summary>Every instance BDS Manager knows. Null in settings from before there were instances.</summary>
+    [AppWide]
+    public List<Instance>? Instances { get; set; }
+
+    /// <summary>The loaded instance.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Instance? CurrentInstance => Instances is { } all ? BdsManager.Instances.Find(all, ServerDirectory) : null;
+
+    /// <summary>World folders in "world_backups" that the user chose to leave where they are, instead of giving them to an instance.</summary>
+    [AppWide]
+    public List<string> BackupsLeft { get; set; } = [];
+
     /// <summary>The language: the name of a file in Data\languages without .json. Empty: the language of Windows.</summary>
+    [AppWide]
     public string Language { get; set; } = "";
 
     /// <summary>Version last installed into <see cref="ServerDirectory"/> by this utility (or detected).</summary>
     public string? InstalledVersion { get; set; }
 
     /// <summary>The server folders with the Preview version of the server (see <see cref="BdsManager.PreviewServers"/>).</summary>
+    [AppWide]
     public List<string> PreviewServers { get; set; } = [];
 
     /// <summary>
@@ -57,9 +70,11 @@ public sealed class AppSettings
     public DateTime? LastUpdateCheck { get; set; }
 
     /// <summary>"Automatic updates" on the About page: look for a new BDS Manager on GitHub at start-up and every 24 hours. On by default.</summary>
+    [AppWide]
     public bool CheckForAppUpdates { get; set; } = true;
 
     /// <summary>When GitHub was last checked successfully for a new BDS Manager.</summary>
+    [AppWide]
     public DateTime? LastAppUpdateCheck { get; set; }
 
     /// <summary>Folder chosen for backups; a "world_backups" folder is created inside it. Null means BDS Manager's Data folder (before 2.1 it meant the server folder; existing backups there are kept by setting this to the server folder).</summary>
@@ -82,10 +97,11 @@ public sealed class AppSettings
     /// The activity and server console colours: true (the default) for white text on black, false for the usual
     /// black text on white. Set with the Dark console box under the console.
     /// </summary>
+    [AppWide]
     public bool DarkConsole { get; set; } = true;
 
     public DateTime? LastBackup { get; set; }
-    /// <summary>The same for the worlds of a Preview server.</summary>
+    /// <summary>The same for the worlds of a Preview server, from before there were instances. Read only, to bring it across.</summary>
     public DateTime? LastPreviewBackup { get; set; }
 
     /// <summary>Public UDP port range last applied to server.properties, e.g. "19135-19155".</summary>
@@ -107,13 +123,17 @@ public sealed class AppSettings
     /// <summary>When the public IP was last looked up automatically.</summary>
     public DateTime? LastPublicIpCheck { get; set; }
 
-    /// <summary>Ports in the firewall rules BDS Manager last created, and when.</summary>
+    /// <summary>Ports in the firewall rules BDS Manager last created, and when. This PC has one set of them, for the program they name.</summary>
+    [AppWide]
     public int? FirewallTcpPort { get; set; }
 
+    [AppWide]
     public string? FirewallUdpPorts { get; set; }
 
+    [AppWide]
     public string? FirewallProgram { get; set; }
 
+    [AppWide]
     public DateTime? FirewallUpdated { get; set; }
 
     /// <summary>
@@ -215,35 +235,14 @@ public sealed class AppSettings
 
     public static string DownloadsDirectory => Path.Combine(AppDataDirectory, "downloads");
 
-    /// <summary>
-    /// Copies of server.properties saved before an automatic public IP update. Kept apart from the "backups" folder,
-    /// whose oldest folders are removed after each install, so these never push out an install backup. Never pruned.
-    /// </summary>
-    public static string PublicIpBackupsDirectory => Path.Combine(AppDataDirectory, "public-ip-backups");
+    /// <summary>Where new instances go: a folder next to BDS-Manager.exe, or in the data folder if that can't be written to.</summary>
+    public static string InstancesDirectory => Path.Combine(AppDataDirectory == FallbackDataDirectory ? FallbackDataDirectory : AppContext.BaseDirectory, BdsManager.Instances.FolderName);
 
-    private static string FilePath => Path.Combine(AppDataDirectory, "settings.json");
+    public static SettingsStore Store { get; } = new(AppDataDirectory);
 
-    public static AppSettings Load()
-    {
-        try
-        {
-            if (File.Exists(FilePath))
-                return JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(FilePath)) ?? new AppSettings();
-        }
-        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
-        {
-            // Corrupt or unreadable settings: start with defaults rather than refusing to run.
-        }
-        return new AppSettings();
-    }
+    public static AppSettings Load() => Store.Load();
 
-    public void Save()
-    {
-        Directory.CreateDirectory(AppDataDirectory);
-        var tmp = FilePath + ".tmp";
-        File.WriteAllText(tmp, JsonSerializer.Serialize(this, new JsonSerializerOptions { WriteIndented = true }));
-        File.Move(tmp, FilePath, overwrite: true);
-    }
+    public void Save() => Store.Save(this);
 }
 
 public static class DataMigration

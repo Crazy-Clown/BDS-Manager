@@ -28,8 +28,8 @@ public sealed record BackupTransferResult(int Added, int Present, IReadOnlyList<
 /// <summary>Copies saved backups from or to another place: a USB stick, a network share or another PC's backups folder.</summary>
 public static class BackupTransfer
 {
-    /// <summary>Deep enough for a folder that holds BDS Manager's own: "…\BDS-Manager\Data\world_backups\World".</summary>
-    private const int MaxDepth = 4;
+    /// <summary>Deep enough for a folder that holds BDS Manager's own: "…\BDS-Manager\Data\world_backups\Instance\World".</summary>
+    private const int MaxDepth = 5;
 
     // ───────────────────────────── Finding ─────────────────────────────
 
@@ -123,10 +123,16 @@ public static class BackupTransfer
     private static string NameOf(string directory, string? saved)
     {
         var name = Path.GetFileName(Path.TrimEndingDirectorySeparator(directory));
-        var parent = Path.GetFileName(Path.GetDirectoryName(directory) ?? "");
-        if (IsBackupsFolder(parent) && name.Length > 0) return name;
+        if (name.Length > 0 && Above(directory).Any(IsBackupsFolder)) return name;
         if (saved != null) return name.StartsWith(saved, StringComparison.OrdinalIgnoreCase) && WorldNames.Validate(name) == null ? name : saved;
         return WorldNames.Validate(name) == null ? name : "World";
+    }
+
+    /// <summary>The names of the two folders a world's folder is in: the instance and "world_backups", or just the latter in an export.</summary>
+    private static IEnumerable<string> Above(string worldFolder)
+    {
+        var parent = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(worldFolder));
+        return [Path.GetFileName(parent) ?? "", Path.GetFileName(Path.GetDirectoryName(parent)) ?? ""];
     }
 
     internal static bool IsBackupsFolder(string name) =>
@@ -137,7 +143,7 @@ public static class BackupTransfer
     /// world says that Preview last opened it.
     /// </summary>
     public static bool IsPreview(BackupSet set) =>
-        Path.GetFileName(Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(set.Folder)) ?? "").Equals(WorldBackup.PreviewFolderName, StringComparison.OrdinalIgnoreCase) ||
+        Above(set.Folder).Contains(WorldBackup.PreviewFolderName, StringComparer.OrdinalIgnoreCase) ||
         set.Backups.LastOrDefault() is { } newest && WorldBackup.OpenedWith(newest) is { Preview: true };
 
     // ───────────────────────────── Planning ─────────────────────────────

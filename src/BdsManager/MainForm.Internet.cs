@@ -285,7 +285,7 @@ public sealed partial class MainForm
     {
         if (ServerExePath is not { } program)
         {
-            Info(T("Choose the server folder first (Browse… on the Server page)."));
+            Info(T("Create or open an instance first (on the Server page)."));
             return;
         }
         if (!TryGetFirewallUdpPorts(out var udp, out var udpError))
@@ -446,7 +446,7 @@ public sealed partial class MainForm
                 Log($"Automatic public IP check failed (it will be tried again in an hour): {IpProblem(ex)}");
                 return;
             }
-            if (_busy || ipv6 != _settings.PublicIpV6) return; // something started, or the choice changed, meanwhile: try again later
+            if (_busy || ipv6 != _settings.PublicIpV6 || path != PropertiesPath) return; // something started, or the choice changed, meanwhile: try again later
 
             var changes = UdpPortsSetting.IpChanges(ServerProperties.Read(path), ip);
             if (changes.Count == 0)
@@ -455,7 +455,7 @@ public sealed partial class MainForm
             }
             else
             {
-                var backupDir = Path.Combine(AppSettings.PublicIpBackupsDirectory, DateTime.Now.ToString("yyyyMMdd-HHmmss"));
+                var backupDir = Path.Combine(ServerDataDirectory, "public-ip-backups", DateTime.Now.ToString("yyyyMMdd-HHmmss"));
                 var backup = ServerProperties.Update(path, changes, backupDir);
                 Log($"Automatic public IP update: set {Describe(changes, ", ")} (ports unchanged). Previous file saved to {backup}" +
                     (_server.IsRunning || HasExternalServer() ? ". Restart the server when convenient so players can use the new address." : ""));

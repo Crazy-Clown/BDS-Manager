@@ -228,7 +228,7 @@ public sealed partial class MainForm
         var world = ActiveWorldFolder();
         var name = ActiveWorldName();
         var text =
-            ServerDirectory == null ? T("Choose the server folder first (Browse… on the Server page).") :
+            ServerDirectory == null ? T("Create or open an instance first (on the Server page).") :
                         name == null ? T($"There is no active world: set one on the Worlds page.") :
                         world == null ? T($"The active world \"{name}\" doesn't exist yet. Start the server once to create it, then import add-ons.") :
                         !LevelDat.IsCreated(world) ? T($"Packs go into the new world \"{name}\" and the server's pack folders. The server creates the world with them when it next starts.") :

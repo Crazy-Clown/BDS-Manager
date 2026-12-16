@@ -222,17 +222,17 @@ public sealed partial class MainForm
     /// <summary>The folder that holds "world_backups": the chosen folder, or BDS Manager's Data folder by default.</summary>
     private string BackupLocation => _settings.BackupLocation ?? AppSettings.AppDataDirectory;
 
-    /// <summary>"&lt;chosen folder or Data folder&gt;\world_backups", or world_backups_preview.</summary>
-    private string? BackupRoot => Path.Combine(BackupLocation, BackupFolderName);
+    /// <summary>"&lt;chosen folder or Data folder&gt;\world_backups\&lt;instance&gt;", or world_backups_preview. Null if no instance is open.</summary>
+    private string? BackupRoot => _settings.CurrentInstance is { } instance ? InstanceBackups.RootOf(BackupLocation, instance, ServerIsPreview) : null;
 
     /// <summary>The worlds of a Preview server have a backups folder of their own.</summary>
     private string BackupFolderName => ServerIsPreview ? WorldBackup.PreviewFolderName : WorldBackup.FolderName;
 
     private void RefreshBackupUi()
     {
-        _backupFolderBox.Text = BackupRoot;
+        _backupFolderBox.Text = BackupRoot ?? "";
         if (_backupListGroup != null) _backupListGroup.Text = ServerIsPreview ? T("Saved backups (Preview worlds)") : T("Saved backups");
-        _lastBackupLabel.Text = (ServerIsPreview ? _settings.LastPreviewBackup : _settings.LastBackup) is { } last ? T($"Last backup: {last:g}") : T("No backups yet");
+        _lastBackupLabel.Text = _settings.LastBackup is { } last ? T($"Last backup: {last:g}") : T("No backups yet");
         _backupNowButton.Enabled = _changeBackupFolderButton.Enabled = !_busy && ServerDirectory != null;
         _openBackupFolderButton.Enabled = BackupRoot != null;
         _refreshBackupsButton.Enabled = BackupRoot != null;
@@ -251,10 +251,7 @@ public sealed partial class MainForm
         if (dialog.ShowDialog(this) != DialogResult.OK) return;
 
         var chosen = dialog.SelectedPath;
-        // Picking the "world_backups" folder itself shouldn't nest another one inside it.
-        var picked = Path.GetFileName(Path.TrimEndingDirectorySeparator(chosen));
-        if (BackupTransfer.IsBackupsFolder(picked))
-            chosen = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(chosen)) ?? chosen;
+        chosen = InstanceBackups.LocationFrom(chosen);
 
         _settings.BackupLocation = chosen;
         SaveSettings();
@@ -262,6 +259,7 @@ public sealed partial class MainForm
         MigrateBackupFolder();
         RefreshBackupUi();
         RefreshBackupList();
+        SortBackups(ask: true);
     }
 
     /// <summary>
@@ -314,6 +312,7 @@ public sealed partial class MainForm
 
     private void SaveBackupSchedule()
     {
+        if (_showingInstance) return; // only one of the two has its new value yet
         _settings.AutoBackupEnabled = _autoBackupBox.Checked;
         _settings.AutoBackupMinutes = (int)_autoBackupMinutes.Value;
         SaveSettings();
@@ -346,7 +345,7 @@ public sealed partial class MainForm
         }
         if (ServerDirectory is null || BackupRoot is not { } root || WorldsDirectory is not { } worldsDir)
         {
-            Info(T("Choose the server folder first (Browse… on the Server page)."));
+            Info(T("Create or open an instance first (on the Server page)."));
             return;
         }
         var active = ActiveWorldName();
@@ -453,8 +452,7 @@ public sealed partial class MainForm
 
             if (isActive)
             {
-                if (ServerIsPreview) _settings.LastPreviewBackup = DateTime.Now;
-                else _settings.LastBackup = DateTime.Now;
+                _settings.LastBackup = DateTime.Now;
                 SaveSettings();
             }
             var what = result.Type == BackupType.Full

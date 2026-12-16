@@ -15,7 +15,7 @@ public sealed partial class MainForm
         ServerDirectory is not { } dir || !File.Exists(Path.Combine(dir, ServerInstaller.ServerExe));
 
     /// <summary>Asks whether to download and set up the server in <paramref name="folder"/>. Nothing is done here.</summary>
-    private SetupChoice AskToSetUp(string folder, string heading, string intro, string other)
+    private SetupChoice AskToSetUp(string folder, string heading, string intro, string? other)
     {
         var worlds = Path.Combine(folder, "worlds");
         var keeps = Directory.Exists(worlds) || ProtectedFiles.All.Any(f => File.Exists(Path.Combine(folder, f)))
@@ -29,7 +29,7 @@ public sealed partial class MainForm
         if (ask) keeps += T("\n\nWhich version do you want?");
         else if (wasPreview) keeps += T("\n\nThis folder is for a Preview server, so the Preview version is installed.");
         var setUp = new TaskDialogButton(T("Download and Set Up"));
-        var otherButton = new TaskDialogButton(other);
+        var otherButton = other == null ? null : new TaskDialogButton(other);
         var page = new TaskDialogPage
         {
             Heading = heading,
@@ -41,10 +41,12 @@ public sealed partial class MainForm
                              "folder's bedrock_server.exe (Windows asks for permission), so players can connect.") +
                    keeps,
             Icon = TaskDialogIcon.Information,
-            Buttons = { setUp, otherButton, TaskDialogButton.Cancel },
+            Buttons = { setUp },
             DefaultButton = setUp,
             AllowCancel = true,
         };
+        if (otherButton != null) page.Buttons.Add(otherButton);
+        page.Buttons.Add(TaskDialogButton.Cancel);
         if (ask)
         {
             page.RadioButtons.Add(release);
@@ -52,7 +54,7 @@ public sealed partial class MainForm
         }
         var choice = Prompt.Show(this, page);
         if (choice == setUp && ask) SetPreviewServer(folder, preview.Checked);
-        return choice == setUp ? SetupChoice.SetUp : choice == otherButton ? SetupChoice.Other : SetupChoice.Cancel;
+        return choice == setUp ? SetupChoice.SetUp : otherButton != null && choice == otherButton ? SetupChoice.Other : SetupChoice.Cancel;
     }
 
     /// <summary>At start-up with no usable server: welcome a new user, or explain that the server folder has gone.</summary>
@@ -61,18 +63,22 @@ public sealed partial class MainForm
         ShowMainWindow();
         if (ServerDirectory is not { } dir)
         {
-            var choose = new TaskDialogButton(T("Choose Server Folder…"));
+            var create = new TaskDialogButton(T("New Instance…"));
+            var open = new TaskDialogButton(T("Open Instance…"));
             var page = new TaskDialogPage
             {
-                Heading = T("Welcome to BDS Manager"),
-                Text = T("Choose the folder for your Bedrock Dedicated Server. If it doesn't have the server in it yet, " +
-                         "BDS Manager can download and set it up for you."),
+                Heading = AllInstances.Count == 0 ? T("Welcome to BDS Manager") : T("No instance is open"),
+                Text = T("Each Bedrock Dedicated Server you run with BDS Manager is an instance, with its own name, worlds, settings, permissions and backups.") + "\n\n" +
+                       T("New Instance downloads a server from minecraft.net, the official release or the Preview version, and sets it up for you.") + "\n\n" +
+                       T("Open Instance opens a server you already have on this PC."),
                 Icon = TaskDialogIcon.Information,
-                Buttons = { choose, new TaskDialogButton(T("Later")) },
-                DefaultButton = choose,
+                Buttons = { create, open, new TaskDialogButton(T("Later")) },
+                DefaultButton = create,
                 AllowCancel = true,
             };
-            if (Prompt.Show(this, page) == choose) await BrowseForFolderAsync();
+            var answer = Prompt.Show(this, page);
+            if (answer == create) await NewInstanceAsync();
+            else if (answer == open) await OpenInstanceAsync();
             return;
         }
 
@@ -82,7 +88,7 @@ public sealed partial class MainForm
         {
             Log($"The server folder {dir} is on a drive that isn't available.");
             Info(T($"The server folder is on a drive that isn't available right now:\n{dir}\n\n" +
-                   $"Connect the drive and restart BDS Manager, or click Browse… to choose another folder."));
+                   $"Connect the drive and restart BDS Manager, or use Open Instance for another server."));
             return;
         }
 
@@ -93,13 +99,13 @@ public sealed partial class MainForm
                     intro: gone
                         ? T($"This server folder was deleted or moved while BDS Manager was closed:\n{dir}")
                         : T($"There is no {ServerInstaller.ServerExe} in the server folder:\n{dir}"),
-                    other: T("Choose Another Folder…")))
+                    other: T("Open Another Instance…")))
         {
             case SetupChoice.SetUp:
                 await SetUpServerAsync();
                 break;
             case SetupChoice.Other:
-                await BrowseForFolderAsync();
+                await OpenInstanceAsync();
                 break;
         }
     }

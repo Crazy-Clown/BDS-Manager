@@ -22,8 +22,9 @@ obj/
 TestResults/
 publish/
 
-# BDS Manager's own data folder, created next to the exe
+# BDS Manager's own data folder and the servers it creates, next to the exe
 Data/
+Instances/
 
 # Add-on files used for testing (Marketplace content: never commit)
 *.mcaddon

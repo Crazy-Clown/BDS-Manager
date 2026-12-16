@@ -84,18 +84,26 @@ public sealed partial class MainForm
     }
 
     /// <summary>Shows a duration in its number box and drop-down, and calls <paramref name="changed"/> when either is changed.</summary>
-    private static void WireDuration(OreNumberBox value, OreComboBox unit, DurationSetting current, int minMinutes, Action<DurationSetting> changed)
+    private void WireDuration(OreNumberBox value, OreComboBox unit, DurationSetting current, int minMinutes, Action<DurationSetting> changed)
     {
-        value.Minimum = DurationSetting.MinimumFor(current.Unit, minMinutes);
-        value.Value = current.Value;
-        unit.SelectedIndex = (int)current.Unit;
-        void Changed() => changed(new DurationSetting((int)value.Value, (DurationUnit)unit.SelectedIndex));
+        ShowDuration(value, unit, current, minMinutes);
+        void Changed()
+        {
+            if (!_showingInstance) changed(new DurationSetting((int)value.Value, (DurationUnit)unit.SelectedIndex));
+        }
         value.ValueChanged += (_, _) => Changed();
         unit.SelectedIndexChanged += (_, _) =>
         {
             value.Minimum = DurationSetting.MinimumFor((DurationUnit)unit.SelectedIndex, minMinutes); // may raise the number
             Changed();
         };
+    }
+
+    private static void ShowDuration(OreNumberBox value, OreComboBox unit, DurationSetting current, int minMinutes)
+    {
+        unit.SelectedIndex = (int)current.Unit;
+        value.Minimum = DurationSetting.MinimumFor(current.Unit, minMinutes);
+        value.Value = current.Value;
     }
 
     private void SetUpdateCheckInterval(DurationSetting interval)
@@ -189,7 +197,7 @@ public sealed partial class MainForm
         _autoInstallRunning = true;
         try
         {
-            if (!await ConfirmNoPlayersAsync()) return;
+            if (!await ConfirmNoPlayersAsync() || _busy || ServerDirectory != dir) return;
             await RunAutoInstallAsync(target, dir);
         }
         finally

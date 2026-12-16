@@ -7,10 +7,8 @@ public sealed partial class MainForm
     private readonly OreButton _resetSettingsButton = new() { Text = T("Reset to Defaults…"), AutoSize = true };
     private readonly OreButton _restoreSettingsButton = new() { Text = T("Restore Settings…"), AutoSize = true };
 
-    /// <summary>Where the saved settings files of the server are kept. A Preview server has its own place, so the two are never mixed.</summary>
-    private string ServerDataDirectory => ServerIsPreview ? PreviewDataDirectory : AppSettings.AppDataDirectory;
-
-    private static string PreviewDataDirectory => Path.Combine(AppSettings.AppDataDirectory, "preview");
+    /// <summary>Where the saved settings files of the server are kept: each instance has its own place, so they are never mixed.</summary>
+    private string ServerDataDirectory => _settings.CurrentInstance is { } instance ? Store.FolderOf(instance) : AppSettings.AppDataDirectory;
 
     private string SettingsBackupsDirectory => Path.Combine(ServerDataDirectory, "backups");
 

@@ -47,8 +47,6 @@ public sealed partial class MainForm : OreForm
     private readonly Label _installedValue = ValueLabel();
     private readonly Label _latestValue = ValueLabel();
     private readonly Label _serverValue = ValueLabel();
-    private readonly OreButton _browseButton = new() { Text = T("Browse…"), AutoSize = true };
-    private readonly OreButton _openFolderButton = new() { Text = T("Open Dir"), AutoSize = true };
     private readonly OreButton _startButton = HeroButton(T("START"), T("Start Server"), ButtonKind.Primary);
     private readonly OreButton _stopButton = HeroButton(T("STOP"), T("Stop Server"), ButtonKind.Destructive);
     private readonly OreButton _stopAndQuitButton = new() { Text = T("Stop Server and Quit"), Dock = DockStyle.Fill };
@@ -88,6 +86,7 @@ public sealed partial class MainForm : OreForm
     /// <param name="startServer">Start the server straight away: it was stopped to update BDS Manager.</param>
     public MainForm(bool startMinimized, bool updated = false, bool startServer = false)
     {
+        var instancesLog = LoadInstances();
         // Start in the tray only when there is a server to look after; otherwise show the window so it can be set up.
         _allowShow = !startMinimized || ServerNeedsSetup;
 
@@ -113,13 +112,15 @@ public sealed partial class MainForm : OreForm
         LangForms.Remember(this, _tray.ContextMenuStrip!, _worldMenu, _worldListMenu);
         RefreshAll();
         ApplyBackupSchedule();
+        var settingsFolders = AllInstances.Select(Store.FolderOf).ToList();
         Task.Run(() =>
         {
-            SettingsBackups.Prune(Path.Combine(AppSettings.AppDataDirectory, "backups"));
-            SettingsBackups.Prune(Path.Combine(PreviewDataDirectory, "backups"));
+            foreach (var folder in settingsFolders) SettingsBackups.Prune(Path.Combine(folder, "backups"));
         });
         Log($"BDS Manager {Application.ProductVersion.Split('+')[0]} started.");
         if (updated) Log("BDS Manager was updated.");
+        foreach (var line in instancesLog) Log(line);
+        SortBackups(ask: false);
         if (Lang.StartNote is { } languageNote) Log(languageNote);
         if (_pending != null)
             Log($"Version {_pending.Release.DisplayText} is downloaded but not installed. Use \"Install downloaded {_pending.Release.DisplayText}\" when ready.");
@@ -135,11 +136,12 @@ public sealed partial class MainForm : OreForm
             startupCheck.Dispose();
             _ = AutoCheckAppUpdateAsync(); // in the background: it never opens a window
             if (startServer) StartServer(interactive: false);
+            if (_backupsToSort) SortBackups(ask: true);
             // No server yet (first launch, or the folder was deleted while BDS Manager was closed): offer to set one up.
             if (ServerNeedsSetup)
             {
                 await OfferSetupAtStartupAsync();
-                if (ServerNeedsSetup) return; // not set up: nothing to update yet
+                return; // just set up or opened, so its updates are checked already
             }
             // Public IP first: it is quick and silent, while the update check may open a prompt.
             if (_settings.AutoUpdatePublicIp) await AutoUpdatePublicIpAsync(force: true);
@@ -165,17 +167,20 @@ public sealed partial class MainForm : OreForm
 
     private void BuildLayout()
     {
-        // Server folder
-        var folderGrid = Grid(3);
+        // The instance that is open
+        var folderGrid = Grid(4);
         folderGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         folderGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         folderGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        folderGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         folderGrid.Controls.Add(_folderBox, 0, 0);
-        folderGrid.Controls.Add(_browseButton, 1, 0);
-        folderGrid.Controls.Add(_openFolderButton, 2, 0);
+        folderGrid.Controls.Add(_newInstanceButton, 1, 0);
+        folderGrid.Controls.Add(_openInstanceButton, 2, 0);
+        folderGrid.Controls.Add(_manageInstancesButton, 3, 0);
         folderGrid.Controls.Add(_exePath, 0, 1);
-        folderGrid.SetColumnSpan(_exePath, 3);
-        var folderGroup = Group(T("Server folder"), folderGrid);
+        folderGrid.SetColumnSpan(_exePath, 4);
+        _folderBox.AccessibleName = T("Instance name");
+        var folderGroup = Group(T("BDS Instance Manager"), folderGrid);
 
         // Status
         // Two columns of facts: versions, server and world on the left; players and uptime just after them (not pushed
@@ -299,7 +304,7 @@ public sealed partial class MainForm : OreForm
     private NotifyIcon BuildTray()
     {
         var menu = new ContextMenuStrip();
-        var open = new ToolStripMenuItem(T("Open BDS Manager"), null, (_, _) => ShowMainWindow()) { Font = new Font(menu.Font, FontStyle.Bold) };
+        var open = new ToolStripMenuItem(T("Open BDS Manager"), null, (_, _) => OpenFromTray()) { Font = new Font(menu.Font, FontStyle.Bold) };
         menu.Items.Add(open);
         _trayUpdate.Click += async (_, _) => { ShowMainWindow(); await CheckForUpdatesAsync(userInitiated: true); };
         menu.Items.Add(_trayUpdate);
@@ -316,7 +321,7 @@ public sealed partial class MainForm : OreForm
         menu.Items.Add(new ToolStripMenuItem(T("Exit"), null, async (_, _) => await ExitAsync()));
 
         var tray = new NotifyIcon { Icon = _trayIcon, Text = "BDS Manager", ContextMenuStrip = menu, Visible = true };
-        tray.DoubleClick += (_, _) => ShowMainWindow();
+        tray.DoubleClick += (_, _) => OpenFromTray();
         tray.BalloonTipClicked += async (_, _) =>
         {
             ShowMainWindow();
@@ -328,8 +333,9 @@ public sealed partial class MainForm : OreForm
 
     private void WireEvents()
     {
-        _browseButton.Click += async (_, _) => await BrowseForFolderAsync();
-        _openFolderButton.Click += (_, _) => OpenServerFolder();
+        _newInstanceButton.Click += async (_, _) => await NewInstanceAsync();
+        _openInstanceButton.Click += async (_, _) => await OpenInstanceAsync();
+        _manageInstancesButton.Click += async (_, _) => await ManageInstancesAsync();
         _autoUpdateBox.CheckedChanged += async (_, _) => await SetAutoUpdateAsync(_autoUpdateBox.Checked);
         _startButton.Click += (_, _) => StartServer();
         _stopButton.Click += async (_, _) => await StopServerAsync();
@@ -377,6 +383,12 @@ public sealed partial class MainForm : OreForm
         Show();
         if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
         Activate();
+    }
+
+    private void OpenFromTray()
+    {
+        ShowMainWindow();
+        if (_backupsToSort) BeginInvoke(() => SortBackups(ask: true));
     }
 
     private void HideToTray()
@@ -478,57 +490,6 @@ public sealed partial class MainForm : OreForm
 
     // ───────────────────────────── Server folder ─────────────────────────────
 
-    private async Task BrowseForFolderAsync()
-    {
-        if (_busy) return;
-        if (_server.IsRunning)
-        {
-            Info(T("Stop the server before choosing a different folder."));
-            return;
-        }
-
-        using var dialog = new FolderBrowserDialog
-        {
-            Description = T("Choose the folder that contains (or will contain) bedrock_server.exe"),
-            UseDescriptionForTitle = true,
-            ShowNewFolderButton = true,
-            SelectedPath = _settings.ServerDirectory ?? "",
-        };
-        if (dialog.ShowDialog(this) != DialogResult.OK) return;
-
-        var folder = dialog.SelectedPath;
-        var setUp = false;
-        if (!File.Exists(Path.Combine(folder, ServerInstaller.ServerExe)))
-        {
-            switch (AskToSetUp(folder, heading: T("Bedrock Dedicated Server isn't installed in this folder"),
-                        intro: T($"There is no {ServerInstaller.ServerExe} in:\n{folder}"),
-                        other: T("Use Folder Without Installing")))
-            {
-                case SetupChoice.SetUp: setUp = true; break;
-                case SetupChoice.Other: break;
-                default: return;
-            }
-        }
-        UseServerFolder(folder);
-        if (setUp) await SetUpServerAsync();
-        else if (LooksLikePreview) ConfirmLooksLikePreview();
-    }
-
-    /// <summary>Makes <paramref name="folder"/> the server folder and refreshes everything shown.</summary>
-    private void UseServerFolder(string folder)
-    {
-        _settings.ServerDirectory = folder;
-        _settings.InstalledVersion = DetectInstalledVersion(folder);
-        // Preview servers and full releases have their own updates.
-        if (_latest?.Preview != ServerIsPreview) _latest = null;
-        _autoInstallTarget = null;
-        _pending = null;
-        FindPendingDownload();
-        SaveSettings();
-        Log($"Server folder set to {folder}");
-        RefreshAll();
-    }
-
     private void OpenServerFolder()
     {
         if (ServerDirectory is { } dir && Directory.Exists(dir))
@@ -552,7 +513,7 @@ public sealed partial class MainForm : OreForm
         SaveSettings();
     }
 
-    private static string? DetectInstalledVersion(string folder)
+    internal static string? DetectInstalledVersion(string folder)
     {
         var exe = Path.Combine(folder, ServerInstaller.ServerExe);
         if (!File.Exists(exe)) return null;
@@ -795,13 +756,14 @@ public sealed partial class MainForm : OreForm
     });
 
     /// <summary>Shared wrapper: one update operation at a time, with errors reported in one place.</summary>
-    private async Task RunUpdateOperationAsync(Func<Task> operation)
+    /// <param name="needsServer">False when it is about a new instance, so none has to be open.</param>
+    private async Task RunUpdateOperationAsync(Func<Task> operation, bool needsServer = true)
     {
         if (_busy) return;
         ShowMainWindow();
-        if (ServerDirectory == null)
+        if (needsServer && ServerDirectory == null)
         {
-            Info(T("Choose the server folder first (Browse… on the Server page)."));
+            Info(T("Create or open an instance first (on the Server page)."));
             return;
         }
 
@@ -1267,7 +1229,7 @@ public sealed partial class MainForm : OreForm
 
     private void RefreshAll()
     {
-        _folderBox.Text = ServerDirectory ?? T("(not set — click Browse… to choose your server folder)");
+        _folderBox.Text = _settings.CurrentInstance?.Name ?? T("(none open: click New Instance or Open Instance)");
         RefreshVersions();
         RefreshServerState();
         RefreshWorld();
@@ -1313,8 +1275,7 @@ public sealed partial class MainForm : OreForm
         ShowWorldStatus();
         ShowAddonWorld();
         _sendButton.Enabled = _commandBox.Enabled = running;
-        _browseButton.Enabled = !running && !_busy;
-        _openFolderButton.Enabled = ServerDirectory != null;
+        _newInstanceButton.Enabled = _openInstanceButton.Enabled = _manageInstancesButton.Enabled = !_busy && !_startChecking;
         _resetSettingsButton.Enabled = _restoreSettingsButton.Enabled = !_busy && ServerDirectory != null;
         RefreshExeStatus();
         RefreshAbout(); // only while the About page is shown

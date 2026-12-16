@@ -210,7 +210,9 @@ public sealed partial class MainForm
         if ((world.OpenedWith?.Preview ?? preview) && !ServerIsPreview && !(LooksLikePreview && ConfirmLooksLikePreview()))
         {
             var choice = AskPreviewWorld(world);
-            if (choice == PreviewChoice.OtherServer && await UsePreviewServerAsync(world.Name))
+            var ready = choice == PreviewChoice.MyPreview ? ExistingPreviewServer is { } mine && await SwitchInstanceAsync(mine.Folder)
+                : choice == PreviewChoice.NewInstance && await NewPreviewInstanceAsync(world.Name);
+            if (ready)
                 await ImportWorldAsync(file, fileName, local, preview, T("The Preview server is ready. Import the world into it now.")); // into the new folder
             if (choice != PreviewChoice.ImportHere) return;
         }

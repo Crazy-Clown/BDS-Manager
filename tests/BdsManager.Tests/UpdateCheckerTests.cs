@@ -41,32 +41,11 @@ public sealed class UpdateCheckerTests
     }
 
     [Fact]
-    public void A_preview_server_gets_a_folder_of_its_own()
+    public void Preview_servers_are_known_by_their_folder()
     {
-        var root = Directory.CreateTempSubdirectory("bds-preview-").FullName;
-        try
-        {
-            var server = Directory.CreateDirectory(Path.Combine(root, "Server")).FullName;
-            var suggested = PreviewServers.Suggest(server + "\\");
-            Assert.Equal(Path.Combine(root, PreviewServers.FolderName), suggested);
-            Directory.CreateDirectory(suggested!);
-            Assert.Equal(suggested, PreviewServers.Suggest(server)); // empty, so still free
-            File.WriteAllText(Path.Combine(suggested!, "a.txt"), "a");
-            Assert.Equal(suggested + " (2)", PreviewServers.Suggest(server));
-
-            Assert.Null(PreviewServers.Problem(root, "My Beta", server));
-            Assert.Null(PreviewServers.Problem(Path.Combine(root, "not there yet"), "My Beta", server));
-            foreach (var bad in new[] { "", "a/b", @"..\x", "..", "a:b", "CON", "x.", PreviewServers.FolderName, "Server", "server" })
-                Assert.NotNull(PreviewServers.Problem(root, bad, server)); // not allowed, not empty, or the current server
-            Assert.NotNull(PreviewServers.Problem(server, "My Beta", server)); // inside it
-            Assert.True(PreviewServers.Overlap(Path.Combine(server, "worlds"), server));
-            Assert.True(PreviewServers.Overlap(root, server));
-            Assert.False(PreviewServers.Overlap(server + " 2", server));
-            Assert.True(PreviewServers.Contains([server], server.ToUpperInvariant() + "\\"));
-            Assert.False(PreviewServers.Contains([server], null));
-            Assert.Null(PreviewServers.Suggest(Path.GetPathRoot(root)!));
-        }
-        finally { Directory.Delete(root, true); }
+        Assert.True(PreviewServers.Contains([@"C:\Server"], @"c:\SERVER\"));
+        Assert.False(PreviewServers.Contains([@"C:\Server"], null));
+        Assert.Equal([@"C:\Other"], PreviewServers.With([@"C:\Server", @"C:\Other"], @"c:\server", preview: false));
     }
 
     [Fact]

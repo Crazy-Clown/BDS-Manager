@@ -173,7 +173,7 @@ public sealed partial class MainForm
 
         // Server
         var dir = ServerDirectory;
-        SetAbout("Server folder", dir ?? T("Not set: choose it with Browse… on the Server page"));
+        SetAbout("Server folder", dir ?? T("Not set: create or open an instance on the Server page"));
         var installed = InstalledText;
         SetAbout("Server version",
             installed == null ? (dir != null && File.Exists(Path.Combine(dir, ServerInstaller.ServerExe)) ? T("Unknown") : T("Not installed")) :

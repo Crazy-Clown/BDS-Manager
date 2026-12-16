@@ -423,7 +423,7 @@ public sealed partial class MainForm
         _worldList.EndUpdate();
         if (select == null && top > 0 && _worldList.Items.Count > 0) _worldList.TopItem = _worldList.Items[Math.Min(top, _worldList.Items.Count - 1)];
 
-        _worldListNote.Text = ServerDirectory == null ? T("Choose the server folder first (Browse… on the Server page).") :
+        _worldListNote.Text = ServerDirectory == null ? T("Create or open an instance first (on the Server page).") :
                         rows.Count == 0 ? T("No worlds yet. Click New World… to create one, or start the server to create the default world.") :
             T($"{rows.Count} world(s) in {WorldsDirectory}. Select one and click Load World (or double-click it) to play it, or Open World Folder to see its files.") + T(" Ctrl+click or Shift+click to select several.");
         UpdateWorldButtons();

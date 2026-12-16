@@ -45,7 +45,7 @@ public sealed partial class MainForm
     {
         if (ServerExePath is not { } exe)
         {
-            SetExeStatus(T("No server folder"), Ore.Muted, "");
+            SetExeStatus(T("No instance is open"), Ore.Muted, "");
             return;
         }
         if (_server.IsRunning)
