@@ -15,6 +15,9 @@ public sealed class ServerController : IServerConsole, IDisposable
     /// <summary>Raised on a background thread for every line the server prints.</summary>
     public event Action<string>? OutputReceived;
 
+    /// <summary>Raised on a background thread, before <see cref="Exited"/>, when the server exits without having been told to stop.</summary>
+    public event Action<int>? Crashed;
+
     /// <summary>Raised on a background thread when the server exits.</summary>
     public event Action<int>? Exited;
 
@@ -25,8 +28,13 @@ public sealed class ServerController : IServerConsole, IDisposable
     /// <summary>True once the running server has printed "Server started"; false while it is still starting up.</summary>
     public bool HasStarted { get; private set; }
 
-    /// <summary>True after "stop" was sent, until the server is started again.</summary>
-    public bool IsStopping { get; private set; }
+    /// <summary>True after "stop" was sent (also when typed in the console) or the server was force-closed, until it is started again.</summary>
+    public bool IsStopping => _run.Stopping;
+
+    /// <summary>One run of the server: the exit of an earlier run may only be reported once the next one has started.</summary>
+    private sealed class Run { public volatile bool Stopping; }
+
+    private Run _run = new();
 
     /// <summary>When the running server was started, or null if it isn't running.</summary>
     public DateTime? StartedAt
@@ -50,6 +58,7 @@ public sealed class ServerController : IServerConsole, IDisposable
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             CreateNoWindow = true,
+            StandardInputEncoding = new UTF8Encoding(false), // accents in messages to the players
             StandardOutputEncoding = Encoding.UTF8,
             StandardErrorEncoding = Encoding.UTF8,
         };
@@ -57,9 +66,16 @@ public sealed class ServerController : IServerConsole, IDisposable
         var process = new Process { StartInfo = psi, EnableRaisingEvents = true };
         process.OutputDataReceived += (_, e) => { if (e.Data != null) OnLine(e.Data); };
         process.ErrorDataReceived += (_, e) => { if (e.Data != null) OnLine(e.Data); };
-        process.Exited += (_, _) => Exited?.Invoke(SafeExitCode(process));
+        var run = new Run();
+        process.Exited += (_, _) =>
+        {
+            var code = SafeExitCode(process);
+            if (!run.Stopping) Crashed?.Invoke(code);
+            Exited?.Invoke(code);
+        };
 
-        HasStarted = IsStopping = false;
+        HasStarted = false;
+        _run = run;
         process.Start();
         process.BeginOutputReadLine();
         process.BeginErrorReadLine();
@@ -76,6 +92,7 @@ public sealed class ServerController : IServerConsole, IDisposable
     public bool SendCommand(string command)
     {
         if (!IsRunning) return false;
+        if (command.Trim().TrimStart('/').Equals("stop", StringComparison.OrdinalIgnoreCase)) _run.Stopping = true;
         _process!.StandardInput.WriteLine(command);
         _process.StandardInput.Flush();
         return true;
@@ -85,14 +102,15 @@ public sealed class ServerController : IServerConsole, IDisposable
     public async Task<bool> StopAsync(TimeSpan timeout)
     {
         if (!IsRunning) return true;
-        IsStopping = true;
         SendCommand("stop");
         return await WaitForExitAsync(_process!, timeout).ConfigureAwait(false);
     }
 
     public void Kill()
     {
-        if (IsRunning) _process!.Kill(entireProcessTree: true);
+        if (!IsRunning) return;
+        _run.Stopping = true;
+        _process!.Kill(entireProcessTree: true);
     }
 
     public static async Task<bool> WaitForExitAsync(Process process, TimeSpan timeout)

@@ -70,6 +70,28 @@ public sealed class AppSettings
         set => _autoInstallQuietTime = DurationSetting.Normalize(value, DefaultAutoInstallQuietTime, MinQuietMinutes);
     }
 
+    /// <summary>Start the server again when it stops unexpectedly. Off by default.</summary>
+    public bool RestartAfterCrash { get; set; }
+
+    /// <summary>Restart the server every day at <see cref="DailyRestartMinute"/>. Off by default.</summary>
+    public bool DailyRestart { get; set; }
+
+    private int _dailyRestartMinute = 4 * 60;
+    private RestartWithPlayers _dailyRestartWithPlayers;
+
+    /// <summary>The time of the daily restart, in minutes after midnight (4 AM unless changed).</summary>
+    public int DailyRestartMinute
+    {
+        get => _dailyRestartMinute;
+        set => _dailyRestartMinute = Math.Clamp(value, 0, 24 * 60 - 1);
+    }
+
+    public RestartWithPlayers DailyRestartWithPlayers
+    {
+        get => _dailyRestartWithPlayers;
+        set => _dailyRestartWithPlayers = Enum.IsDefined(value) ? value : RestartWithPlayers.Warn;
+    }
+
     /// <summary>When minecraft.net was last checked successfully (automatically or by Check for Updates).</summary>
     public DateTime? LastUpdateCheck { get; set; }
 

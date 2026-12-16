@@ -19,7 +19,7 @@ Shown with a made-up server, players and addresses. The look is inspired by Ore 
 
 **Server**
 
-**BDS Instance Manager** creates, opens and manages your servers. Below it is the open one at a glance: installed and latest versions, who is online, uptime and the world that is loaded, with buttons to start and stop it. **Bedrock Server Updater** checks minecraft.net and installs new server versions, automatically if you like. **Core server settings** are kept when the server updates; **Restore Settings…** brings back an earlier copy, and **Reset to Defaults…** puts them back to the standard ones.
+**BDS Instance Manager** creates, opens and manages your servers. Below it is the open one at a glance: installed and latest versions, who is online, uptime and the world that is loaded, with buttons to start and stop it. **Bedrock Server Updater** checks minecraft.net and installs new server versions, automatically if you like. **Keep the server running** starts it again after a crash, restarts it every day and starts it with Windows, each if you want it to. **Core server settings** are kept when the server updates; **Restore Settings…** brings back an earlier copy, and **Reset to Defaults…** puts them back to the standard ones.
 
 <img src="docs/screenshots/server.png" alt="BDS Manager: Server" width="700">
 
@@ -149,6 +149,19 @@ The right-click menu can also open the instance or its folder, copy its path, an
 BDS Manager runs one server at a time: opening another instance first stops the one that is running, after asking. The Windows Firewall rules also belong to one server at a time, so BDS Manager offers to update them when you open the other one, and again when you start it.
 
 **Upgrading from 3.14 or earlier:** the server folders BDS Manager knows become instances with the name of their folder. Nothing is moved. Each starts with the choices you had, and the old settings file is kept as `Data\settings-before-instances.json`. See [Backups](#backups) for what happens to your backups.
+
+### Keeping the server running
+
+Three switches under **Keep the server running** on the Server page, all off until you turn them on. The first two are set for each instance.
+
+- **Start the server again if it stops unexpectedly.** After a crash, BDS Manager starts the server again within a few seconds and shows a notification. If it has already done so 3 times within an hour, it leaves the server stopped and says so. Stopping the server yourself, also with `stop` in the console, doesn't count as a crash. A server that hangs but doesn't close isn't noticed.
+- **Restart the server every day at** a time you choose, in steps of half an hour. If players are online, it can:
+  - **warn them in the chat 10, 5 and 1 minutes before** and then restart. Nobody is disconnected without a warning, also when they join at the last moment;
+  - **wait until everyone has left**, or
+  - **skip the restart that day.**
+
+  A server that is stopped at that time isn't started. If the time passed more than half an hour ago, because the PC was asleep for example, the restart is left for the next day.
+- **Start BDS Manager and the server when you sign in to Windows.** BDS Manager starts in the notification area and starts the server of the instance that was open last, also if you had stopped it. After a power cut or a Windows update, the server comes back once you have signed in. This is a normal start-up entry for your Windows account: you can also turn it off in Task Manager, and the switch follows. If you move BDS Manager, start it once from its new folder.
 
 ### Setting up a new server
 
@@ -542,7 +555,7 @@ dotnet publish src/BdsManager -c Release -r win-x64 --self-contained false -p:Pu
 
 With `--self-contained` instead of `--self-contained false`, .NET is put inside the `.exe`: it then runs without the runtime, but is about 117 MB instead of under 2 MB.
 
-Run `BDS-Manager.exe --minimized` to start it in the tray, for example from your Startup folder.
+Run `BDS-Manager.exe --minimized` to start it in the tray. Add `--start-server` to start the server as well; the Windows start-up switch uses both.
 
 ## Project layout
 
@@ -574,6 +587,10 @@ Run `BDS-Manager.exe --minimized` to start it in the tray, for example from your
 | `src/BdsManager/BackupWorker.cs` | Runs a backup in a separate `--backup-worker` process and reports its progress |
 | `src/BdsManager/BackupProgressForm.cs` | The progress window shown during a manual backup |
 | `src/BdsManager/MainForm.AutoInstall.cs` | Installing updates automatically once no players have been online for the chosen time, and the durations in the Bedrock Server Updater section |
+| `src/BdsManager/MainForm.KeepRunning.cs` | "Keep the server running" on the Server page: restarts after a crash, the daily restart and starting with Windows |
+| `src/BdsManager/CrashRestarts.cs` | Decides whether a server that crashed is started again |
+| `src/BdsManager/RestartSchedule.cs` | Decides when the daily restart happens, and when players are warned |
+| `src/BdsManager/WindowsStart.cs` | The Windows start-up entry |
 | `src/BdsManager/MainForm.Shell.cs` | The window around the pages: title bar, server status, START / STOP and the page list |
 | `src/BdsManager/Ore.cs` | The look of the app: colours, fonts, drawing helpers, windows and menus |
 | `src/BdsManager/Ore*.cs` | The controls drawn in that look: buttons, switches, text boxes, lists, sections, messages, icons and the scenery |

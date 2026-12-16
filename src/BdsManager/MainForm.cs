@@ -120,6 +120,7 @@ public sealed partial class MainForm : OreForm
         Log($"BDS Manager {Application.ProductVersion.Split('+')[0]} started.");
         if (updated) Log("BDS Manager was updated.");
         foreach (var line in instancesLog) Log(line);
+        FollowMoveForWindowsStart();
         SortBackups(ask: false);
         if (Lang.StartNote is { } languageNote) Log(languageNote);
         if (_pending != null)
@@ -243,7 +244,7 @@ public sealed partial class MainForm : OreForm
         updateGrid.SetColumnSpan(installRow, 3);
         var updateGroup = Group(T("Bedrock Server Updater"), updateGrid);
 
-        _tabs.Add(TabWith(T("Server"), OreIcons.Server, folderGroup, statusGroup, updateGroup, BuildSettingsGroup()));
+        _tabs.Add(TabWith(T("Server"), OreIcons.Server, folderGroup, statusGroup, updateGroup, BuildKeepRunningGroup(), BuildSettingsGroup()));
         _tabs.Add(_consoleTab = new OrePage(T("Console"), OreIcons.Console));
         _tabs.Add(_worldsTab = BuildWorldsTab());
         _tabs.Add(_permissionsTab = TabWith(T("Permissions"), OreIcons.Permissions, BuildPermissionsGroups()));
@@ -351,6 +352,7 @@ public sealed partial class MainForm : OreForm
         };
 
         _server.OutputReceived += line => RunOnUi(() => OnServerOutput(line));
+        _server.Crashed += code => RunOnUi(() => { if (!_runningOnce) ServerCrashed(code); });
         _server.Exited += code => RunOnUi(() =>
         {
             Log($"Server stopped (exit code {code}).");
@@ -362,7 +364,11 @@ public sealed partial class MainForm : OreForm
         });
 
         Resize += (_, _) => { if (WindowState == FormWindowState.Minimized) HideToTray(); };
-        Activated += (_, _) => RefreshVersions(); // picks up a bedrock_server.exe replaced while the window was in the background
+        Activated += (_, _) =>
+        {
+            RefreshVersions(); // picks up a bedrock_server.exe replaced while the window was in the background
+            ShowWindowsStart(); // may have been changed in Task Manager
+        };
     }
 
     // ───────────────────────────── Window / tray behaviour ─────────────────────────────
@@ -375,6 +381,13 @@ public sealed partial class MainForm : OreForm
             if (!IsHandleCreated) CreateHandle();
         }
         base.SetVisibleCore(value);
+    }
+
+    protected override void OnShown(EventArgs e)
+    {
+        base.OnShown(e);
+        // Focusing the first button scrolled the page before it had its final size: begin at the top.
+        BeginInvoke(() => { if (_tabs.SelectedTab is { } page) page.AutoScrollPosition = Point.Empty; });
     }
 
     private void ShowMainWindow()
@@ -422,6 +435,7 @@ public sealed partial class MainForm : OreForm
         _tray.Visible = false;
         _tray.Dispose();
         _checkTimer.Dispose();
+        _keepRunningTimer.Dispose();
         _exeStatusTimer.Dispose();
         _exePlayersTip.Dispose();
         _backupTimer.Dispose();
@@ -1100,6 +1114,8 @@ public sealed partial class MainForm : OreForm
     private async Task StartServerAsync(bool interactive)
     {
         if (_server.IsRunning || _startChecking) return;
+        _crashRestartAt = null;
+        if (interactive) _crashRestarts.Reset();
         if (!CanStartHere(out var dir)) return;
 
         _startChecking = true;

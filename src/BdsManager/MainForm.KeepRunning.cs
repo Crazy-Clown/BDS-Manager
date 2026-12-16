@@ -1,0 +1,248 @@
+using System.Globalization;
+
+namespace BdsManager;
+
+// "Keep the server running" on the Server page: starting the server again after a crash, restarting it every day, and
+// starting BDS Manager with Windows.
+public sealed partial class MainForm
+{
+    private const int RestartTimeStep = 30; // minutes between the times in the drop-down
+
+    private readonly OreCheckBox _crashRestartBox = KeepRunningSwitch(T("Start the server again if it stops unexpectedly"));
+    private readonly OreCheckBox _dailyRestartBox = KeepRunningSwitch(T("Restart the server every day at"));
+    private readonly OreCheckBox _windowsStartBox = KeepRunningSwitch(T("Start BDS Manager and the server when you sign in to Windows"));
+    private readonly OreComboBox _restartTimeBox = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 130, AccessibleName = T("Time of the daily restart") };
+    private readonly OreComboBox _restartPlayersBox = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 400, AccessibleName = T("If players are online") };
+    private readonly System.Windows.Forms.Timer _keepRunningTimer = new() { Interval = 2000 };
+    private readonly CrashRestarts _crashRestarts = new();
+    private readonly WindowsStart _windowsStart = new(Environment.ProcessPath ?? Application.ExecutablePath);
+    private DateTime? _crashRestartAt;          // the server stopped unexpectedly and is started again then
+    private RestartSchedule? _restartSchedule;  // null while the daily restart is off
+    private bool _runningOnce;                  // the server runs only to create its files (RunServerOnceAsync)
+
+    private static OreCheckBox KeepRunningSwitch(string text) => new() { Text = text, AutoSize = true, Switch = true };
+
+    private OreSection BuildKeepRunningGroup()
+    {
+        for (var minute = 0; minute < 24 * 60; minute += RestartTimeStep) _restartTimeBox.Items.Add(TimeText(minute));
+        // In the order of RestartWithPlayers.
+        _restartPlayersBox.Items.AddRange([
+            T("Warn them in the chat 10, 5 and 1 minutes before"),
+            T("Wait until everyone has left"),
+            T("Skip the restart that day"),
+        ]);
+        var playersLabel = new Label { Text = T("If players are online:"), AutoSize = true, Margin = new Padding(23, 3, 8, 3) };
+
+        var grid = Grid(1);
+        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        grid.Controls.Add(Row(_crashRestartBox));
+        grid.Controls.Add(Row(_dailyRestartBox, _restartTimeBox));
+        grid.Controls.Add(Row(playersLabel, _restartPlayersBox));
+        grid.Controls.Add(Row(_windowsStartBox));
+
+        ShowKeepRunning();
+        _crashRestartBox.CheckedChanged += (_, _) => SetCrashRestart(_crashRestartBox.Checked);
+        _dailyRestartBox.CheckedChanged += (_, _) => SetDailyRestart();
+        _restartTimeBox.SelectedIndexChanged += (_, _) => SetDailyRestart();
+        _restartPlayersBox.SelectedIndexChanged += (_, _) => SetDailyRestart();
+        _windowsStartBox.CheckedChanged += (_, _) => SetWindowsStart(_windowsStartBox.Checked);
+        _keepRunningTimer.Tick += async (_, _) => await KeepRunningAsync();
+        _keepRunningTimer.Start();
+        return Group(T("Keep the server running"), grid);
+    }
+
+    private static string TimeText(int minute) => DateTime.Today.AddMinutes(minute).ToString("t", CultureInfo.CurrentCulture);
+
+    // ───────────────────────────── The settings ─────────────────────────────
+
+    /// <summary>Shows the settings of the open instance, and starts afresh with them.</summary>
+    private void ShowKeepRunning()
+    {
+        var showing = _showingInstance;
+        _showingInstance = true;
+        try
+        {
+            _crashRestartBox.Checked = _settings.RestartAfterCrash;
+            _dailyRestartBox.Checked = _settings.DailyRestart;
+            _restartTimeBox.SelectedIndex = _settings.DailyRestartMinute / RestartTimeStep;
+            _restartPlayersBox.SelectedIndex = (int)_settings.DailyRestartWithPlayers;
+        }
+        finally { _showingInstance = showing; }
+        ShowWindowsStart();
+        _crashRestartAt = null;
+        _crashRestarts.Reset();
+        ApplyDailyRestart();
+    }
+
+    private void ApplyDailyRestart()
+    {
+        _restartTimeBox.Enabled = _restartPlayersBox.Enabled = _settings.DailyRestart;
+        _restartSchedule = _settings.DailyRestart
+            ? new RestartSchedule(_settings.DailyRestartMinute, _settings.DailyRestartWithPlayers, DateTime.Now) : null;
+    }
+
+    private void SetCrashRestart(bool on)
+    {
+        if (_showingInstance || _settings.RestartAfterCrash == on) return;
+        _settings.RestartAfterCrash = on;
+        SaveSettings();
+        Log(on ? "If the server stops unexpectedly, BDS Manager starts it again." : "The server stays stopped if it stops unexpectedly.");
+        if (on || _crashRestartAt == null) return;
+        _crashRestartAt = null;
+        RefreshServerState();
+    }
+
+    private void SetDailyRestart()
+    {
+        if (_showingInstance) return;
+        var (on, minute, withPlayers) = (_dailyRestartBox.Checked, _restartTimeBox.SelectedIndex * RestartTimeStep, (RestartWithPlayers)_restartPlayersBox.SelectedIndex);
+        if ((on, minute, withPlayers) == (_settings.DailyRestart, _settings.DailyRestartMinute, _settings.DailyRestartWithPlayers)) return;
+        _settings.DailyRestart = on;
+        _settings.DailyRestartMinute = minute;
+        _settings.DailyRestartWithPlayers = withPlayers;
+        SaveSettings();
+        ApplyDailyRestart();
+        QueueDurationLog(nameof(AppSettings.DailyRestart), !on ? "The daily restart of the server is off."
+            : $"The server restarts every day at {TimeText(minute)}. If players are online: " + withPlayers switch
+            {
+                RestartWithPlayers.Wait => "it waits until everyone has left.",
+                RestartWithPlayers.Skip => "the restart is skipped that day.",
+                _ => "they are warned in the chat 10, 5 and 1 minutes before.",
+            });
+    }
+
+    private void ShowWindowsStart()
+    {
+        var showing = _showingInstance;
+        _showingInstance = true;
+        try { _windowsStartBox.Checked = _windowsStart.IsOn; }
+        catch (Exception ex) when (IsRegistryProblem(ex)) { Log($"Couldn't read whether BDS Manager starts with Windows: {ex.Message}"); }
+        finally { _showingInstance = showing; }
+    }
+
+    private void SetWindowsStart(bool on)
+    {
+        if (_showingInstance) return;
+        try
+        {
+            _windowsStart.Set(on);
+            Log(on ? "BDS Manager starts in the notification area when you sign in to Windows, and starts the server of the instance that was open last."
+                : "BDS Manager no longer starts with Windows.");
+        }
+        catch (Exception ex) when (IsRegistryProblem(ex))
+        {
+            Log($"Starting with Windows could not be changed: {ex.Message}");
+            Error(T($"Windows didn't allow this to be changed.\n\n{ex.Message}"));
+            ShowWindowsStart();
+        }
+    }
+
+    private void FollowMoveForWindowsStart()
+    {
+        try
+        {
+            if (!_windowsStart.FollowMove()) return;
+            Log("BDS Manager was moved, so Windows now starts it from its new folder when you sign in.");
+            ShowWindowsStart();
+        }
+        catch (Exception ex) when (IsRegistryProblem(ex)) { Log($"Couldn't update how BDS Manager starts with Windows: {ex.Message}"); }
+    }
+
+    private static bool IsRegistryProblem(Exception ex) => ex is IOException or UnauthorizedAccessException or System.Security.SecurityException;
+
+    // ───────────────────────────── Crashes ─────────────────────────────
+
+    /// <summary>The server stopped without being asked to: plans starting it again, if that is on.</summary>
+    private void ServerCrashed(int exitCode)
+    {
+        Log($"The server stopped unexpectedly (exit code {exitCode}).");
+        if (!_settings.RestartAfterCrash || _exiting) return;
+        if (_crashRestarts.Next(DateTime.Now) is { } wait)
+        {
+            _crashRestartAt = DateTime.Now + wait;
+            Log($"BDS Manager starts the server again in {wait.TotalSeconds:N0} seconds.");
+            _tray.ShowBalloonTip(10000, T("The server stopped unexpectedly"), T("BDS Manager is starting it again."), ToolTipIcon.Warning);
+            return;
+        }
+        var times = CrashRestarts.MaxPerHour;
+        Log($"The server was already started again {times} times within an hour, so it stays stopped. Look for the cause in the lines above, then click Start Server.");
+        _tray.ShowBalloonTip(10000, T("The server keeps stopping"),
+            T($"It was started again {times} times within an hour, so BDS Manager leaves it stopped now. The Console page shows what happened."), ToolTipIcon.Error);
+    }
+
+    // ───────────────────────────── Every 2 seconds ─────────────────────────────
+
+    private async Task KeepRunningAsync()
+    {
+        if (_busy || _startChecking || _exiting) return; // looked at again in a moment
+        var now = DateTime.Now;
+        if (_crashRestartAt is { } at)
+        {
+            if (now < at) return;
+            _crashRestartAt = null;
+            // Nobody may be there to answer a message, so it isn't tried when it can't work.
+            if (_server.IsRunning) return;
+            if (ServerExePath is not { } exe || !File.Exists(exe) || HasExternalServer()) Log("The server was not started again: it is gone, or runs outside BDS Manager.");
+            else StartServer(interactive: false);
+            RefreshServerState();
+            return;
+        }
+
+        if (_restartSchedule is not { } schedule) return;
+        if (!_server.IsRunning || _server.IsStopping)
+        {
+            schedule.Reset(now);
+            return;
+        }
+        if (!_server.HasStarted) return;
+        var next = schedule.Next(now, _players.OnlineCount);
+        switch (next.Step)
+        {
+            case RestartStep.Warn:
+                var minutes = next.Minutes;
+                _server.SendCommand("say " + (minutes == 1 ? T("The server restarts in 1 minute.") : T($"The server restarts in {minutes} minutes.")));
+                Log($"Daily restart: told the players that the server restarts in {minutes} minute(s).");
+                break;
+            case RestartStep.Wait:
+                Log($"Daily restart waiting: {_players.OnlineCount} player(s) online. The server restarts once everyone has left.");
+                break;
+            case RestartStep.Skip:
+                Log($"Daily restart skipped: {_players.OnlineCount} player(s) online. The next one is {schedule.Due:g}.");
+                break;
+            case RestartStep.Missed:
+                Log($"Daily restart skipped: its time passed while BDS Manager couldn't do it. The next one is {schedule.Due:g}.");
+                break;
+            case RestartStep.Restart:
+                await RestartForScheduleAsync();
+                break;
+        }
+    }
+
+    /// <summary>Stops the server safely and starts it again: no questions, no windows.</summary>
+    private async Task RestartForScheduleAsync()
+    {
+        SetBusy(true);
+        try
+        {
+            Log("Daily restart: stopping the server (saving worlds)…");
+            SetStatus(T("Restarting the server…"), marquee: true);
+            if (!await _server.StopAsync(AutoInstallStopTimeout))
+            {
+                _server.Kill();
+                Log($"The server didn't stop within {AutoInstallStopTimeout.TotalMinutes:N0} minutes, so it was force-closed.");
+            }
+        }
+        catch (Exception ex) when (ex is IOException or InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            Log($"Daily restart: the server could not be stopped: {ex.Message}");
+        }
+        finally
+        {
+            SetStatus(T("Idle"));
+            SetBusy(false);
+        }
+        if (_exiting) return;
+        if (_server.IsRunning) Log("Daily restart: the server is still running, so it was not restarted.");
+        else StartServer(interactive: false);
+    }
+}

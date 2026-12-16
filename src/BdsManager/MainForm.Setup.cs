@@ -244,6 +244,7 @@ public sealed partial class MainForm
 
         _server.OutputReceived += OnLine;
         _server.Exited += OnExit;
+        _runningOnce = true;
         try
         {
             SetStatus(T($"{purpose}: starting the server in the background…"), marquee: true);
@@ -279,6 +280,7 @@ public sealed partial class MainForm
         {
             _server.OutputReceived -= OnLine;
             _server.Exited -= OnExit;
+            _runningOnce = false;
             RefreshServerState();
         }
     }

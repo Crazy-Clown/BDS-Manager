@@ -60,6 +60,11 @@ public sealed partial class MainForm
             SetExeStatus(T("Checking the firewall before starting…"), Ore.Orange, exe);
             return;
         }
+        if (_crashRestartAt != null)
+        {
+            SetExeStatus(T("Stopped unexpectedly. Starting again in a moment…"), Ore.Orange, exe);
+            return;
+        }
         if (!File.Exists(exe))
         {
             SetExeStatus(T("Not installed"), Ore.Red, T($"{exe}" + $" (not found)"));
