@@ -49,9 +49,11 @@ public sealed record PackEntry(JsonObject Data, bool Enabled)
 }
 
 /// <summary>A line of a world's pack list (world_resource_packs.json or world_behavior_packs.json), with its pack if found.</summary>
-public sealed record WorldPack(string PackId, int[]? Version, string? Subpack, PackManifest? Manifest, string? Folder, bool Enabled = true)
+public sealed record WorldPack(string PackId, int[]? Version, string? Subpack, PackManifest? Manifest, string? Folder, bool Enabled = true,
+    string? SavedName = null, bool Marketplace = false)
 {
-    public string DisplayName => Manifest?.Name ?? T($"Unknown pack {PackId}");
+    /// <summary>Its own name or, if its files aren't there, the one Minecraft noted in the world.</summary>
+    public string DisplayName => Manifest?.Name ?? SavedName ?? T($"Unknown pack {PackId}");
     public string VersionText => Version is { Length: > 0 } v ? string.Join('.', v) : Manifest?.VersionText ?? "?";
 }
 
@@ -859,12 +861,90 @@ public static class AddonPacks
                 if (ReadManifest(dir) is { } m) known.TryAdd(m.Uuid, (m, dir));
             }
         }
-        return ReadList(worldFolder, kind).Select(entry =>
+        var list = ReadList(worldFolder, kind);
+        var history = list.All(e => known.ContainsKey(e.PackId ?? "")) ? [] : ReadHistory(worldFolder, kind);
+        return list.Select(entry =>
         {
             var id = entry.PackId ?? "";
             var found = known.TryGetValue(id, out var k);
-            return new WorldPack(id, ParseVersion(entry.Data["version"]), Text(entry.Data["subpack"]), found ? k.Manifest : null, found ? k.Folder : null, entry.Enabled);
+            var noted = found ? default : history.GetValueOrDefault(id);
+            return new WorldPack(id, ParseVersion(entry.Data["version"]), Text(entry.Data["subpack"]), found ? k.Manifest : null, found ? k.Folder : null, entry.Enabled,
+                noted.Name, found ? IsEncrypted(k.Folder) : noted.Marketplace);
         }).ToList();
+    }
+
+    /// <summary>The file in which Minecraft notes the packs a world has used.</summary>
+    internal static string HistoryFileName(PackKind kind) =>
+        kind == PackKind.Resource ? "world_resource_pack_history.json" : "world_behavior_pack_history.json";
+
+    private static Dictionary<string, (string? Name, bool Marketplace)> ReadHistory(string worldFolder, PackKind kind)
+    {
+        try
+        {
+            var path = Path.Combine(worldFolder, HistoryFileName(kind));
+            return File.Exists(path) ? ParseHistory(File.ReadAllText(path)) : [];
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return []; }
+    }
+
+    /// <summary>
+    /// The packs a world has used, by UUID: their name (one text, or one for each language) and whether they are from the
+    /// Marketplace, which Minecraft can download again. Empty if it can't be read.
+    /// </summary>
+    internal static Dictionary<string, (string? Name, bool Marketplace)> ParseHistory(string text)
+    {
+        var known = new Dictionary<string, (string?, bool)>(StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            if (JsonNode.Parse(text.TrimStart('﻿'), null, Lenient) is not JsonObject history || history["packs"] is not JsonArray packs) return known;
+            foreach (var pack in packs.OfType<JsonObject>())
+            {
+                if (Text(pack["uuid"]) is not { } id) continue;
+                var name = Text(pack["name"]) ?? (pack["name"] is JsonObject texts ? Text(texts["en_US"]) ?? texts.Select(t => Text(t.Value)).FirstOrDefault(t => t != null) : null);
+                name = string.Join(' ', System.Text.RegularExpressions.Regex.Replace(name ?? "", "§.", "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+                if (name.Length > 100) name = name[..100];
+                known[id.Trim()] = (name.Length > 0 ? name : null, pack["can_be_redownloaded"] is JsonValue v && v.TryGetValue<bool>(out var again) && again);
+            }
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException or ArgumentException) { }
+        return known;
+    }
+
+    /// <summary>Whether a pack folder is encrypted, as Marketplace packs are: only Minecraft itself can read them.</summary>
+    internal static bool IsEncrypted(string packFolder)
+    {
+        try
+        {
+            var path = Path.Combine(packFolder, "contents.json");
+            if (!File.Exists(path)) return false;
+            using var file = File.OpenRead(path);
+            var start = new byte[8];
+            return file.ReadAtLeast(start, 8, throwOnEndOfStream: false) == 8 && IsEncryptedContents(start);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
+    }
+
+    /// <summary>An encrypted pack's contents.json isn't text: it has this number after its first four bytes.</summary>
+    internal static bool IsEncryptedContents(ReadOnlySpan<byte> start) => start is [_, _, _, _, 0xFC, 0xB9, 0xCF, 0x9B, ..];
+
+    /// <summary>The enabled packs of a world whose files are neither    /// <summary>The enabled packs of a world the server can't use: their files aren't there, or they are encrypted.</summary>
+    public static List<LinkedPack> FindMissing(string worldFolder, string serverFolder) =>
+        new[] { PackKind.Resource, PackKind.Behavior }
+            .SelectMany(kind => ListPacks(worldFolder, serverFolder, kind).Where(p => p.Enabled && (p.Manifest == null || p.Marketplace)).Select(p => new LinkedPack(kind, p)))
+            .ToList();
+
+    /// <summary>Takes those packs out of the world's lists. Encrypted ones have folders, which are passed to <paramref name="discard"/>.</summary>
+    public static void RemoveMissing(string worldFolder, IReadOnlyList<LinkedPack> missing, Action<string> discard)
+    {
+        foreach (var packs in missing.GroupBy(m => m.Kind))
+        {
+            var ids = packs.Select(m => m.Pack.PackId).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var list = ReadList(worldFolder, packs.Key);
+            list.RemoveAll(e => e.Enabled && ids.Contains(e.PackId ?? ""));
+            WriteList(worldFolder, packs.Key, list);
+            foreach (var folder in packs.Select(m => m.Pack.Folder).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase))
+                if (Directory.Exists(folder) && IsEncrypted(folder)) discard(folder);
+        }
     }
 
     /// <summary>Moves the pack at <paramref name="index"/> up (-1) or down (+1) in the load order. Returns its new index.</summary>

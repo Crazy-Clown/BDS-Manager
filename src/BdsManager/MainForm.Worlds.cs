@@ -662,7 +662,8 @@ public sealed partial class MainForm
     /// </summary>
     /// <param name="quiet">Don't ask to start the server with it.</param>
     /// <param name="start">Start the server with it straight away, without asking.</param>
-    private async Task<bool> LoadWorldAsync(string target, bool quiet = false, bool start = false)
+    /// <param name="addPacks">Go to the Add-ons page instead of asking to start the server: packs are added first.</param>
+    private async Task<bool> LoadWorldAsync(string target, bool quiet = false, bool start = false, bool addPacks = false)
     {
         if (ServerDirectory is not { } dir || PropertiesPath is not { } propertiesPath || !File.Exists(propertiesPath))
         {
@@ -796,10 +797,18 @@ public sealed partial class MainForm
             return true;
         }
 
-        if (Ask(T($"\"{target}\" is now the active world") +
+        var loaded = T($"\"{target}\" is now the active world") +
                 (seedText.Length == 0 ? "." : T($" (seed {seedText}).")) +
                 (isNew ? T(" The server creates it the next time it starts.") : "") +
-                settingsText +
+                settingsText;
+        if (addPacks)
+        {
+            _tabs.SelectedTab = _addonsTab;
+            RefreshAddons();
+            Info(loaded + "\n\n" + T("Import its missing packs here with Browse… and Import, then start the server. The ones marked \"(not found)\" in the lists are still missing."));
+            return true;
+        }
+        if (Ask(loaded +
                 T("\n\nStart the server with this world now?")) == DialogResult.Yes)
             StartServer();
         return true;

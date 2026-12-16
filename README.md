@@ -195,7 +195,8 @@ The buttons under the list are in two rows of equal width:
 **To import a world**, click **Import World…** (at the top right) and choose a `.mcworld` file, or a `.zip` of a world.
 - BDS Manager looks at what's in the file, not at its name. Resource packs, behavior packs, Java Edition worlds and damaged or incomplete worlds are refused, with the reason.
 - You see what the file holds and can change the world's name. An existing world is never replaced.
-- Resource and behavior packs that come with the world are put in the world's folder and copied to the server's `resource_packs` and `behavior_packs` folders. If the world uses packs that aren't in the file, you're told.
+- Resource and behavior packs that come with the world are put in the world's folder and copied to the server's `resource_packs` and `behavior_packs` folders. If the world uses packs that aren't in the file or on the server, they're listed by name and you choose: **Load World and Add Packs** loads the world and opens the Add-ons page, where you can import them; **Remove Missing Packs** takes them out of the world. Either way, the original world isn't changed.
+- **Marketplace packs don't work on a dedicated server:** they're encrypted, and only Minecraft itself and Realms can use them. If the world uses any, or encrypted packs inside it, BDS Manager names them before you import it, so you can decide whether the world is still worth importing without them. If you go ahead, they're removed from the imported world. The original isn't changed. On the Add-ons page they show "(Marketplace)" as their folder.
 - The world's own game mode, difficulty and cheats setting are used when you load it.
 - **Player data isn't carried over.** Everyone starts without their items, XP and ender chest. To keep items, open the world offline first, put them in a normal chest and export it again; then collect them from the chest on the server.
 - Afterwards you can load the world straight away. From there it works as for a new world: you're asked which players may join if each world has its own allowlist, and whether to start the server.
@@ -428,6 +429,8 @@ The **Add-ons** page imports resource packs and behavior packs into the active w
 ```
 
 **Resource packs** and **Behavior packs** list the world's packs with their name (read from the pack's language file), version, subpack and folder. The top pack loads first. Select one and click **Move Up** or **Move Down** (or press Alt+↑ / Alt+↓) to change the order; the JSON file is rewritten in the new order straight away. **Remove…** (or Delete) takes the pack out of the list and moves its folders to the Recycle Bin, after asking. The server's copy is kept if another world also uses the pack. **Open Pack Folder** shows the selected pack's files in Explorer; it is gray if no pack is selected or its folder can't be found.
+
+**To remove or disable several packs at once**, select them with Ctrl+click or Shift+click (Ctrl+A selects all), then click **Remove…** or **Disable**. Each list has its own selection; packs in the other list that are linked to the selected ones are offered too.
 
 Add-ons often come as a behavior pack and a resource pack that need each other, linked by the `dependencies` in their `manifest.json` files. When you remove a pack that is linked to another pack in the world (in either direction), the confirmation lists the linked packs, and **Also remove the linked pack** (ticked by default) removes them in the same step. Untick it to remove only the pack you selected.
 

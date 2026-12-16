@@ -21,7 +21,7 @@ public sealed partial class MainForm
         public PackKind Kind { get; }
         public OreListView List { get; } = new()
         {
-            MultiSelect = false,
+            MultiSelect = true, // Ctrl+click and Shift+click select several, to remove or disable them together
             CheckBoxes = true, // ticked: enabled
             Dock = DockStyle.Fill,
             MinimumSize = new Size(0, 70),
@@ -80,6 +80,10 @@ public sealed partial class MainForm
 
         public WorldPack? Selected => List.SelectedItems.Count > 0 ? List.SelectedItems[0].Tag as WorldPack : null;
         public int SelectedIndex => List.SelectedIndices.Count > 0 ? List.SelectedIndices[0] : -1;
+        public List<WorldPack> AllSelected => List.SelectedItems.Cast<ListViewItem>().Select(i => i.Tag).OfType<WorldPack>().ToList();
+
+        /// <summary>Packs whose tick was clicked: with several selected, Windows ticks them all, one after the other.</summary>
+        public List<WorldPack> Ticked { get; } = [];
     }
 
     // ───────────────────────────── Layout ─────────────────────────────
@@ -122,7 +126,7 @@ public sealed partial class MainForm
             list.Down.Click += (_, _) => MovePack(list, +1);
             list.Remove.Click += async (_, _) => await RemovePackAsync(list);
             list.OpenFolder.Click += (_, _) => OpenPackFolder(list);
-            list.Toggle.Click += (_, _) => { if (list.Selected is { } p) SetPackEnabled(list, p, !p.Enabled); };
+            list.Toggle.Click += (_, _) => { if (list.AllSelected is { Count: > 0 } p) SetPacksEnabled(list, p, !p.Any(x => x.Enabled)); };
             // Ticking or unticking a pack enables or disables it. The tick itself follows from the file once it's
             // written (the list is filled again), so it is never left showing a state that wasn't saved.
             list.List.ItemCheck += (_, e) =>
@@ -131,12 +135,25 @@ public sealed partial class MainForm
                 var pack = list.List.Items[e.Index].Tag as WorldPack;
                 if (pack != null && (e.NewValue == CheckState.Checked) == pack.Enabled) return; // the list showing what is saved
                 e.NewValue = e.CurrentValue;
-                if (pack != null && (e.CurrentValue == CheckState.Checked) == pack.Enabled)
-                    BeginInvoke(() => SetPackEnabled(list, pack, !pack.Enabled));
+                // Ctrl+click and Shift+click select: Windows would switch the ticks of the packs as well.
+                if (pack == null || (e.CurrentValue == CheckState.Checked) != pack.Enabled || (ModifierKeys & (Keys.Control | Keys.Shift)) != 0) return;
+                list.Ticked.Add(pack);
+                if (list.Ticked.Count > 1) return; // the first one sees to them all
+                BeginInvoke(() =>
+                {
+                    var ticked = list.Ticked.ToList();
+                    list.Ticked.Clear();
+                    SetPacksEnabled(list, ticked, !ticked[0].Enabled);
+                });
             };
             list.List.KeyDown += async (_, e) =>
             {
                 if (e.KeyCode == Keys.Delete) await RemovePackAsync(list);
+                else if (e.KeyCode == Keys.A && e.Control)
+                {
+                    e.SuppressKeyPress = true;
+                    foreach (ListViewItem item in list.List.Items) item.Selected = true;
+                }
                 else if (e.Alt && e.KeyCode == Keys.Up) { e.Handled = true; MovePack(list, -1); }
                 else if (e.Alt && e.KeyCode == Keys.Down) { e.Handled = true; MovePack(list, +1); }
                 else if ((e.KeyCode == Keys.Apps || (e.Shift && e.KeyCode == Keys.F10)) && list.List.SelectedItems.Count > 0)
@@ -219,6 +236,7 @@ public sealed partial class MainForm
     private void FillPackList(PackListUi ui, string? world, int? select = null)
     {
         var keep = select ?? ui.SelectedIndex;
+        var keepIds = select != null ? [] : ui.AllSelected.Select(p => p.PackId).ToHashSet(StringComparer.OrdinalIgnoreCase);
         ui.Filling = true;
         ui.List.BeginUpdate();
         ui.List.Items.Clear();
@@ -237,7 +255,7 @@ public sealed partial class MainForm
                         pack.VersionText,
                     };
                     if (ui.Kind == PackKind.Resource) cells.Add(SubpackText(pack));
-                    cells.Add(pack.Folder is { } folder ? Path.GetFileName(folder) : T("(not found)"));
+                    cells.Add(pack.Folder is { } folder ? Path.GetFileName(folder) : pack.Marketplace ? T("(Marketplace)") : T("(not found)"));
                     var item = new ListViewItem(cells.ToArray()) { Tag = pack, Checked = pack.Enabled };
                     if (pack.Manifest == null || !pack.Enabled) item.ForeColor = Ore.Muted;
                     ui.List.Items.Add(item);
@@ -251,7 +269,9 @@ public sealed partial class MainForm
         if (ui.List.Items.Count > 0)
         {
             var index = Math.Clamp(keep, 0, ui.List.Items.Count - 1);
-            if (keep >= 0) ui.List.Items[index].Selected = true;
+            foreach (ListViewItem item in ui.List.Items) // the same packs again, or what is in their place now
+                if (item.Tag is WorldPack pack && keepIds.Contains(pack.PackId)) item.Selected = true;
+            if (keep >= 0 && ui.List.SelectedItems.Count == 0) ui.List.Items[index].Selected = true;
         }
         ui.List.FitColumns();
         ui.List.EndUpdate();
@@ -271,45 +291,46 @@ public sealed partial class MainForm
     private void UpdatePackButtons(PackListUi ui)
     {
         var index = ui.SelectedIndex;
-        ui.Up.Enabled = !_busy && index > 0;
-        ui.Down.Enabled = !_busy && index >= 0 && index < ui.List.Items.Count - 1;
+        var one = ui.List.SelectedIndices.Count == 1; // moving and opening a folder are for one pack
+        ui.Up.Enabled = !_busy && one && index > 0;
+        ui.Down.Enabled = !_busy && one && index < ui.List.Items.Count - 1;
         ui.Remove.Enabled = !_busy && index >= 0;
         ui.Toggle.Enabled = !_busy && index >= 0;
-        ui.OpenFolder.Enabled = ui.Selected is { Folder: not null }; // a pack in the list whose files are gone has none
-        ui.Toggle.Text = ui.Selected is { Enabled: false } ? T("Enable") : T("Disable");
+        ui.OpenFolder.Enabled = one && ui.Selected is { Folder: not null }; // a pack in the list whose files are gone has none
+        ui.Toggle.Text = index >= 0 && ui.AllSelected.All(p => !p.Enabled) ? T("Enable") : T("Disable");
     }
 
     /// <summary>
-    /// Enables or disables a pack, and the packs linked to it (an add-on's behavior and resource packs go together).
+    /// Enables or disables packs, and the packs linked to them (an add-on's behavior and resource packs go together).
     /// A disabled pack stays in its list, commented out, and keeps its folders.
     /// </summary>
-    private void SetPackEnabled(PackListUi ui, WorldPack pack, bool enabled)
+    private void SetPacksEnabled(PackListUi ui, IReadOnlyList<WorldPack> packs, bool enabled)
     {
-        if (_busy || ActiveWorldFolder() is not { } world || ActiveWorldName() is not { } worldName || ServerDirectory is not { } dir) return;
-        var index = ui.SelectedIndex;
+        if (_busy || packs.Count == 0 || ActiveWorldFolder() is not { } world || ActiveWorldName() is not { } worldName || ServerDirectory is not { } dir) return;
+        var chosen = packs.Select(p => p.PackId).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        bool IsChosen(AddonPacks.LinkedPack c) => c.Kind == ui.Kind && chosen.Contains(c.Pack.PackId);
+        var name = packs.Count == 1 ? packs[0].DisplayName : T($"{packs.Count} packs");
         try
         {
-            var changed = AddonPacks.SetEnabled(world, dir, ui.Kind, pack.PackId, enabled);
+            var changed = new List<AddonPacks.LinkedPack>();
+            foreach (var pack in packs) changed.AddRange(AddonPacks.SetEnabled(world, dir, ui.Kind, pack.PackId, enabled));
             var verb = enabled ? "Enabled" : "Disabled"; // for the log, which is in English
             foreach (var c in changed)
                 Log($"{verb} {KindName(c.Kind).ToLowerInvariant()} \"{c.Pack.DisplayName}\" {c.Pack.VersionText} in \"{worldName}\" " +
-                    $"({AddonPacks.ListFileName(c.Kind)}){(c.Pack.PackId.Equals(pack.PackId, StringComparison.OrdinalIgnoreCase) && c.Kind == ui.Kind ? "" : ", because it's linked to it")}.{RestartNote}");
-            RefreshAddons();
-            if (index >= 0 && index < ui.List.Items.Count)
-            {
-                ui.List.Items[index].Selected = true;
-                ui.List.Focus();
-            }
-            var others = changed.Where(c => !(c.Kind == ui.Kind && c.Pack.PackId.Equals(pack.PackId, StringComparison.OrdinalIgnoreCase))).ToList();
+                    $"({AddonPacks.ListFileName(c.Kind)}){(IsChosen(c) ? "" : packs.Count == 1 ? ", because it's linked to it" : ", because it's linked to one of them")}.{RestartNote}");
+            RefreshAddons(); // keeps the selection
+            ui.List.Focus();
+            var others = changed.Where(c => !IsChosen(c)).ToList();
             if (others.Count > 0)
-                Info((enabled ? T($"Enabled \"{pack.DisplayName}\" and what is linked to it:") : T($"Disabled \"{pack.DisplayName}\" and what is linked to it:")) +
+                Info((packs.Count > 1 ? (enabled ? T($"Enabled {packs.Count} packs and what is linked to them:") : T($"Disabled {packs.Count} packs and what is linked to them:"))
+                        : enabled ? T($"Enabled \"{name}\" and what is linked to it:") : T($"Disabled \"{name}\" and what is linked to it:")) +
                      "\n" +
                      string.Join("\n", others.Select(c => $"• {KindName(c.Kind)}: \"{c.Pack.DisplayName}\" {c.Pack.VersionText}")) +
                      (ServerIsRunning ? T("\n\nThe server is running: the change takes effect the next time it starts.") : ""));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
         {
-            Error((enabled ? T($"\"{pack.DisplayName}\" could not be enabled.") : T($"\"{pack.DisplayName}\" could not be disabled.")) + $"\n\n{ex.Message}");
+            Error((enabled ? T($"\"{name}\" could not be enabled.") : T($"\"{name}\" could not be disabled.")) + $"\n\n{ex.Message}");
             RefreshAddons();
         }
     }
@@ -639,7 +660,7 @@ public sealed partial class MainForm
     /// <summary>The right-click menu of a pack list: Change Subpack… (for packs that have subpacks), then the buttons' actions.</summary>
     private void ShowPackMenu(PackListUi ui, Point at)
     {
-        var pack = ui.Selected;
+        var pack = ui.List.SelectedItems.Count == 1 ? ui.Selected : null; // subpacks are chosen for one pack at a time
         var menu = new ContextMenuStrip();
         if (pack?.Manifest is { Subpacks.Count: > 1 })
         {
@@ -664,7 +685,7 @@ public sealed partial class MainForm
 
     private void MovePack(PackListUi ui, int delta)
     {
-        if (_busy || ActiveWorldFolder() is not { } world || ui.SelectedIndex is var index && index < 0) return;
+        if (_busy || ActiveWorldFolder() is not { } world || ui.List.SelectedItems.Count != 1 || ui.SelectedIndex is var index && index < 0) return;
         try
         {
             var to = AddonPacks.Move(world, ui.Kind, index, delta);
@@ -684,14 +705,18 @@ public sealed partial class MainForm
     private async Task RemovePackAsync(PackListUi ui)
     {
         if (_busy || ActiveWorldFolder() is not { } world || ActiveWorldName() is not { } worldName || ServerDirectory is not { } dir ||
-            ui.Selected is not { } pack)
+            ui.AllSelected.DistinctBy(p => p.PackId, StringComparer.OrdinalIgnoreCase).ToList() is not { Count: > 0 } packs)
             return;
-        AddonPacks.RemovalPlan plan;
+        var pack = packs[0];
+        var several = packs.Count > 1;
+        List<(WorldPack Pack, AddonPacks.RemovalPlan Plan)> chosen;
         List<(AddonPacks.LinkedPack Linked, AddonPacks.RemovalPlan Plan)> linked;
         try
         {
-            plan = AddonPacks.PlanRemoval(world, dir, ui.Kind, pack.PackId);
-            linked = AddonPacks.FindLinkedPacks(world, dir, ui.Kind, pack.PackId)
+            chosen = packs.Select(p => (p, AddonPacks.PlanRemoval(world, dir, ui.Kind, p.PackId))).ToList();
+            linked = packs.SelectMany(p => AddonPacks.FindLinkedPacks(world, dir, ui.Kind, p.PackId))
+                .DistinctBy(l => (l.Kind, l.Pack.PackId.ToLowerInvariant()))
+                .Where(l => l.Kind != ui.Kind || !packs.Any(p => p.PackId.Equals(l.Pack.PackId, StringComparison.OrdinalIgnoreCase)))
                 .Select(l => (l, AddonPacks.PlanRemoval(world, dir, l.Kind, l.Pack.PackId)))
                 .ToList();
         }
@@ -701,6 +726,7 @@ public sealed partial class MainForm
             return;
         }
 
+        var plan = chosen[0].Plan;
         var removed = $"{KindName(ui.Kind)} \"{pack.DisplayName}\" {pack.VersionText}";
         // Short paths: the dialog cuts long ones off in the middle.
         var shown = new List<string>();
@@ -710,11 +736,20 @@ public sealed partial class MainForm
             ? T($"{removed} is taken out of {AddonPacks.ListFileName(ui.Kind)}.")
             : T($"{removed} is taken out of {AddonPacks.ListFileName(ui.Kind)}, and its folders are moved to the Recycle Bin:" + $"\n") + string.Join("\n", shown);
 
+        if (several)
+        {
+            const int most = 12;
+            var lines = packs.Select(p => $"• \"{p.DisplayName}\" {p.VersionText}").ToList();
+            if (lines.Count > most) lines = [.. lines.Take(most - 1), T($"and {packs.Count - most + 1} more")];
+            text = T($"These packs are taken out of {AddonPacks.ListFileName(ui.Kind)}, and their folders are moved to the Recycle Bin:") + "\n" + string.Join("\n", lines);
+        }
+
         TaskDialogVerificationCheckBox? alsoLinked = null;
         if (linked.Count > 0)
         {
             var one = linked.Count == 1;
-            text += (one
+            text += (several ? "\n\n" + T("These packs are linked to them in the add-ons' manifests, and one won't work properly without the other:") + "\n"
+                        : one
                         ? T("\n\nThis pack is linked to it in the add-on's manifests (one needs the other), and won't work properly without it:\n")
                         : T("\n\nThese packs are linked to it in the add-on's manifests (one needs the other), and won't work properly without it:\n")) +
                     string.Join("\n", linked.Select(l => $"• {KindName(l.Linked.Kind)}: \"{l.Linked.Pack.DisplayName}\" {l.Linked.Pack.VersionText}")) +
@@ -727,7 +762,7 @@ public sealed partial class MainForm
             };
         }
 
-        var kept = new[] { (Name: $"\"{pack.DisplayName}\"", Plan: plan) }
+        var kept = chosen.Select(c => (Name: $"\"{c.Pack.DisplayName}\"", c.Plan))
             .Concat(linked.Select(l => (Name: $"\"{l.Linked.Pack.DisplayName}\"", l.Plan)))
             .Where(p => p.Plan.OtherWorldsUsingIt.Count > 0)
             .Select(p => T($"The server's copy of {p.Name} is kept, because other worlds use it: " +
@@ -739,7 +774,7 @@ public sealed partial class MainForm
         var remove = new TaskDialogButton(T("Remove"));
         var page = new TaskDialogPage
         {
-            Heading = T($"Remove \"{pack.DisplayName}\" from \"{worldName}\"?"),
+            Heading = several ? T($"Remove {packs.Count} packs from \"{worldName}\"?") : T($"Remove \"{pack.DisplayName}\" from \"{worldName}\"?"),
             Text = text,
             Icon = TaskDialogIcon.Warning,
             Verification = alsoLinked,
@@ -749,7 +784,7 @@ public sealed partial class MainForm
         };
         if (Prompt.Show(this, page) != remove) return;
 
-        var removals = new List<(PackKind Kind, WorldPack Pack, AddonPacks.RemovalPlan Plan)> { (ui.Kind, pack, plan) };
+        var removals = new List<(PackKind Kind, WorldPack Pack, AddonPacks.RemovalPlan Plan)>(chosen.Select(c => (ui.Kind, c.Pack, c.Plan)));
         if (alsoLinked?.Checked == true) removals.AddRange(linked.Select(l => (l.Linked.Kind, l.Linked.Pack, l.Plan)));
 
         SetBusy(true);

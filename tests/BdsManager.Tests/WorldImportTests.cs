@@ -117,7 +117,69 @@ public sealed class WorldImportTests : IDisposable
 
         Assert.True(File.Exists(Path.Combine(folder, "resource_packs", "Nice Pack", "a.txt")));
         Assert.True(File.Exists(Path.Combine(Server, "resource_packs", "Nice Pack", "a.txt")));
-        Assert.Equal(1, WorldImport.MissingPacks(folder, Server)); // the other one isn't in the file
+        Assert.Single(WorldImport.MissingPacks(folder, Server)); // the other one isn't in the file
+    }
+
+    [Fact]
+    public void Missing_packs_are_named_and_can_be_taken_out()
+    {
+        const string third = "cccccccc-1111-4111-8111-000000000003";
+        var file = File_("a.mcworld", Zip([.. WorldFiles(),
+            ("world_resource_packs.json", $$"""[{"pack_id":"{{PackId}}","version":[1,0,0]},{"pack_id":"{{OtherId}}","version":[1,0,4]}]"""),
+            ("world_behavior_packs.json", $$"""[{"pack_id":"{{third}}","version":[2,0,0]}]"""),
+            ("world_resource_pack_history.json", $$"""{"packs":[{"name":{"de_DE":"Dorf","en_US":"§aVillage  News"},"uuid":"{{OtherId}}","version":[1,0,4]},{"uuid":7}]}"""),
+            ("world_behavior_pack_history.json", $$"""{"packs":[{"name":"Mobs","uuid":"{{third.ToUpperInvariant()}}","version":[2,0,0]}]}"""),
+            ("resource_packs/rp0/manifest.json", Manifest(PackId, "resources", "Nice Pack"))]));
+        var folder = Import(file, "W");
+
+        var missing = WorldImport.MissingPacks(folder, Server);
+        Assert.Equal([(PackKind.Resource, "Village News", "1.0.4"), (PackKind.Behavior, "Mobs", "2.0.0")],
+            missing.Select(m => (m.Kind, m.Pack.DisplayName, m.Pack.VersionText)));
+
+        AddonPacks.RemoveMissing(folder, missing, _ => Assert.Fail("there are no folders"));
+        Assert.Empty(WorldImport.MissingPacks(folder, Server));
+        Assert.Equal(PackId, Assert.Single(AddonPacks.ReadList(folder, PackKind.Resource)).PackId);
+        Assert.Empty(AddonPacks.ReadList(folder, PackKind.Behavior));
+    }
+
+    [Fact]
+    public void Marketplace_packs_are_recognised_before_and_after_the_import()
+    {
+        var file = File_("a.mcworld", Zip([.. WorldFiles(),
+            ("world_resource_packs.json", $$"""[{"pack_id":"{{PackId}}","version":[1,0,0]},{"pack_id":"{{OtherId}}","version":[1,0,4]}]"""),
+            ("world_resource_pack_history.json", $$"""{"packs":[{"can_be_redownloaded":true,"name":{"en_US":"Fancy Village"},"uuid":"{{OtherId}}","version":[1,0,4]},{"can_be_redownloaded":false,"name":"Mine","uuid":"{{PackId}}"},{"can_be_redownloaded":true,"name":"No longer used","uuid":"dddddddd-1111-4111-8111-000000000004"}]}""")]));
+        Assert.Equal("Fancy Village", Assert.Single(WorldImport.Inspect(file).Unusable).Pack.DisplayName);
+
+        var missing = WorldImport.MissingPacks(Import(file, "W"), Server);
+        Assert.Equal([("Mine", false), ("Fancy Village", true)], missing.Select(m => (m.Pack.DisplayName, m.Pack.Marketplace)));
+    }
+
+    [Fact]
+    public void An_encrypted_pack_inside_the_world_is_recognised_and_removed_with_its_folder()
+    {
+        var file = File_("a.mcworld", Zip([.. WorldFiles(),
+            ("world_resource_packs.json", $$"""[{"pack_id":"{{PackId}}","version":[1,0,0]}]"""),
+            ("resource_packs/rp0/manifest.json", Manifest(PackId, "resources", "Nice Pack")),
+            ("resource_packs/rp0/contents.json", new byte[] { 0, 0, 0, 0, 0xFC, 0xB9, 0xCF, 0x9B, 0, 0 })]));
+        var world = WorldImport.Inspect(file);
+        Assert.Empty(world.Packs);
+        Assert.Equal("Nice Pack", Assert.Single(world.Unusable).Pack.DisplayName);
+
+        var folder = Import(file, "W");
+        var missing = WorldImport.MissingPacks(folder, Server);
+        Assert.True(Assert.Single(missing).Pack.Marketplace);
+        AddonPacks.RemoveMissing(folder, missing, f => Directory.Delete(f, true));
+        Assert.Empty(WorldImport.MissingPacks(folder, Server));
+        Assert.Empty(Directory.GetDirectories(Path.Combine(folder, "resource_packs")));
+    }
+
+    [Fact]
+    public void A_damaged_pack_history_only_leaves_the_names_out()
+    {
+        var file = File_("a.mcworld", Zip([.. WorldFiles(),
+            ("world_resource_packs.json", $$"""[{"pack_id":"{{OtherId}}","version":[1,0,4]}]"""),
+            ("world_resource_pack_history.json", "{\"packs\":[")]));
+        Assert.Contains(OtherId, Assert.Single(WorldImport.MissingPacks(Import(file, "W"), Server)).Pack.DisplayName);
     }
 
     [Fact]
@@ -272,7 +334,7 @@ public sealed class WorldImportTests : IDisposable
         Assert.False(File.Exists(Path.Combine(folder, "db", "LOCK")));
         Assert.True(File.Exists(Path.Combine(folder, "resource_packs", "Nice Pack", "manifest.json")));
         Assert.True(File.Exists(Path.Combine(Server, "resource_packs", "Nice Pack", "manifest.json")));
-        Assert.Equal(0, WorldImport.MissingPacks(folder, Server));
+        Assert.Empty(WorldImport.MissingPacks(folder, Server));
         Assert.Equal(before, Directory.GetFiles(source, "*", SearchOption.AllDirectories)); // the original is untouched
     }
 

@@ -10,7 +10,11 @@ namespace BdsManager;
 /// <param name="Nested">The .mcworld file inside the archive that holds the world, or null.</param>
 /// <param name="Settings">Its game mode, difficulty and cheats, as in server.properties.</param>
 public sealed record WorldArchive(string Name, string Root, string? Nested, long? Seed, DateTime? LastPlayed,
-    IReadOnlyDictionary<string, string> Settings, IReadOnlyList<PackManifest> Packs, long Size);
+    IReadOnlyDictionary<string, string> Settings, IReadOnlyList<PackManifest> Packs, long Size)
+{
+    /// <summary>The packs it uses that a dedicated server can't: they are encrypted or from the Marketplace.</summary>
+    public IReadOnlyList<AddonPacks.LinkedPack> Unusable { get; init; } = [];
+}
 
 /// <summary>A file of a world, in an archive or a folder. Its name is relative to the world.</summary>
 internal sealed record WorldFile(string Name, long Length, DateTime Written, Func<Stream> Open);
@@ -120,7 +124,39 @@ public static class WorldImport
         var name = NameOf(files.TryGetValue(LevelNameFile, out var nameFile) ? Encoding.UTF8.GetString(ReadSmall(nameFile, 4096)) : "", level, fileName);
 
         var details = LevelDat.ToDetails(level);
-        return new WorldArchive(name, root, nested, details.Seed, details.LastPlayed, Gameplay(level), PacksIn(files), files.Values.Sum(e => e.Length));
+        return new WorldArchive(name, root, nested, details.Seed, details.LastPlayed, Gameplay(level), PacksIn(files), files.Values.Sum(e => e.Length))
+        {
+            Unusable = UnusablePacksIn(files),
+        };
+    }
+
+    /// <summary>
+    /// The packs in use that only Minecraft itself can read: Marketplace packs, which it notes in the world while their
+    /// files stay in its own folders, and encrypted ones inside the world.
+    /// </summary>
+    private static List<AddonPacks.LinkedPack> UnusablePacksIn(Dictionary<string, WorldFile> files)
+    {
+        var found = new List<AddonPacks.LinkedPack>();
+        foreach (var kind in new[] { PackKind.Resource, PackKind.Behavior })
+        {
+            if (!files.TryGetValue(AddonPacks.ListFileName(kind), out var list) || list.Length == 0) continue;
+            try
+            {
+                var known = files.TryGetValue(AddonPacks.HistoryFileName(kind), out var history)
+                    ? AddonPacks.ParseHistory(Encoding.UTF8.GetString(ReadSmall(history, 16 << 20))) : [];
+                var inside = PacksIn(files, kind).ToList();
+                foreach (var entry in AddonPacks.ParseList(Encoding.UTF8.GetString(ReadSmall(list, 16 << 20))))
+                {
+                    if (entry is not { Enabled: true, PackId: { } id }) continue;
+                    var noted = known.GetValueOrDefault(id);
+                    var own = inside.Find(p => p.Manifest.Uuid.Equals(id, StringComparison.OrdinalIgnoreCase));
+                    if (own.Manifest != null ? own.Encrypted : noted.Marketplace)
+                        found.Add(new(kind, new WorldPack(id, AddonPacks.ParseVersion(entry.Data["version"]), null, own.Manifest, null, SavedName: noted.Name, Marketplace: true)));
+                }
+            }
+            catch (Exception ex) when (ex is InvalidDataException or JsonException) { } // the lists are looked at again once it is imported
+        }
+        return found;
     }
 
     /// <summary>The name in levelname.txt, or else level.dat, or else the file's, made fit for a folder name.</summary>
@@ -133,25 +169,32 @@ public static class WorldImport
     }
 
     /// <summary>The resource and behavior packs in the world's own pack folders. One that can't be read is left out.</summary>
-    private static List<PackManifest> PacksIn(Dictionary<string, WorldFile> files)
+    private static List<PackManifest> PacksIn(Dictionary<string, WorldFile> files) =>
+        new[] { PackKind.Resource, PackKind.Behavior }.SelectMany(kind => PacksIn(files, kind)).Where(p => !p.Encrypted).Select(p => p.Manifest).ToList();
+
+    private static IEnumerable<(PackManifest Manifest, bool Encrypted)> PacksIn(Dictionary<string, WorldFile> files, PackKind kind)
     {
-        var packs = new List<PackManifest>();
-        foreach (var kind in new[] { PackKind.Resource, PackKind.Behavior })
+        foreach (var path in files.Keys.Where(n => n.StartsWith(AddonPacks.FolderName(kind) + "/", StringComparison.OrdinalIgnoreCase) &&
+                                                   n.EndsWith("/" + AddonPacks.ManifestName, StringComparison.OrdinalIgnoreCase) &&
+                                                   n.Count(c => c == '/') == 2).Order(StringComparer.OrdinalIgnoreCase))
         {
-            foreach (var path in files.Keys.Where(n => n.StartsWith(AddonPacks.FolderName(kind) + "/", StringComparison.OrdinalIgnoreCase) &&
-                                                       n.EndsWith("/" + AddonPacks.ManifestName, StringComparison.OrdinalIgnoreCase) &&
-                                                       n.Count(c => c == '/') == 2).Order(StringComparer.OrdinalIgnoreCase))
+            var folder = path[..^AddonPacks.ManifestName.Length];
+            PackManifest manifest;
+            try
             {
-                var folder = path[..^AddonPacks.ManifestName.Length];
-                try
-                {
-                    packs.Add(AddonPacks.ParseManifest(Text(files[path]), relative => files.TryGetValue(folder + relative, out var e) ? Text(e) : null,
-                        AddonPacks.FolderName(kind)));
-                }
-                catch (InvalidDataException) { }
+                manifest = AddonPacks.ParseManifest(Text(files[path]), relative => files.TryGetValue(folder + relative, out var e) ? Text(e) : null,
+                    AddonPacks.FolderName(kind));
             }
+            catch (InvalidDataException) { continue; }
+            yield return (manifest, files.TryGetValue(folder + "contents.json", out var contents) && IsEncrypted(contents));
         }
-        return packs;
+
+        static bool IsEncrypted(WorldFile contents)
+        {
+            using var stream = contents.Open();
+            var start = new byte[8];
+            return stream.ReadAtLeast(start, 8, throwOnEndOfStream: false) == 8 && AddonPacks.IsEncryptedContents(start);
+        }
 
         static string Text(WorldFile entry)
         {
@@ -326,16 +369,11 @@ public static class WorldImport
         }
     }
 
-    /// <summary>The packs the world lists that are neither in it nor on the server.</summary>
-    public static int MissingPacks(string worldFolder, string serverFolder)
+    /// <summary>The packs the world lists that are neither in it nor on the server. None if its lists can't be read.</summary>
+    public static IReadOnlyList<AddonPacks.LinkedPack> MissingPacks(string worldFolder, string serverFolder)
     {
-        var missing = 0;
-        foreach (var kind in new[] { PackKind.Resource, PackKind.Behavior })
-        {
-            try { missing += AddonPacks.ListPacks(worldFolder, serverFolder, kind).Count(p => p.Enabled && p.Manifest == null); }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException) { }
-        }
-        return missing;
+        try { return AddonPacks.FindMissing(worldFolder, serverFolder); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException) { return []; }
     }
 
     // ───────────────────────────── Archive helpers ─────────────────────────────

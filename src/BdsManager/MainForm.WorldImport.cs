@@ -251,26 +251,101 @@ public sealed partial class MainForm
             (world.Packs.Count > 0 ? $", with {world.Packs.Count} pack(s): {string.Join(", ", world.Packs.Select(p => p.Name))}." : "."));
         RefreshWorldList(select: name);
 
-        var missing = WorldImport.MissingPacks(folder, dir);
-        if (missing > 0) Log($"\"{name}\" uses {missing} pack(s) that aren't in the file or on the server.");
-        var load = new TaskDialogButton(T("Load World"));
+        await OfferImportedWorldAsync(name, folder, dir, world.Packs.Count);
+    }
+
+    /// <summary>
+    /// Asks whether to load the world just imported. If it uses packs that aren't there, they are named, and they can be
+    /// taken out of the world or added on the Add-ons page (which is about the loaded world, so it is loaded first).
+    /// </summary>
+    private async Task OfferImportedWorldAsync(string name, string folder, string dir, int packs)
+    {
+        var inPlace = packs > 0 ? T($"Its packs ({packs}) are in place, in the world and on the server.") + "\n\n" : "";
         var later = new TaskDialogButton(T("Not Now"));
+        var missing = WorldImport.MissingPacks(folder, dir);
+        // Packs that are encrypted or from the Marketplace go without another question: that was said before the import.
+        var unusable = missing.Where(m => m.Pack.Marketplace).ToList();
+        missing = missing.Where(m => !m.Pack.Marketplace).ToList();
+        if (unusable.Count > 0)
+        {
+            if (!Remove(unusable)) return;
+            inPlace += (unusable.Count == 1 ? T("The pack that doesn't work on a server is removed from it.") : T($"The {unusable.Count} packs that don't work on a server are removed from it.")) + "\n\n";
+        }
+        if (missing.Count > 0)
+        {
+            Log($"\"{name}\" uses {missing.Count} pack(s) that weren't found: {string.Join(", ", missing.Select(m => $"\"{m.Pack.DisplayName}\" {m.Pack.VersionText}"))}.");
+            var add = new TaskDialogButton(T("Load World and Add Packs"));
+            var remove = new TaskDialogButton(T("Remove Missing Packs"));
+            var chosen = Prompt.Show(this, new TaskDialogPage
+            {
+                Heading = T($"\"{name}\" is imported, but packs are missing"),
+                Text = inPlace + T("It uses these packs, which aren't in the world or on the server:") + "\n" + PackLines(missing) + "\n\n" +
+                             T("If you have their files, load the world and add them on the Add-ons page. Otherwise, remove them from the world.") +
+                       (missing.Any(m => m.Kind == PackKind.Behavior) ? " " + T("Without its behavior packs, the blocks, items and creatures they add are gone from this copy of the world.") : ""),
+                Icon = TaskDialogIcon.Warning,
+                Buttons = { add, remove, later },
+                DefaultButton = add,
+                AllowCancel = true,
+            });
+            if (chosen == add)
+            {
+                await LoadWorldAsync(name, addPacks: true);
+                return;
+            }
+            if (chosen != remove)
+            {
+                ShowLoadLater();
+                return;
+            }
+            if (!Remove(missing)) return;
+            inPlace += T("The missing packs are removed from it.") + "\n\n";
+        }
+
+        var load = new TaskDialogButton(T("Load World"));
         var answer = Prompt.Show(this, new TaskDialogPage
         {
             Heading = T($"\"{name}\" is imported"),
-            Text = (world.Packs.Count > 0 ? T($"Its packs ({world.Packs.Count}) are in place, in the world and on the server.") + "\n\n" : "") +
-                   (missing > 0 ? T($"It also uses {missing} pack(s) that weren't found. Once the world is loaded, import them on the Add-ons page.") + "\n\n" : "") +
-                   T("Load it now, so the server uses it? You can also do this later with Load World."),
-            Icon = missing > 0 ? TaskDialogIcon.Warning : TaskDialogIcon.ShieldSuccessGreenBar,
+            Text = inPlace + T("Load it now, so the server uses it? You can also do this later with Load World."),
+            Icon = TaskDialogIcon.ShieldSuccessGreenBar,
             Buttons = { load, later },
             DefaultButton = load,
             AllowCancel = true,
         });
         if (answer == load) await LoadWorldAsync(name); // from here on the same as for a new world: players, settings, starting
-        else _worldListNote.Text = T($"\"{name}\" is in the list. Load it when you want to play it; until then nothing changes for the server.");
+        else ShowLoadLater();
+
+        bool Remove(IReadOnlyList<AddonPacks.LinkedPack> unwanted)
+        {
+            try
+            {
+                AddonPacks.RemoveMissing(folder, unwanted, DiscardFolder);
+                Log($"Removed from \"{name}\": {string.Join(", ", unwanted.Select(m => $"\"{m.Pack.DisplayName}\" {m.Pack.VersionText}"))}.");
+                return true;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or OperationCanceledException)
+            {
+                Log($"Packs of \"{name}\" couldn't be removed: {ex.Message}");
+                Error(T($"The packs could not be removed. The world is imported; you can remove them on the Add-ons page once it is loaded.\n\n{ex.Message}"));
+                return false;
+            }
+        }
+
+        void ShowLoadLater() =>
+            _worldListNote.Text = T($"\"{name}\" is in the list. Load it when you want to play it; until then nothing changes for the server.");
     }
 
-    /// <summary>Shows what is imported and asks for the world's name. Null if cancelled.</summary>
+    private static string PackLines(IReadOnlyList<AddonPacks.LinkedPack> packs)
+    {
+        const int most = 8;
+        var lines = packs.Select(m => $"• {KindName(m.Kind)}: \"{m.Pack.DisplayName}\" {m.Pack.VersionText}").ToList();
+        if (lines.Count > most) lines = [.. lines.Take(most - 1), T($"and {packs.Count - most + 1} more")];
+        return string.Join("\n", lines);
+    }
+
+    /// <summary>
+    /// Shows what is imported, and which packs are removed because they don't work on a server, and asks for the world's
+    /// name. Null if cancelled.
+    /// </summary>
     private string? AskWorldImport(WorldArchive world, string fileName, string worlds, bool local)
     {
         bool Taken(string name) => Directory.Exists(Path.Combine(worlds, name)) || File.Exists(Path.Combine(worlds, name)) ||
@@ -288,19 +363,26 @@ public sealed partial class MainForm
         if (packs.Count > 0) lines.AddRange(packs.Prepend(T("Packs that come with it:")));
 
         var input = new PromptInput(T("World name:"), 100) { Text = WorldImport.FreeName(world.Name, Taken) };
+        // Not the ones the server has in a form it can use.
+        var unusable = world.Unusable.Where(m => ServerDirectory is not { } dir || AddonPacks.FindPackFolder(Path.Combine(dir, AddonPacks.FolderName(m.Kind)), m.Pack.PackId) is not { } has ||
+                                                 AddonPacks.IsEncrypted(Path.Combine(dir, AddonPacks.FolderName(m.Kind), has))).ToList();
+        var notice = unusable.Count == 0 ? "" :
+            T("These packs won't work on your server. They are encrypted or from the Marketplace, so they only work in Minecraft itself and on Realms:") + "\n" + PackLines(unusable) +
+            "\n" + T("They will be removed from the imported world. The original stays as it is.") +
+            (unusable.Any(m => m.Kind == PackKind.Behavior) ? " " + T("Without its behavior packs, the blocks, items and creatures they add are gone from this copy of the world.") : "") + "\n\n";
         var import = new TaskDialogButton(T("Import World"));
         while (true)
         {
             var answer = Prompt.Show(this, new TaskDialogPage
             {
                 Heading = T($"Import \"{world.Name}\"?"),
-                Text = string.Join("\n", lines) + "\n\n" +
+                Text = string.Join("\n", lines) + "\n\n" + notice +
                        (local
                            ? T("Player data isn't carried over: everyone starts without their items, XP and ender chest. To keep items, cancel, open the world in Minecraft, " +
                                "put them in a normal chest, then save and quit the world and import it. You can then collect them from that chest on the server.")
                            : T("Player data isn't carried over: everyone starts without their items, XP and ender chest. To keep items, open the world offline first, " +
                          "put them in a normal chest and export the world again. You can then collect them from that chest on the server.")),
-                Icon = TaskDialogIcon.Information,
+                Icon = notice.Length > 0 ? TaskDialogIcon.Warning : TaskDialogIcon.Information,
                 Buttons = { import, TaskDialogButton.Cancel },
                 DefaultButton = import,
                 AllowCancel = true,

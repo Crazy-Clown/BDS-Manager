@@ -39,6 +39,7 @@ public sealed partial class MainForm : OreForm
     private readonly OrePages _tabs = new() { Dock = DockStyle.Fill };
     private OrePage? _consoleTab;
     private OrePage? _worldsTab;
+    private OrePage? _addonsTab;
     private bool _trayHintShown;
 
     // Controls
@@ -237,7 +238,7 @@ public sealed partial class MainForm : OreForm
         _tabs.Add(_consoleTab = new OrePage(T("Console"), OreIcons.Console));
         _tabs.Add(_worldsTab = BuildWorldsTab());
         _tabs.Add(_permissionsTab = TabWith(T("Permissions"), OreIcons.Permissions, BuildPermissionsGroups()));
-        _tabs.Add(BuildAddonsTab());
+        _tabs.Add(_addonsTab = BuildAddonsTab());
         _tabs.Add(_networkTab = TabWith(T("Public Access"), OreIcons.PublicAccess, BuildInternetGroup(), BuildRouterGroup()));
         _tabs.Add(BuildBackupsTab());
         _tabs.Add(_aboutTab = BuildAboutTab());
