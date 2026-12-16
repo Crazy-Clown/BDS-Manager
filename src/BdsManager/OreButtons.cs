@@ -7,7 +7,7 @@ namespace BdsManager;
 
 internal enum ButtonKind { Secondary, Primary, Destructive, Caution, Notice }
 
-/// <summary>A raised button: light grey, green (the main action), red (stops or deletes something), orange (forgets changes not saved yet) or blue (a notice).</summary>
+/// <summary>A raised button: light grey, green (the main action), red (stops or deletes something), orange (forgets changes not saved yet, opens another instance or makes a new world) or blue (a notice).</summary>
 internal sealed class OreButton : Button
 {
     private bool _hover, _mouseDown, _keyDown;

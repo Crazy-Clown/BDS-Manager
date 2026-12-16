@@ -4,8 +4,8 @@ namespace BdsManager;
 // at a time; every page shows that one.
 public sealed partial class MainForm
 {
-    private readonly OreButton _newInstanceButton = new() { Text = T("New Instance"), AutoSize = true };
-    private readonly OreButton _openInstanceButton = new() { Text = T("Open Instance"), AutoSize = true };
+    private readonly OreButton _newInstanceButton = new() { Text = T("New Instance"), AutoSize = true, Kind = ButtonKind.Primary };
+    private readonly OreButton _openInstanceButton = new() { Text = T("Open Instance"), AutoSize = true, Kind = ButtonKind.Caution };
     private readonly OreButton _manageInstancesButton = new() { Text = T("Manage Instances"), AutoSize = true };
     private bool _showingInstance;  // the controls are being filled with the settings of another instance
     private bool _backupsToSort;    // some old backups wait for an answer about whose they are
@@ -202,14 +202,16 @@ public sealed partial class MainForm
 
     // ───────────────────────────── New Instance ─────────────────────────────
 
-    private async Task NewInstanceAsync()
+    /// <summary>Asks for a new instance and sets it up. False if the window was cancelled.</summary>
+    private async Task<bool> NewInstanceAsync()
     {
-        if (_busy || _startChecking) return;
+        if (_busy || _startChecking) return false;
         FindNewInstances();
         using var dialog = new NewInstanceDialog(AllInstances, AppSettings.InstancesDirectory, _appIcon, _settings.CurrentInstance?.Name);
-        if (dialog.ShowDialog(this) != DialogResult.OK) return;
+        if (dialog.ShowDialog(this) != DialogResult.OK) return false;
         if (dialog.OpenExisting) await OpenInstanceAsync();
         else await SetUpInstanceAsync(dialog.Folder, dialog.InstanceName, dialog.Preview);
+        return true;
     }
 
     /// <summary>
@@ -326,6 +328,9 @@ public sealed partial class MainForm
             {
                 case InstancesDialog.Choice.Open:
                     return folder;
+                case InstancesDialog.Choice.New:
+                    if (await NewInstanceAsync()) return null;
+                    break; // cancelled: back to the list
                 case InstancesDialog.Choice.Locate:
                     if (Instances.Find(AllInstances, folder) is { } missing)
                     {

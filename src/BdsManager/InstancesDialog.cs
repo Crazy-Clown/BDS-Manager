@@ -14,11 +14,12 @@ internal sealed record InstanceRow(string Name, string Folder, bool Preview, str
 /// </summary>
 internal sealed class InstancesDialog : OreForm
 {
-    public enum Choice { None, Open, Add, Locate, Remove, DeleteFiles }
+    public enum Choice { None, Open, New, Add, Locate, Remove, DeleteFiles }
 
     private readonly OreListView _list = new() { MultiSelect = false, MinimumSize = new Size(0, 140) };
     private readonly Label _problem = new() { AutoSize = true, ForeColor = Ore.Red, Margin = new Padding(4, 8, 4, 0), UseMnemonic = false };
-    private readonly OreButton _open = new() { Text = T("Open Instance"), AutoSize = true, Kind = ButtonKind.Primary };
+    private readonly OreButton _open = new() { Text = T("Open Instance"), AutoSize = true, Kind = ButtonKind.Caution };
+    private readonly OreButton _new = new() { Text = T("New Instance"), AutoSize = true, Kind = ButtonKind.Primary };
     private readonly OreButton _delete = new() { Text = T("Delete…"), AutoSize = true, Kind = ButtonKind.Destructive };
     private readonly OreButton _locate = new() { Text = T("Locate…"), AutoSize = true, AccessibleDescription = T("Choose where the folder of this instance is now") };
     private readonly ContextMenuStrip _menu = new();
@@ -53,8 +54,8 @@ internal sealed class InstancesDialog : OreForm
         Icon = icon;
         MaximizeBox = MinimizeBox = ShowInTaskbar = false;
         StartPosition = FormStartPosition.Manual; // see OnLoad
-        ClientSize = new Size(1080, 480);
-        MinimumSize = new Size(1000, 380);
+        ClientSize = new Size(1240, 480);
+        MinimumSize = new Size(1220, 380);
 
         _list.AccessibleName = T("Instances");
         _list.Columns.Add(T("Instance Name"), 200);
@@ -68,6 +69,7 @@ internal sealed class InstancesDialog : OreForm
             if (_locate.Visible) LocateSelected();
             else OpenSelected();
         };
+        _new.Click += (_, _) => Finish(Choice.New, "");
         _locate.Click += (_, _) => LocateSelected();
 
         _open.Click += (_, _) => OpenSelected();
@@ -79,7 +81,7 @@ internal sealed class InstancesDialog : OreForm
         browse.Click += (_, _) => BrowseFolder();
         var exe = new OreButton { Text = T("Choose bedrock_server.exe…"), AutoSize = true, AccessibleDescription = T("Choose the program of a server that isn't in the list") };
         exe.Click += (_, _) => BrowseExe();
-        var left = Flow(FlowDirection.LeftToRight, _open, browse, exe, _locate);
+        var left = Flow(FlowDirection.LeftToRight, _open, _new, browse, exe, _locate);
         FlowLayoutPanel right;
         if (manage)
         {
@@ -91,7 +93,7 @@ internal sealed class InstancesDialog : OreForm
         {
             var cancel = new OreButton { Text = T("Cancel"), AutoSize = true, DialogResult = DialogResult.Cancel };
             right = Flow(FlowDirection.RightToLeft, cancel, _delete);
-            AcceptButton = _open;
+            AcceptButton = _rows.Count == 0 ? _new : _open;
             CancelButton = cancel;
         }
         right.Anchor = AnchorStyles.Right;
@@ -162,6 +164,8 @@ internal sealed class InstancesDialog : OreForm
 
     private void UpdateButtons()
     {
+        // Without any instances, New Instance takes the place of Open Instance.
+        _open.Visible = _rows.Count > 0;
         _open.Enabled = Selected is { Loaded: false };
         _delete.Enabled = Selected != null;
         var missing = Selected is { } row && !Instances.HasServer(row.Folder);
@@ -225,10 +229,11 @@ internal sealed class InstancesDialog : OreForm
             catch (System.Runtime.InteropServices.ExternalException) { } // another program is using the clipboard
         });
         var delete = new ToolStripMenuItem(T("Delete…"), null, (_, _) => DeleteSelected());
+        var create = new ToolStripMenuItem(T("New Instance…"), null, (_, _) => Finish(Choice.New, ""));
         var browse = new ToolStripMenuItem(T("Browse Folder…"), null, (_, _) => BrowseFolder());
         var exe = new ToolStripMenuItem(T("Choose bedrock_server.exe…"), null, (_, _) => BrowseExe());
         var line = new ToolStripSeparator();
-        _menu.Items.AddRange([open, locate, show, copy, line, delete, browse, exe]);
+        _menu.Items.AddRange([open, locate, show, copy, delete, line, create, browse, exe]);
         var clicked = false; // otherwise it was opened with the menu key, for the selected instance
         _list.MouseDown += (_, e) => clicked = e.Button == MouseButtons.Right;
         _menu.Opening += (_, _) =>

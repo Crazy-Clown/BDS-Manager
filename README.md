@@ -134,7 +134,7 @@ Each Bedrock Dedicated Server you run with BDS Manager is an instance. **BDS Ins
 - **Open Instance** lists your instances with their folder, official or Preview, the server version and when they were created. **Browse Folder…** or **Choose bedrock_server.exe…** opens a server that isn't in the list, wherever it is: it stays there, gets the name of its folder and is remembered. BDS Manager then offers to set the Windows Firewall rules for that server if they don't allow it yet, looks on minecraft.net for a newer version of its kind, official or Preview, and asks whether to update if there is one.
 - **Manage Instances** lists them all with the path of their `bedrock_server.exe`, official or Preview, and the server version. Instances whose `bedrock_server.exe` is missing are shown in red.
 
-In both windows, the green **Open Instance** button (or a double-click) opens the selected one.
+In both windows, the **Open Instance** button (or a double-click) opens the selected one, and **New Instance** next to it creates one. With no instances in the list, **New Instance** takes its place.
 
 **If you move or rename a server folder,** BDS Manager follows it: on the same drive it finds the folder again by itself, and the instance keeps its name, settings, players and backups. After a move from another drive into the `Instances` folder, it asks whether the server it finds there is the one that is missing. Anywhere else, select the missing instance in **Open Instance** or **Manage Instances**, click **Locate…** and choose its new folder.
 
@@ -142,7 +142,7 @@ In both windows, the green **Open Instance** button (or a double-click) opens th
 - **Remove from List** deletes no files. If you open the instance again later, it gets its settings back.
 - **Delete Server Files…** moves the server folder, with its worlds and settings, to the Recycle Bin, after asking once more. A drive without a Recycle Bin, such as a network drive, deletes them for good, and the question says so. World backups are always kept, and so are BDS Manager itself and other instances if they are in that folder.
 
-The right-click menu can also open the instance or its folder, and copy its path.
+The right-click menu can also open the instance or its folder, copy its path, and create a new instance.
 
 **What each instance has of its own:** everything in its server folder (worlds, `server.properties`, allowlist, permissions, add-ons), its backups, and every choice you make in BDS Manager: update checks and automatic installs, the backup folder and schedule, public access, the settings and players of each world, known players, and the saved copies of its settings files. Only the language, the console colours, the updates of BDS Manager itself and the log files are shared. To take players from one instance to another, use **Export…** and **Import…** on the [Permissions](#permissions-allowlist-players-and-kicking) page.
 

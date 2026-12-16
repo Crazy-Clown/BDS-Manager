@@ -52,7 +52,7 @@ public sealed partial class MainForm : OreForm
     private readonly OreButton _stopAndQuitButton = new() { Text = T("Stop Server and Quit"), Dock = DockStyle.Fill };
     private readonly OreButton _installPendingButton = new() { AutoSize = true, Visible = false, Kind = ButtonKind.Primary, Margin = new Padding(10, 0, 3, 0) };
     private readonly Label _worldValue = ValueLabel();
-    private readonly OreButton _newWorldButton = new() { Text = T("New World…"), AutoSize = true };
+    private readonly OreButton _newWorldButton = new() { Text = T("New World…"), AutoSize = true, Kind = ButtonKind.Caution };
     private readonly OreButton _updateButton = new()
     {
         Text = T("Check for Updates"),
