@@ -515,6 +515,7 @@
     "players.they-cant-join-until-allowed": "Der Spieler kann erst wieder beitreten, wenn du ihn zulässt.",
     "players.allowlist-off-can-join-again": "Die Zulassungsliste ist aus, der Spieler kann also jederzeit wieder beitreten.",
     "players.not-kicked-allowlist-problem": "{name} wurde nicht gekickt, weil die Zulassungsliste nicht geändert werden konnte: {message}",
+    "players.tab-fills-in-the-suggested-name": "Tab übernimmt den grau vorgeschlagenen Namen.",
     "allowlist.ignores-player-limit": "Ignoriert Spielerlimit",
     "allowlist.add-player": "Hinzufügen",
     "allowlist.the-allowlist-is-empty": "Die Zulassungsliste ist leer.",

@@ -145,4 +145,14 @@ public sealed class PlayerListsTests : IDisposable
         Assert.Equal("A, B, C", PlayerLists.NameList(["A", "B", "C"], 3));
         Assert.Equal("A, B and 2 more", PlayerLists.NameList(["A", "B", "C", "D"], 3));
     }
+
+    [Theory]
+    [InlineData("al", "Alex")]
+    [InlineData("ALE", "Alex")]
+    [InlineData("Alex", "Alexandra")]
+    [InlineData("Steve", null)]
+    [InlineData("x", null)]
+    [InlineData(" ", null)]
+    public void A_name_is_suggested_while_typing(string typed, string? expected) =>
+        Assert.Equal(expected, PlayerLists.Suggest(typed, ["Steve", "Alexandra", "Alex", "Noor"]));
 }

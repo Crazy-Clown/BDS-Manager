@@ -152,6 +152,11 @@ public static partial class PlayerLists
         return changed;
     }
 
+    /// <summary>The first of these names, in alphabetical order, that starts with what is typed and goes on; null if none does.</summary>
+    public static string? Suggest(string typed, IEnumerable<string> names) =>
+        typed.Trim().Length == 0 ? null
+            : names.Where(n => n.Length > typed.Length && n.StartsWith(typed, StringComparison.OrdinalIgnoreCase)).Order(StringComparer.CurrentCultureIgnoreCase).FirstOrDefault();
+
     /// <summary>"Alex, Steve, Noor", or "Alex, Steve and 12 more" for a long list.</summary>
     public static string NameList(IReadOnlyList<string> names, int most = 10)
     {

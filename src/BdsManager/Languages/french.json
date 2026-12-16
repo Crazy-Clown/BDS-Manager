@@ -515,6 +515,7 @@
     "players.they-cant-join-until-allowed": "Le joueur ne peut pas revenir tant que vous ne l'autorisez pas.",
     "players.allowlist-off-can-join-again": "La liste d'autorisation est désactivée : le joueur peut donc revenir à tout moment.",
     "players.not-kicked-allowlist-problem": "{name} n'a pas été expulsé, car la liste d'autorisation n'a pas pu être modifiée : {message}",
+    "players.tab-fills-in-the-suggested-name": "Tab complète le nom proposé en gris.",
     "allowlist.ignores-player-limit": "Ignore la limite de joueurs",
     "allowlist.add-player": "Ajouter",
     "allowlist.the-allowlist-is-empty": "La liste d'autorisation est vide.",

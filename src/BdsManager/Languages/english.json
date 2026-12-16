@@ -515,6 +515,7 @@
     "players.they-cant-join-until-allowed": "They can't join again until you allow them.",
     "players.allowlist-off-can-join-again": "The allowlist is off, so they can join again at any time.",
     "players.not-kicked-allowlist-problem": "{name} was not kicked, because the allowlist couldn't be changed: {message}",
+    "players.tab-fills-in-the-suggested-name": "Tab fills in the name suggested in gray.",
     "allowlist.ignores-player-limit": "Ignores player limit",
     "allowlist.add-player": "Add Player",
     "allowlist.the-allowlist-is-empty": "The allowlist is empty.",

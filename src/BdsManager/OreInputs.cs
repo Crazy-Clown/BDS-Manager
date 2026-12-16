@@ -257,7 +257,97 @@ internal sealed class OreComboBox : ComboBox
         PlaceEdit();
     }
 
-    protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); ScaleItems(); RemoveListBorder(); }
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        ScaleItems();
+        RemoveListBorder();
+        _edit?.ReleaseHandle();
+        var info = new ComboBoxInfo { Size = Marshal.SizeOf<ComboBoxInfo>() };
+        _edit = DropDownStyle == ComboBoxStyle.DropDown && GetComboBoxInfo(Handle, ref info) && info.Item != 0 ? new EditWindow(info.Item, this) : null;
+    }
+
+    // ───────────────────────────── Suggestions while typing ─────────────────────────────
+
+    private EditWindow? _edit;
+    private string _shownRest = "";
+
+    /// <summary>The whole text suggested for what is typed so far, or null.</summary>
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public Func<string, string?>? Complete { get; init; }
+
+    /// <summary>Tab was pressed while this text was suggested. Nothing is filled in before that.</summary>
+    public event Action<string>? Completed;
+
+    /// <summary>The suggested text while the cursor is behind what is typed, or null.</summary>
+    private string? Suggestion()
+    {
+        if (Complete == null || !Focused || DroppedDown || Text.Length == 0 || SelectionLength > 0 || SelectionStart != Text.Length) return null;
+        return Complete(Text) is { } full && full.Length > Text.Length && full.StartsWith(Text, StringComparison.OrdinalIgnoreCase) ? full : null;
+    }
+
+    /// <summary>Repaints the text if another suggestion belongs behind it now.</summary>
+    private void UpdateSuggestion()
+    {
+        if (_edit == null) return;
+        var rest = Suggestion()?[Text.Length..] ?? "";
+        if (rest.Length > 0 || _shownRest.Length > 0) _ = InvalidateRect(_edit.Handle, 0, true);
+        _shownRest = rest;
+    }
+
+    protected override void OnTextChanged(EventArgs e) { base.OnTextChanged(e); UpdateSuggestion(); }
+
+    protected override void OnPreviewKeyDown(PreviewKeyDownEventArgs e)
+    {
+        base.OnPreviewKeyDown(e);
+        if (e.KeyData == Keys.Tab && Suggestion() != null) e.IsInputKey = true; // not on to the next control yet
+    }
+
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        if (e.KeyData == Keys.Tab && Suggestion() is { } full)
+        {
+            e.Handled = e.SuppressKeyPress = true;
+            Completed?.Invoke(full);
+            SelectionStart = Text.Length;
+            SelectionLength = 0;
+            UpdateSuggestion();
+            return;
+        }
+        base.OnKeyDown(e);
+    }
+
+    /// <summary>The text box inside: the rest of the suggestion is drawn in gray behind the typed text.</summary>
+    private sealed class EditWindow : NativeWindow
+    {
+        private readonly OreComboBox _box;
+
+        public EditWindow(nint handle, OreComboBox box)
+        {
+            _box = box;
+            AssignHandle(handle);
+        }
+
+        protected override void WndProc(ref Message m)
+        {
+            const int wmPaint = 0x000F, wmKeyUp = 0x0101, wmLeftUp = 0x0202, positionOfCharacter = 0x00D6;
+            base.WndProc(ref m);
+            if (_box.IsDisposed) return;
+            if (m.Msg is wmKeyUp or wmLeftUp) _box.UpdateSuggestion(); // the cursor may have moved
+            if (m.Msg != wmPaint || _box.Suggestion() is not { } full) return;
+            var typed = _box.Text;
+            var at = (int)SendMessage(Handle, positionOfCharacter, 0, 0);
+            const TextFormatFlags flags = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine;
+            _ = HideCaret(Handle);
+            using (var g = Graphics.FromHwnd(Handle))
+            {
+                var x = (short)at + TextRenderer.MeasureText(g, typed, _box.Font, Size.Empty, flags).Width;
+                TextRenderer.DrawText(g, full[typed.Length..], _box.Font, new Point(x + 1, (short)(at >> 16)), Ore.Faint, flags);
+            }
+            _ = ShowCaret(Handle);
+        }
+    }
+
     protected override void OnDpiChangedAfterParent(EventArgs e) { base.OnDpiChangedAfterParent(e); ScaleItems(); }
     protected override void OnResize(EventArgs e) { base.OnResize(e); PlaceEdit(); }
 
@@ -339,8 +429,8 @@ internal sealed class OreComboBox : ComboBox
 
     protected override void OnSelectedIndexChanged(EventArgs e) { Invalidate(); base.OnSelectedIndexChanged(e); }
     protected override void OnDropDownClosed(EventArgs e) { Invalidate(); base.OnDropDownClosed(e); }
-    protected override void OnGotFocus(EventArgs e) { Invalidate(); base.OnGotFocus(e); }
-    protected override void OnLostFocus(EventArgs e) { Invalidate(); base.OnLostFocus(e); }
+    protected override void OnGotFocus(EventArgs e) { Invalidate(); base.OnGotFocus(e); UpdateSuggestion(); }
+    protected override void OnLostFocus(EventArgs e) { Invalidate(); base.OnLostFocus(e); UpdateSuggestion(); }
     protected override void OnEnabledChanged(EventArgs e) { Invalidate(); base.OnEnabledChanged(e); }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -356,6 +446,9 @@ internal sealed class OreComboBox : ComboBox
     [DllImport("gdi32.dll")] private static extern bool DeleteObject(nint item);
     [DllImport("user32.dll", EntryPoint = "SendMessageW")] private static extern nint SendMessage(nint window, int message, nint wParam, nint lParam);
     [DllImport("gdi32.dll")] private static extern nint CreateSolidBrush(int colour);
+    [DllImport("user32.dll")] private static extern bool InvalidateRect(nint window, nint area, bool erase);
+    [DllImport("user32.dll")] private static extern bool HideCaret(nint window);
+    [DllImport("user32.dll")] private static extern bool ShowCaret(nint window);
     [DllImport("user32.dll")] private static extern bool GetComboBoxInfo(nint combo, ref ComboBoxInfo info);
     [DllImport("user32.dll", EntryPoint = "GetWindowLongW")] private static extern int GetWindowLong(nint window, int index);
     [DllImport("user32.dll", EntryPoint = "SetWindowLongW")] private static extern int SetWindowLong(nint window, int index, int value);

@@ -298,7 +298,7 @@ Changes are only marked at first, and saved to the file when you click **Apply C
 - If you turn it off, the lists in use stay for all worlds. Those of your other worlds are kept, and come back if you turn it on again.
 
 **Allowlist** (`allowlist.json` in the server folder): the **Allowlist** column of the players list shows who is on it.
-- **To add someone,** type their Xbox gamertag in the **Player** box (or pick a known player), choose a permission and click **Add Player**. BDS fills in the XUID the first time the player joins, or BDS Manager does straight away if it has seen that player join.
+- **To add someone,** type their Xbox gamertag in the **Player** box (or pick a known player), choose a permission and click **Add Player**. The permission is **Member** for every new name until you choose another. While you type, the rest of a name BDS Manager knows is suggested in gray: press **Tab** to fill it in, or keep typing to ignore it. BDS fills in the XUID the first time the player joins, or BDS Manager does straight away if it has seen that player join.
 - **Allow** and **Disallow** put the selected players on the allowlist or take them off it. A disallowed player stays in the players list, with **No** in the column, until you remove them with **Remove Player**. The right-click menu has the same as **On the allowlist**.
 - **Ignores player limit,** in the right-click menu, lets a player on the allowlist join even when the server is full. The column then says **Yes (ignores limit)**.
 

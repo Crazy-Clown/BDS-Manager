@@ -515,6 +515,7 @@
     "players.they-cant-join-until-allowed": "El jugador no puede volver a entrar hasta que lo permitas.",
     "players.allowlist-off-can-join-again": "La lista de permitidos está desactivada, así que el jugador puede volver a entrar cuando quiera.",
     "players.not-kicked-allowlist-problem": "No se ha expulsado a {name} porque no se ha podido cambiar la lista de permitidos: {message}",
+    "players.tab-fills-in-the-suggested-name": "Tab completa el nombre sugerido en gris.",
     "allowlist.ignores-player-limit": "Ignora el límite de jugadores",
     "allowlist.add-player": "Añadir",
     "allowlist.the-allowlist-is-empty": "La lista de permitidos está vacía.",

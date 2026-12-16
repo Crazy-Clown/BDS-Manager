@@ -13,7 +13,7 @@ internal sealed class PlayersPanel : TableLayoutPanel
 
     private readonly IPlayerListHost _host;
     private readonly OreListView _list = NewList((T("Player"), 150), (T("Status"), 70), ("XUID", 150), (T("Permission"), 120), (T("Allowlist"), 70));
-    private readonly OreComboBox _player = new() { DropDownStyle = ComboBoxStyle.DropDown, Width = 250 };
+    private readonly OreComboBox _player;
     private readonly OreComboBox _level = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 130 };
     private readonly OreButton _set = new() { Text = T("Modify"), AutoSize = true };
     private readonly OreButton _add = new() { Text = T("Add Player"), AutoSize = true };
@@ -54,6 +54,7 @@ internal sealed class PlayersPanel : TableLayoutPanel
     public PlayersPanel(IPlayerListHost host)
     {
         _host = host;
+        _player = new OreComboBox { DropDownStyle = ComboBoxStyle.DropDown, Width = 250, Complete = typed => PlayerLists.Suggest(typed, NamesToSuggest()) };
         ColumnCount = 1;
         AutoSize = true;
         AutoSizeMode = AutoSizeMode.GrowAndShrink;
@@ -70,7 +71,7 @@ internal sealed class PlayersPanel : TableLayoutPanel
         foreach (var line in _lines) Controls.Add(line);
         Controls.Add(_status);
 
-        _tips.SetToolTip(_player, T("Pick a known player, or type a gamertag or an XUID."));
+        _tips.SetToolTip(_player, T("Pick a known player, or type a gamertag or an XUID.") + "\n" + T("Tab fills in the name suggested in gray."));
         _tips.SetToolTip(_level,
             T("Operator: can use commands such as /gamemode, /give and /kick.\n" +
               "Member: a normal player who can build and play.\n" +
@@ -130,15 +131,16 @@ internal sealed class PlayersPanel : TableLayoutPanel
         };
         _player.TextChanged += (_, _) =>
         {
-            // Another player typed or picked: the box is about that one, no longer about the players selected in the list.
-            if (!_filling && SelectedRows.Count > 1 && _player.Text != _multipleText)
+            // Another player typed or picked: the buttons are for that one, no longer for those selected in the list.
+            if (!_filling && _player.Text != _multipleText)
             {
-                _filling = true;
-                _list.SelectedItems.Clear();
-                _filling = false;
+                SelectInList(_player.SelectedItem is KnownPlayer picked && _player.Text == picked.ToString() ? picked.Xuid : null);
+                LevelForBox();
             }
             UpdateButtons();
         };
+        _player.Completed += FillIn;
+        _level.SelectedIndexChanged += (_, _) => { if (!_settingLevel) _levelChosen = true; };
         _player.KeyDown += (_, e) =>
         {
             if (e.KeyCode != Keys.Enter || _player.DroppedDown) return;
@@ -193,7 +195,70 @@ internal sealed class PlayersPanel : TableLayoutPanel
     {
         _list.SelectedItems.Clear();
         _player.Text = "";
+        _boxFilled = _levelChosen = false;
+        SetLevel(null); // a permission chosen for one new player isn't for the next
         _player.Focus();
+    }
+
+    // ───────────────────────────── The player box ─────────────────────────────
+
+    private bool _boxFilled;    // the box names a player picked in a list, rather than one being typed
+    private bool _levelChosen;  // the permission beside it was chosen by the user for the player in the box
+    private bool _settingLevel;
+
+    /// <summary>Shows this permission beside the box; Member for someone without one.</summary>
+    private void SetLevel(string? level)
+    {
+        _settingLevel = true;
+        _level.SelectedIndex = LevelIndex(level ?? PlayerLists.Member);
+        _settingLevel = false;
+    }
+
+    /// <summary>
+    /// The box names someone else: their permission is shown, or Member for a new player, so that nobody gets the one of
+    /// the player named before. A permission chosen since is kept.
+    /// </summary>
+    private void LevelForBox()
+    {
+        if (_boxFilled) _boxFilled = _levelChosen = false;
+        var picked = _player.SelectedItem is KnownPlayer chosen && _player.Text == chosen.ToString() ? chosen.Xuid : null;
+        if (!_levelChosen)
+        {
+            var name = _player.Text.Trim();
+            var id = picked
+                ?? Rows.FirstOrDefault(r => r.Xuid == name || r.Name.Equals(name, StringComparison.OrdinalIgnoreCase))?.Id
+                ?? _player.Items.Cast<KnownPlayer>().FirstOrDefault(p => p.Xuid == name || p.Name.Equals(name, StringComparison.OrdinalIgnoreCase))?.Xuid;
+            SetLevel(id == null ? null : LevelOf(id));
+        }
+        _boxFilled = picked != null;
+    }
+
+    /// <summary>Selects only this player, or nobody, without changing the box.</summary>
+    private void SelectInList(string? id)
+    {
+        _filling = true;
+        _list.SelectedItems.Clear();
+        if (id != null && _list.Items.Cast<ListViewItem>().FirstOrDefault(i => ((PlayerRow)i.Tag!).Id.Equals(id, StringComparison.OrdinalIgnoreCase)) is { } item)
+        {
+            item.Selected = true;
+            item.EnsureVisible();
+        }
+        _filling = false;
+    }
+
+    private IEnumerable<string> NamesToSuggest() =>
+        Rows.Where(r => r.NameKnown).Select(r => r.Name).Concat(_player.Items.Cast<KnownPlayer>().Select(p => p.Name));
+
+    /// <summary>Tab: puts the suggested player in the box, as if picked from its list.</summary>
+    private void FillIn(string name)
+    {
+        if (_player.Items.Cast<KnownPlayer>().FirstOrDefault(p => p.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) is { } known) _player.SelectedItem = known;
+        else
+        {
+            _player.Text = name; // not joined yet
+            SelectInList(Waiting(name));
+            UpdateButtons();
+        }
     }
 
     /// <summary>The line under the buttons wraps at the width there is, so a long one is never cut off.</summary>
@@ -239,13 +304,16 @@ internal sealed class PlayersPanel : TableLayoutPanel
 
         if (!_player.DroppedDown)
         {
-            var typed = _player.Text;
+            var (typed, cursor) = (_player.Text, _player.SelectionStart);
+            _filling = true; // the same player stays in the box
             _player.BeginUpdate();
             _player.Items.Clear();
             foreach (var (xuid, name) in known.OrderBy(p => p.Value, StringComparer.CurrentCultureIgnoreCase))
                 _player.Items.Add(new KnownPlayer(xuid, name));
             _player.EndUpdate();
             _player.Text = typed;
+            _player.SelectionStart = cursor; // someone may be typing
+            _filling = false;
         }
 
         // Someone who was waiting and has joined meanwhile is known by XUID from now on.
@@ -408,7 +476,12 @@ internal sealed class PlayersPanel : TableLayoutPanel
         if (_filling) return;
         FillPlayerBox();
         // The level they have now, if it is the same for everyone selected.
-        if (SelectedRows.Select(r => LevelOf(r.Id)).Distinct().ToList() is [{ } level]) _level.SelectedIndex = LevelIndex(level);
+        if (SelectedRows.Count > 0)
+        {
+            if (SelectedRows.Select(r => LevelOf(r.Id)).Distinct().ToList() is [var level]) SetLevel(level);
+            _boxFilled = true;
+            _levelChosen = false;
+        }
         UpdateButtons();
     }
 
