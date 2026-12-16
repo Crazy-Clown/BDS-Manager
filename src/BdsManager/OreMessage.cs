@@ -118,7 +118,8 @@ internal sealed class OreMessage : OreForm
         var risky = IsBackOut(standard) && buttons.Count > 1;
         foreach (var button in buttons)
         {
-            var kind = IsBackOut(button) && buttons.Count > 1 ? ButtonKind.Secondary
+            var kind = button.Tag is ButtonKind wantedKind ? wantedKind // a colour of its own
+                : IsBackOut(button) && buttons.Count > 1 ? ButtonKind.Secondary
                 : risky ? ButtonKind.Destructive
                 : button == standard ? ButtonKind.Primary : ButtonKind.Secondary;
             var control = new OreButton

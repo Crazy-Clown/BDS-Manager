@@ -71,7 +71,7 @@ public sealed partial class MainForm
         if (ServerDirectory is not { } dir)
         {
             var create = new TaskDialogButton(T("New Instance…"));
-            var open = new TaskDialogButton(T("Open Instance…"));
+            var open = new TaskDialogButton(T("Open Instance…")) { Tag = ButtonKind.Caution }; // as on the Server page
             var page = new TaskDialogPage
             {
                 Heading = AllInstances.Count == 0 ? T("Welcome to BDS Manager") : T("No instance is open"),
