@@ -324,6 +324,11 @@ public sealed partial class MainForm
         return true;
     }
 
+    /// <summary>Said in every window that comes just before Windows asks, so its PowerShell prompt is no surprise.</summary>
+    private static string FirewallPermissionText =>
+        T("When you continue, Windows asks whether Windows PowerShell may make changes to your device (User Account Control). " +
+          "That is BDS Manager changing the firewall rules: choose Yes.");
+
     private enum FirewallRepairChoice { Repair, StartAnyway, Cancel }
 
     /// <summary>Set when a notification about the firewall is shown, so clicking it opens the repair prompt.</summary>
@@ -345,7 +350,7 @@ public sealed partial class MainForm
                        ? T("Repairing sets BDS Manager's own rules again, but the blocking rule stays until you remove or turn it off in " +
                            "Windows Defender Firewall (Advanced settings, Inbound Rules).")
                        : T($"BDS Manager can set its rules again and turn them on, for {rules}, for:\n{program}")) +
-                   (admin ? "" : T("\n\nWindows will ask for permission (User Account Control) to change the rules.")),
+                   (admin ? "" : "\n\n" + FirewallPermissionText),
             Icon = TaskDialogIcon.Warning,
             AllowCancel = true,
         };
@@ -406,6 +411,29 @@ public sealed partial class MainForm
             await RepairFirewallAsync(program, tcp, udp);
     }
 
+    /// <summary>Says what is about to change and what the Windows prompt is for. False to go on without the rules.</summary>
+    private bool ConfirmFirewallForNewServer(string program, int tcp, UdpPortRange? udp)
+    {
+        var admin = FirewallRules.IsAdministrator();
+        var rules = T($"TCP {tcp}") + (udp is { } u ? T($" and UDP {u}") : "");
+        var set = new TaskDialogButton(T("Continue")) { ShowShieldIcon = !admin };
+        var skip = new TaskDialogButton(T("Skip"));
+        return Prompt.Show(this, new TaskDialogPage
+        {
+            Caption = T("BDS Manager: Windows Firewall"),
+            Heading = T("The Windows Firewall rules need to be set for the new server"),
+            Text = T($"So that players can connect, BDS Manager allows incoming connections on {rules}, only for:\n{program}\n\n" +
+                     $"Rules that BDS Manager set for another server folder are replaced.") +
+                   (admin ? "" : "\n\n" + FirewallPermissionText) +
+                   "\n\n" + T("Skip goes on with the set-up without changing the rules. Players may not be able to connect until you use " +
+                              "Update Firewall Rules on the Public Access page."),
+            Icon = TaskDialogIcon.Shield,
+            AllowCancel = true,
+            Buttons = { set, skip },
+            DefaultButton = set,
+        }) == set;
+    }
+
     /// <summary>
     /// For a newly set-up server folder: points the firewall rules at its bedrock_server.exe before it first runs,
     /// so players can connect and Windows doesn't ask about the firewall itself.
@@ -417,6 +445,11 @@ public sealed partial class MainForm
         if (check?.State == FirewallState.Allowed)
         {
             Log("The Windows Firewall rules already allow this server.");
+            return;
+        }
+        if (!ConfirmFirewallForNewServer(program, tcp, udp))
+        {
+            Log("The Windows Firewall rules were not set for the new server. Use Update Firewall Rules on the Public Access page to set them later.");
             return;
         }
         SetStatus(T("Setting the Windows Firewall rules for the new server…"), marquee: true);

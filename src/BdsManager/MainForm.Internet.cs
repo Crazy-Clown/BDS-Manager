@@ -163,7 +163,7 @@ public sealed partial class MainForm
         if (!SamePorts(_localPortsBox.Text, _network.Local)) lines.Add(Line(T("Local ports:"), _network.Local, _localPortsBox.Text));
         var ports = PortEdited || UdpEdited;
         switch (Prompt.ApplyChanges(this, T("Apply your changes to the network settings?"), lines,
-                    ports ? T("The Windows Firewall rules are updated too. Windows may ask for permission.") : ""))
+                    ports ? T("The Windows Firewall rules are updated too.") + (FirewallRules.IsAdministrator() ? "" : " " + FirewallPermissionText) : ""))
         {
             case null: return false;
             case false:
@@ -304,8 +304,7 @@ public sealed partial class MainForm
               $"Any existing rules with these names are replaced.\n\n") +
             (admin
                 ? T("BDS Manager is running as administrator, so no permission prompt is needed.")
-                : T("BDS Manager is not running as administrator, so Windows will ask for permission (User Account Control). " +
-                    "Choose Yes there to create the rules."));
+                : FirewallPermissionText);
 
         var update = new TaskDialogButton(T("Update Rules")) { ShowShieldIcon = !admin }; // UAC shield when elevation is needed
         var page = new TaskDialogPage
