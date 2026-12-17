@@ -74,6 +74,8 @@ internal static class Ore
     public static readonly Font Title = Pixel(PixelFamily, 15f);
     /// <summary>The big green button.</summary>
     public static readonly Font Hero = Pixel(HeroFamily, 24f);
+    /// <summary>For a longer text on the big button.</summary>
+    public static readonly Font HeroLong = Pixel(HeroFamily, 18f);
     /// <summary>The page name at the top of the window.</summary>
     public static readonly Font PageTitle = Pixel(HeroFamily, 27f);
 

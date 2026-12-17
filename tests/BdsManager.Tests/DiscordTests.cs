@@ -19,11 +19,14 @@ public class DiscordTests
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             using var json = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(cancellationToken));
-            lock (Received) Received.Add((request.RequestUri!.ToString(), json.RootElement.GetProperty("content").GetString()!));
+            lock (Received) Received.Add((request.RequestUri!.ToString(), TextOf(json.RootElement)));
             if (Hold != null) await Hold.Task;
             var n = Interlocked.Increment(ref _next) - 1;
             return n < answers.Length ? answers[n]() : new HttpResponseMessage(HttpStatusCode.NoContent);
         }
+
+        private static string TextOf(JsonElement message) => message.TryGetProperty("content", out var content) ? content.GetString()!
+            : message.GetProperty("embeds")[0] is var embed ? $"[{embed.GetProperty("author").GetProperty("name").GetString()} {embed.GetProperty("color").GetInt32():X6}] {embed.GetProperty("description").GetString()}" : "";
     }
 
     private static Func<HttpResponseMessage> Answer(HttpStatusCode status, string body = "") => () => new(status) { Content = new StringContent(body) };
@@ -64,9 +67,9 @@ public class DiscordTests
         Assert.DoesNotContain("webhooks", json);
         Assert.Equal(Address, JsonSerializer.Deserialize<AppSettings>(json)!.Discord.ReadAddress());
 
-        Assert.Equal(Address, settings.Discord.PostTo());
+        Assert.Equal(Address, DiscordSettings.Target(settings.Discord, new()).Address);
         settings.Discord.Enabled = false; // paused: the address stays
-        Assert.Null(settings.Discord.PostTo());
+        Assert.Null(DiscordSettings.Target(settings.Discord, new()).Address);
         Assert.Equal(Address, settings.Discord.ReadAddress());
 
         Assert.Null(new DiscordSettings { ProtectedAddress = "AAAA" }.ReadAddress()); // from another PC
@@ -190,5 +193,60 @@ public class DiscordTests
         sender.Post(Address, "three");
         Assert.True(sender.Finish(TimeSpan.FromSeconds(10)));
         Assert.Equal(["one", "test", "three"], discord.Received.Select(r => r.Text));
+    }
+
+    [Fact]
+    public void An_instance_uses_what_is_for_all_until_it_has_its_own()
+    {
+        var other = Address.Replace("123456789012345678", "223456789012345678");
+        var shared = new DiscordSettings { ProtectedAddress = DiscordWebhook.Protect(Address), Players = true };
+        var own = new DiscordSettings();
+        var (address, choices) = DiscordSettings.Target(own, shared);
+        Assert.Equal(Address, address);
+        Assert.Same(shared, choices);
+
+        own.SharedChoices = false; // the same channel, but other messages
+        Assert.Equal((Address, own), DiscordSettings.Target(own, shared));
+
+        own.Enabled = false; // only this one is paused
+        Assert.Null(DiscordSettings.Target(own, shared).Address);
+        Assert.Equal(Address, DiscordSettings.Target(new(), shared).Address);
+
+        // One from before version 4 has a webhook: it keeps that and its choices.
+        var before = JsonSerializer.Deserialize<DiscordSettings>(JsonSerializer.Serialize(new { ProtectedAddress = DiscordWebhook.Protect(other), Enabled = true, Crashes = false }))!;
+        Assert.Equal((other, before), DiscordSettings.Target(before, shared));
+        Assert.Equal((other, before), DiscordSettings.Target(before, new()));
+
+        before.SharedWebhook = true; // its own is kept for later
+        Assert.Equal(Address, DiscordSettings.Target(before, shared).Address);
+        shared.Enabled = false; // pauses every instance
+        Assert.Null(DiscordSettings.Target(before, shared).Address);
+        before.SharedWebhook = false;
+        Assert.Null(DiscordSettings.Target(before, shared).Address);
+
+        Assert.Null(DiscordSettings.Target(new(), new()).Address);
+        Assert.True(typeof(AppSettings).GetProperty(nameof(AppSettings.SharedDiscord))!.IsDefined(typeof(AppWideAttribute), false));
+        Assert.DoesNotContain("UsesShared", JsonSerializer.Serialize(own));
+    }
+
+    [Fact]
+    public async Task Messages_have_the_name_and_colour_of_their_instance_and_are_not_mixed()
+    {
+        var hold = new TaskCompletionSource();
+        var discord = new FakeDiscord { Hold = hold };
+        var (sender, _, _) = Sender(discord);
+        var (one, two) = (new DiscordMark("One", 0x00FFFF), new DiscordMark("Two", 0));
+        sender.Post(Address, "first", one);
+        while (true) { lock (discord.Received) if (discord.Received.Count == 1) break; await Task.Delay(5); }
+        sender.Post(Address, "a", new DiscordMark("One", 0x00FFFF));
+        sender.Post(Address, "b", one);
+        sender.Post(Address, "c", two);
+        sender.Post(Address, "for all");
+        hold.SetResult();
+        Assert.True(sender.Finish(TimeSpan.FromSeconds(10)));
+        Assert.Equal(["[One 00FFFF] first", "[One 00FFFF] a\nb", "[Two 000001] c", "for all"], discord.Received.Select(r => r.Text));
+        using var json = JsonDocument.Parse(DiscordWebhook.Payload("hi @everyone", one));
+        Assert.Equal(0, json.RootElement.GetProperty("allowed_mentions").GetProperty("parse").GetArrayLength());
+        Assert.False(json.RootElement.TryGetProperty("flags", out _)); // it would hide the coloured part
     }
 }

@@ -1,0 +1,429 @@
+namespace BdsManager;
+
+// Instance Management on the Server page: every instance with its server. And the list that the Server
+// Actions button opens, and the same in the menu of the tray icon.
+public sealed partial class MainForm
+{
+    private readonly InstanceCards _instanceCards = new();
+    private readonly OreButton _monitorManageButton = new() { Text = T("Manage Instances"), AutoSize = true };
+    private OreSection? _monitorSection;
+    private ServerActionsPopup? _actionsPopup;
+
+    private OreSection BuildInstanceMonitor()
+    {
+        var grid = Grid(1);
+        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        grid.Controls.Add(Row(_monitorManageButton));
+        grid.Controls.Add(_instanceCards);
+        _instanceCards.StartClicked += i => For(RunOf(i), () => StartServer());
+        _instanceCards.StopClicked += async i => await ForAsync(RunOf(i), () => StopServerAsync());
+        _instanceCards.OpenClicked += async i => await ShowInstanceAsync(i);
+        _instanceCards.NetworkClicked += ShowNetworkOf;
+        _instanceCards.UpdateClicked += async i => await UpdateInstanceAsync(i);
+        _instanceCards.ColourClicked += i =>
+        {
+            if (_instanceCards.SwatchOf(i) is { } swatch) ColourPalette.Open(swatch, i.Colour ?? -1, colour => SetInstanceColour(i, colour));
+        };
+        _monitorManageButton.Click += async (_, _) => await ManageInstancesAsync();
+        return _monitorSection = Group(T("Instance Management"), grid);
+    }
+
+    private void SetInstanceColour(Instance instance, int colour)
+    {
+        if (instance.Colour == colour) return;
+        instance.Colour = colour;
+        SaveSettings();
+        ShowInstanceList();
+    }
+
+    /// <summary>After names, colours, labels or the instances themselves changed: everything that lists them.</summary>
+    private void ShowInstanceList()
+    {
+        RefreshInstances();
+        BuildNetworkSections();
+        RefreshBackupList();
+        ShowDiscord();
+        RefreshAbout();
+    }
+
+    // ───────────────────────────── The menu of the tray icon ─────────────────────────────
+
+    private readonly List<ToolStripItem> _trayServers = [];
+
+    /// <summary>Each time the menu opens: Start or Stop for every instance, in its colour, and for all at once if there are several.</summary>
+    private void ShowTrayServers(ContextMenuStrip menu) => For(null, () =>
+    {
+        foreach (var old in _trayServers)
+        {
+            menu.Items.Remove(old);
+            (old as ToolStripMenuItem)?.Image?.Dispose();
+            old.Dispose();
+        }
+        _trayServers.Clear();
+        var all = AllInfo;
+        foreach (var info in all)
+        {
+            var (instance, name) = (info.Instance, info.Name);
+            var text = all.Count == 1 ? info.Running ? T("Stop Server") : T("Start Server") : info.Running ? T($"Stop \"{name}\"") : T($"Start \"{name}\"");
+            var square = new Bitmap(16, 16);
+            using (var g = Graphics.FromImage(square)) InstanceColours.Paint(g, info.Colour, new Rectangle(1, 1, 14, 14), 1);
+            var item = new ToolStripMenuItem(text.Replace("&", "&&"), square) { Enabled = info.Running ? info.CanStop : info.CanStart };
+            if (info.Running) item.Click += async (_, _) => await ForAsync(RunOf(instance), () => StopServerAsync());
+            else item.Click += (_, _) => For(RunOf(instance), () => StartServer());
+            _trayServers.Add(item);
+        }
+        if (all.Count > 1)
+        {
+            var (start, stop) = (new ToolStripMenuItem(T("Start All")) { Enabled = all.Any(i => i.CanStart) }, new ToolStripMenuItem(T("Stop All")) { Enabled = all.Any(i => i.CanStop) });
+            start.Click += async (_, _) => await ForAsync(null, StartAllAsync);
+            stop.Click += async (_, _) => await ForAsync(null, StopAllNowAsync);
+            _trayServers.AddRange([start, stop]);
+        }
+        var at = menu.Items.IndexOf(_trayServersEnd);
+        foreach (var item in _trayServers) menu.Items.Insert(at++, item);
+    });
+
+    // ───────────────────────────── Server Actions ─────────────────────────────
+
+    private void ShowServerActions()
+    {
+        var popup = new ServerActionsPopup(DeviceDpi);
+        popup.StartClicked += i => For(RunOf(i), () => StartServer());
+        popup.StopClicked += async i => await ForAsync(RunOf(i), () => StopServerAsync());
+        popup.StartAllClicked += async () => await StartAllAsync();
+        popup.StopAllClicked += async () => await StopAllNowAsync();
+        popup.AutoStartChanged += SetAutoStart;
+        popup.WindowsStartChanged += on => _windowsStartBox.Checked = on;
+        popup.Closed += (_, _) =>
+        {
+            if (_actionsPopup == popup) _actionsPopup = null;
+            BeginInvoke(popup.Dispose);
+        };
+        ShowWindowsStart(); // it may have been changed in Task Manager
+        popup.Show(AllInfo, _windowsStartBox.Checked);
+        _actionsPopup = popup;
+        popup.Show(_actionsButton, new Point(0, _actionsButton.Height + 2));
+    }
+
+    /// <summary>Starts every server that is stopped, one after the other, so each can check its ports against those before it.</summary>
+    private async Task StartAllAsync()
+    {
+        foreach (var instance in AllInfo.Where(i => i.CanStart).Select(i => i.Instance))
+            await ForAsync(RunOf(instance), async () =>
+            {
+                try { await StartServerAsync(interactive: true, showPorts: false); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException) { Log($"Could not start the server: {ex.Message}"); }
+            });
+    }
+
+    private async Task StopAllNowAsync()
+    {
+        foreach (var run in _runs.Values) run.CrashRestartAt = null; // one that was about to start again stays stopped too
+        await StopAllAsync(T("Stopping all servers"));
+        RefreshInstances();
+    }
+
+    private void SetAutoStart(Instance instance, bool on)
+    {
+        For(RunOf(instance), () => SetCrashRestart(on));
+        if (instance == _main.CurrentInstance) _crashRestartBox.Checked = on;
+    }
+
+    /// <summary>
+    /// Before 4.1 the open instance always started with Windows. Where that is in use it goes on, as the Auto start of
+    /// that instance, which can be turned off.
+    /// </summary>
+    /// <param name="startServer">BDS Manager is asked to start servers now: by Windows, or by the version before 4.1 that updated itself.</param>
+    private void SettleAutoStart(bool startServer)
+    {
+        if (!_main.PublicIpsKept)
+        {
+            _main.PublicIpsKept = true;
+            foreach (var each in AllInstances)
+                For(RunOf(each), () =>
+                {
+                    _settings.AutoUpdatePublicIp = true;
+                    SaveSettings();
+                });
+            SaveSettings();
+        }
+        if (_main.AutoStartChosen) return;
+        _main.AutoStartChosen = true;
+        if (startServer && _main.StartAfterUpdate.Count == 0 && _main.CurrentInstance is { } ran) _main.StartAfterUpdate = [ran.Name];
+        if (_windowsStartBox.Checked && _main.CurrentInstance is { } instance) SetAutoStart(instance, true);
+        SaveSettings();
+    }
+
+    /// <summary>At sign-in to Windows: the instances with Auto start. After an update of BDS Manager: the ones that ran before it.</summary>
+    private void StartAfterLaunch()
+    {
+        var before = AllInstances.Where(i => _main.StartAfterUpdate.Contains(i.Name)).ToList();
+        if (_main.StartAfterUpdate.Count > 0)
+        {
+            _main.StartAfterUpdate = [];
+            SaveSettings();
+        }
+        if (before.Count == 0) before = [.. AllInstances.Where(i => For(RunOf(i), () => _settings.RestartAfterCrash))];
+        if (before.Count == 0) Log("No server was started: none has Auto start on (see Server Actions).");
+        foreach (var each in before) For(RunOf(each), () => StartServer(interactive: false));
+    }
+
+    private static string InstanceNames(IEnumerable<InstanceRun> runs) => string.Join(", ", runs.Select(r => $"\"{r.Instance!.Name}\""));
+
+    /// <summary>Stops every server at the same time, after asking about the players online. False if one still runs.</summary>
+    private async Task<bool> StopAllAsync(string action, IReadOnlyCollection<string>? alreadyWarnedAbout = null)
+    {
+        var running = RunningRuns;
+        if (!ConfirmDisconnecting(running, action, alreadyWarnedAbout))
+        {
+            Log("Stopping the servers was cancelled, because players are online.");
+            return false;
+        }
+        var stopped = await Task.WhenAll(running.Select(run => ForAsync(run, () => StopServerAsync(action, [.. run.Players.OnlineNames]))));
+        return stopped.All(s => s);
+    }
+
+    // ───────────────────────────── What is shown ─────────────────────────────
+
+    /// <summary>server.properties of the instance at hand, read again only when the file changes. Empty if there is none.</summary>
+    private Dictionary<string, string> KnownProperties()
+    {
+        if (PropertiesPath is not { } path || !File.Exists(path)) return [];
+        try
+        {
+            var written = File.GetLastWriteTimeUtc(path);
+            if (Here.Properties is { } known && known.Path == path && known.Written == written) return known.Values;
+            var values = ServerProperties.Read(path);
+            Here.Properties = (path, written, values);
+            return values;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return Here.Properties?.Values ?? []; }
+    }
+
+    private InstancePorts PortsHere() => InstancePorts.Of(KnownProperties());
+
+    private InstanceInfo InfoOf(Instance instance) => For(RunOf(instance), () =>
+    {
+        if (!Here.VersionLookedUp && InstalledText == null && Instances.HasServer(instance.Folder)) _settings.InstalledVersion = DetectInstalledVersion(instance.Folder);
+        Here.VersionLookedUp = true;
+        var (state, colour) = StateText();
+        var running = _server.IsRunning;
+        var up = running && _server.HasStarted;
+        var world = running && _loadedWorld is { } loaded ? loaded : KnownProperties().TryGetValue(ServerProperties.LevelName, out var name) && name.Length > 0 ? name : "—";
+        var (newer, known) = UpdateHere();
+        return new InstanceInfo(instance, instance.Name, InstanceColours.Of(instance), InstanceTags.Join(instance.Tags), world, PortsHere(), state, colour,
+            Running: running || _external != null,
+            CanStart: !running && !_busy && !_startChecking && _external == null && Instances.HasServer(instance.Folder),
+            CanStop: running && !_busy && !_server.IsStopping,
+            Process: running ? _server.ProcessId : _external?.Id,
+            Players: up ? $"{_players.OnlineCount}" + (MaxPlayers() is { } max ? $"/{max}" : "") : null,
+            IsOpen: instance == _main.CurrentInstance, Version: InstalledText,
+            Update: newer, UpToDate: known && newer == null, CanUpdate: !_busy && !_startChecking, AutoStart: _settings.RestartAfterCrash);
+    });
+
+    private List<InstanceInfo> AllInfo => [.. AllInstances.Select(InfoOf)];
+
+    private bool _instancesQueued;
+
+    /// <summary>Shows the state of every instance: in the sidebar, in Instance Management and on the Network Settings page. Several calls at once are one.</summary>
+    private void RefreshInstances()
+    {
+        if (_instancesQueued || !IsHandleCreated) return;
+        _instancesQueued = true;
+        BeginInvoke(() =>
+        {
+            _instancesQueued = false;
+            if (!IsDisposed) For(null, ShowInstances);
+        });
+    }
+
+    private void ShowInstances()
+    {
+        var all = AllInfo;
+        ShowSidebar(all);
+        _instanceCards.Show(all);
+        var running = all.Count(i => i.Running);
+        _monitorSection?.SetSummary(all.Count == 0 ? "" : T($"{running} of {all.Count} running"), running > 0 ? Ore.Green : Ore.Muted);
+        _monitorManageButton.Enabled = !OpenBlocked;
+        _instanceBar.Show(all);
+        _instanceBar.Visible = all.Count > 0 && _tabs.SelectedTab is { } page && InstancePages.Contains(page.Icon);
+        ShowRunningPorts(all);
+        ShowInstancesOnServerPage(all);
+        ShowRouterInstances(all);
+    }
+
+    /// <summary>The sidebar shows the state and the players of the open instance.</summary>
+    private void ShowSidebar(IReadOnlyList<InstanceInfo> all)
+    {
+        var info = all.FirstOrDefault(i => i.IsOpen);
+        var run = RunOf(info?.Instance);
+        _exeDot.ForeColor = info?.StateColour ?? Ore.Muted;
+        _exeState.Text = info == null ? T("No instance is open") : info.Name;
+        _exeWorld.Text = info?.World;
+        _exeWorld.Visible = info?.World is { Length: > 1 };
+        var players = info?.Players is { } online ? T($"Players: {online}") : "";
+        var preview = info != null && PreviewServers.Contains(_main.PreviewServers, info.Instance.Folder);
+        var otherNames = all.Where(i => i.Running && !i.IsOpen).Select(i => i.Name).ToList();
+        var others = otherNames.Count;
+        var parts = new List<string>();
+        if (info != null) parts.Add(info.StateColour == Ore.Red ? info.State : ShortState(run, info));
+        if (players.Length > 0) parts.Add(players);
+        if (preview) parts.Add(T("Preview server"));
+        if (others > 0) parts.Add($"+{others}"); // the line has no room for more; the tip says what it means
+        var more = others > 0 ? "\n\n" + T($"+{others} more running") + ":\n" + string.Join("\n", otherNames) : "";
+        _exePlayers.Text = string.Join("  •  ", parts);
+        _exePlayers.ForeColor = preview ? Ore.Orange : Ore.Muted;
+        var names = run.Players.OnlineNames;
+        _exePlayersTip.SetToolTip(_exePlayers, ((info?.Players == null ? "" : names.Count == 0 ? T("Nobody is online.") : T("Online now:\n") + string.Join("\n", names)) + more).Trim());
+        _exePlayersTip.SetToolTip(_exeState, info == null ? "" : info.Name + "\n" + info.State + more);
+        _exePlayersTip.SetToolTip(_exeWorld, info == null ? "" : T("World:") + " " + info.World);
+        _scene.Day = run.Server is { IsRunning: true, HasStarted: true, IsStopping: false } || run.External is { Id: not null };
+
+        BuildMetricSections();
+        _actionsButton.Enabled = all.Count > 0;
+        _actionsPopup?.Show(all, _windowsStartBox.Checked);
+        _stopAndQuitButton.Enabled = !AnyBusy;
+    }
+
+    private static string ShortState(InstanceRun run, InstanceInfo info) =>
+        !run.Server.IsRunning ? info.Running ? T("Outside BDS Manager") : T("Offline") : run.Server.IsStopping ? T("Stopping…") : run.Server.HasStarted ? T("Online") : T("Starting…");
+
+    // ───────────────────────────── Ports at the start ─────────────────────────────
+
+    /// <summary>
+    /// Before a start: the ports must not be those of another server that runs. If they are, offers to change them to free
+    /// ones. A start nobody asked for goes ahead, with a line in the log.
+    /// </summary>
+    private bool PortsReadyForStart(bool interactive)
+    {
+        if (!SetMissingPorts()) return false;
+        var mine = PortsHere();
+        var (tcpInUse, udpInUse) = PortsInUse();
+        var others = RunningRuns.Where(r => r != Here).Select(r => (r.Instance!.Name, Ports: For(r, PortsHere))).ToList();
+        var clashes = others.Select(o => (o.Name, Ports: mine.ClashesWith(o.Ports))).Where(c => c.Ports.Count > 0).ToList();
+        var byProgram = others.All(o => o.Ports.Tcp != mine.Tcp) && tcpInUse(mine.Tcp);
+        if (clashes.Count == 0 && !byProgram) return true;
+        var lines = clashes.Select(c => $"\"{c.Name}\": {string.Join(", ", c.Ports)}").ToList();
+        if (byProgram) lines.Add(T("Another program on this PC") + ": " + $"TCP {mine.Tcp}");
+        var listed = string.Join("\n", lines);
+        Log($"Ports also used by another running server or program: {listed.Replace("\n", "; ")}");
+        if (!interactive) return true;
+
+        // Free of the servers that are stopped too, or the same question comes when one of those starts.
+        var free = mine.FreeFrom(PortsOfOthers(), tcpInUse, udpInUse);
+        var changes = free.ChangesTo(KnownProperties());
+        var name = HereName;
+        var change = new TaskDialogButton(T("Change Ports and Start"));
+        var anyway = new TaskDialogButton(T("Start Anyway"));
+        var page = new TaskDialogPage
+        {
+            Heading = clashes.Count > 0 ? T($"\"{name}\" uses the same ports as another server that is running") : T($"The TCP port of \"{name}\" is in use by another program"),
+            Text = listed + "\n\n" + T($"Two servers can't share them. BDS Manager can change these settings of \"{name}\":") + "\n" + Describe(changes, "\n") + "\n\n" +
+                   T("Players then use the new ports, and your router needs a rule for them."),
+            Icon = TaskDialogIcon.Warning,
+            Buttons = { change, anyway, TaskDialogButton.Cancel },
+            DefaultButton = change,
+            AllowCancel = true,
+        };
+        ShowMainWindow();
+        var answer = Prompt.Show(this, page);
+        if (answer == anyway) return true;
+        return answer == change && ChangePorts(changes);
+    }
+
+    /// <summary>The ports of every instance except the one at hand. One that was removed from BDS Manager doesn't count.</summary>
+    private List<InstancePorts> PortsOfOthers() => [.. AllInstances.Where(i => i != Here.Instance && Instances.HasServer(i.Folder)).Select(i => For(RunOf(i), PortsHere))];
+
+    /// <summary>The ports that are in use on this PC now, by any program.</summary>
+    private static (Func<int, bool> Tcp, Func<int, bool> Udp) PortsInUse()
+    {
+        try
+        {
+            var pc = System.Net.NetworkInformation.IPGlobalProperties.GetIPGlobalProperties();
+            return (pc.GetActiveTcpListeners().Select(l => l.Port).ToHashSet().Contains, pc.GetActiveUdpListeners().Select(l => l.Port).ToHashSet().Contains);
+        }
+        catch (System.Net.NetworkInformation.NetworkInformationException) { return (_ => false, _ => false); }
+    }
+
+    /// <summary>
+    /// A server without a valid TCP port or UDP range would take any ports, which no firewall or router rule is for: gives it
+    /// free ones for what is missing. What is set stays. False if that can't be saved.
+    /// </summary>
+    private bool SetMissingPorts()
+    {
+        var current = KnownProperties();
+        if (current.Count == 0 || InstancePorts.AreSet(current)) return true; // without the file, the server makes it at its first start
+        var (tcpInUse, udpInUse) = PortsInUse();
+        var (now, free) = (InstancePorts.Of(current), InstancePorts.Of(current).ForNew(PortsOfOthers(), tcpInUse, udpInUse));
+        var changes = new Dictionary<string, string>();
+        if (!int.TryParse(current.GetValueOrDefault(ServerProperties.ServerPort), out var port) || port is < 1 or > 65535) changes[ServerProperties.ServerPort] = $"{free.Tcp}";
+        if (now.V6 == null && !InstancePorts.AreSet(new Dictionary<string, string>(current) { [ServerProperties.ServerPort] = "1" }))
+            foreach (var (key, value) in UdpPortsSetting.PortChanges(current, free.Udp!.Value, free.Udp.Value)) changes[key] = value;
+        return ChangePorts(changes);
+    }
+
+    /// <summary>Writes new ports for the instance at hand.</summary>
+    private bool ChangePorts(Dictionary<string, string> changes)
+    {
+        if (changes.Count == 0 || PropertiesPath is not { } path) return true;
+        try
+        {
+            ServerProperties.Update(path, changes, PropertiesBackupDirectory("ports"));
+            Log($"Set {Describe(changes, ", ")}, for this instance.");
+            RefreshInternet(reset: true);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Error(T($"Could not update {ServerProperties.FileName}.\n\n{ex.Message}"));
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// A new or copied instance gets the next free TCP port and block of UDP ports, so it can run next to the others, and its
+    /// public IP is kept up to date from the start.
+    /// </summary>
+    private Task SetUpNetworkAsync(Instance instance) => ForAsync(RunOf(instance), async () =>
+    {
+        var (tcpInUse, udpInUse) = PortsInUse();
+        ChangePorts(PortsHere().ForNew(PortsOfOthers(), tcpInUse, udpInUse).ChangesTo(KnownProperties()));
+        _settings.AutoUpdatePublicIp = true;
+        SaveSettings();
+        if (Here.Net is { } net) net.AutoPublicIpBox.Checked = true;
+        await KeepPublicIpAsync(whileBusy: true);
+    });
+
+    private async Task ShowWarningsAfterPortsAsync()
+    {
+        await PortsWindowClosedAsync();
+        if (!_exiting && !_warningsIgnored && _server.IsRunning && _warningsForm is { IsDisposed: false, Visible: false } form) form.Show();
+    }
+
+    private PortsWindow? _portsWindow;
+    private readonly OreCheckBox _showPortsBox = KeepRunningSwitch(T("Show the ports of a server in a window each time it is started"));
+
+    /// <summary>Waits until the user has closed the window with the ports, so a question doesn't come on top of it.</summary>
+    private async Task PortsWindowClosedAsync()
+    {
+        while (_portsWindow is { IsDisposed: false, Visible: true } window)
+        {
+            var closed = new TaskCompletionSource();
+            window.FormClosed += (_, _) => closed.TrySetResult();
+            await closed.Task;
+            await Task.Yield(); // it is gone from the screen
+        }
+    }
+
+    /// <summary>The ports players need, after a start the user asked for.</summary>
+    private void ShowStartPorts()
+    {
+        if (!_main.ShowPortsAtStart || Here.Instance is not { } instance) return;
+        var info = InfoOf(instance);
+        var address = PublicIpHere();
+        var local = LocalIpHere ?? T("this PC");
+        _portsWindow?.Close();
+        _portsWindow = new PortsWindow(info, address, local, UsesFirewall && _protection?.WindowsDecides != false ? null : FirewallNote(), _appIcon, always => _showPortsBox.Checked = always, () => ShowNetworkOf(instance));
+        _portsWindow.Show(this);
+    }
+}

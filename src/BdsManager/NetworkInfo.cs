@@ -162,6 +162,31 @@ public static class NetworkInfo
         "https://v6.ident.me",
     ];
 
+    /// <summary>The public address of the connection of one adapter, which has the address <paramref name="from"/>.</summary>
+    public static async Task<IPAddress> GetPublicIpThroughAsync(IPAddress from, CancellationToken ct = default)
+    {
+        using var http = new HttpClient(new SocketsHttpHandler
+        {
+            UseProxy = false,
+            ConnectCallback = async (context, cancel) =>
+            {
+                var socket = new Socket(from.AddressFamily, SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
+                try
+                {
+                    socket.Bind(new IPEndPoint(from, 0)); // Windows then sends through the adapter that has this address
+                    await socket.ConnectAsync(context.DnsEndPoint, cancel);
+                    return new NetworkStream(socket, ownsSocket: true);
+                }
+                catch
+                {
+                    socket.Dispose();
+                    throw;
+                }
+            },
+        }) { Timeout = TimeSpan.FromSeconds(20) };
+        return await GetPublicIpAsync(http, from.AddressFamily == AddressFamily.InterNetworkV6, ct);
+    }
+
     /// <summary>This connection's public address. Over IPv6 that is this PC's own address: there is usually no sharing by the router.</summary>
     public static async Task<IPAddress> GetPublicIpAsync(HttpClient http, bool ipv6, CancellationToken ct = default)
     {

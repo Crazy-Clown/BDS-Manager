@@ -1,0 +1,291 @@
+namespace BdsManager;
+
+/// <summary>What the windows show of an instance at this moment.</summary>
+/// <param name="World">The world that is played, or the one that is loaded at the next start.</param>
+/// <param name="Process">The number of its process; null if it doesn't run.</param>
+/// <param name="Players">"2/10" while the server is up.</param>
+/// <param name="Update">The newer version there is for it, or null.</param>
+/// <param name="AutoStart">It starts again after a crash, and when BDS Manager starts with Windows.</param>
+/// <param name="UpToDate">It is known to have the latest version.</param>
+internal sealed record InstanceInfo(Instance Instance, string Name, Color Colour, string Tags, string World, InstancePorts Ports, string State, Color StateColour,
+    bool Running, bool CanStart, bool CanStop, int? Process, string? Players, bool IsOpen, string? Version,
+    string? Update = null, bool UpToDate = false, bool CanUpdate = false, bool AutoStart = false)
+{
+    public string Tcp => $"{Ports.Tcp}";
+    public string Udp => Ports.Udp is not { } udp ? "—" : Ports.Local is { } local && local != udp ? $"{udp} → {local}" : $"{udp}";
+}
+
+/// <summary>
+/// The list of Instance Management: a card for each instance in the style of Server Metrics, with its colour as the line on
+/// top and the square before its name, the ports it runs on, and its own Start, Stop and Open buttons,
+/// and a notice if there is an update for it.
+/// </summary>
+internal sealed class InstanceCards : Panel
+{
+    private const int Gap = 8;
+    private readonly List<InstanceCard> _cards = [];
+
+    public event Action<Instance>? StartClicked, StopClicked, OpenClicked, NetworkClicked, ColourClicked, UpdateClicked;
+
+    public InstanceCards()
+    {
+        DoubleBuffered = true;
+        AutoSize = true;
+        AutoSizeMode = AutoSizeMode.GrowAndShrink;
+        Dock = DockStyle.Fill;
+        Margin = new Padding(4);
+        AccessibleName = T("Instances");
+    }
+
+    public void Show(IReadOnlyList<InstanceInfo> instances)
+    {
+        if (!_cards.Select(c => c.Instance).SequenceEqual(instances.Select(i => i.Instance)))
+        {
+            SuspendLayout();
+            foreach (var card in _cards.Where(c => instances.All(i => i.Instance != c.Instance)).ToList())
+            {
+                _cards.Remove(card);
+                Controls.Remove(card);
+                card.Dispose();
+            }
+            var ordered = instances.Select(i => _cards.Find(c => c.Instance == i.Instance) ?? Create(i.Instance)).ToList();
+            _cards.Clear();
+            _cards.AddRange(ordered);
+            for (var i = 0; i < _cards.Count; i++) _cards[i].TabIndex = i;
+            ResumeLayout(performLayout: true);
+            Parent?.PerformLayout(this, nameof(PreferredSize));
+        }
+        for (var i = 0; i < _cards.Count; i++) _cards[i].Show(instances[i]);
+    }
+
+    private InstanceCard Create(Instance instance)
+    {
+        var card = new InstanceCard(instance);
+        card.Start.Click += (_, _) => StartClicked?.Invoke(instance);
+        card.Stop.Click += (_, _) => StopClicked?.Invoke(instance);
+        card.OpenButton.Click += (_, _) => OpenClicked?.Invoke(instance);
+        card.NetworkButton.Click += (_, _) => NetworkClicked?.Invoke(instance);
+        card.Swatch.Click += (_, _) => ColourClicked?.Invoke(instance);
+        card.UpdateButton.Click += (_, _) => UpdateClicked?.Invoke(instance);
+        Controls.Add(card);
+        return card;
+    }
+
+    /// <summary>The square of an instance, to open the colours under.</summary>
+    public Control? SwatchOf(Instance instance) => _cards.Find(c => c.Instance == instance)?.Swatch;
+
+    public override Size GetPreferredSize(Size proposedSize) =>
+        new(LogicalToDeviceUnits(500), _cards.Count * LogicalToDeviceUnits(InstanceCard.CardHeight) + Math.Max(0, _cards.Count - 1) * LogicalToDeviceUnits(Gap));
+
+    protected override void OnLayout(LayoutEventArgs e)
+    {
+        base.OnLayout(e);
+        var height = LogicalToDeviceUnits(InstanceCard.CardHeight);
+        for (var i = 0; i < _cards.Count; i++) _cards[i].SetBounds(0, i * (height + LogicalToDeviceUnits(Gap)), ClientSize.Width, height);
+    }
+}
+
+internal sealed class InstanceCard : Control
+{
+    public const int CardHeight = 98;
+    private const TextFormatFlags Line = TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis | TextFormatFlags.VerticalCenter;
+    private InstanceInfo? _info;
+
+    public Instance Instance { get; }
+    public ColourSwatch Swatch { get; } = new();
+    public OreButton Start { get; } = new() { Text = T("Start"), AutoSize = true, Kind = ButtonKind.Primary };
+    public OreButton Stop { get; } = new() { Text = T("Stop"), AutoSize = true, Kind = ButtonKind.Destructive, Visible = false };
+    public OreButton OpenButton { get; } = new() { Text = T("Open"), AutoSize = true };
+    public OreButton NetworkButton { get; } = new() { Text = T("Network"), AutoSize = true };
+    public OreButton UpdateButton { get; } = new() { AutoSize = true, Kind = ButtonKind.Notice, Visible = false };
+
+    public InstanceCard(Instance instance)
+    {
+        Instance = instance;
+        SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw | ControlStyles.ContainerControl, true);
+        SetStyle(ControlStyles.Selectable, false);
+        AccessibleRole = AccessibleRole.Grouping;
+        Controls.AddRange([Swatch, UpdateButton, NetworkButton, OpenButton, Start, Stop]);
+    }
+
+    private int U(int units) => LogicalToDeviceUnits(units);
+
+    public void Show(InstanceInfo info)
+    {
+        if (info == _info) return;
+        _info = info;
+        Swatch.Colour = info.Colour;
+        var name = info.Name;
+        Swatch.AccessibleName = T($"Colour of {name}");
+        Start.AccessibleName = T($"Start {name}");
+        Stop.AccessibleName = T($"Stop {name}");
+        OpenButton.AccessibleName = T($"Open {name}");
+        NetworkButton.AccessibleName = T($"Network and firewall settings of {name}");
+        Start.Visible = !info.Running;
+        Stop.Visible = info.Running;
+        Start.Enabled = info.CanStart;
+        Stop.Enabled = info.CanStop;
+        OpenButton.Enabled = !info.IsOpen;
+        if (info.Update is { } version)
+        {
+            UpdateButton.Text = T($"Update to {version}");
+            UpdateButton.AccessibleName = T($"Update {name} to {version}");
+        }
+        UpdateButton.Visible = info.Update != null;
+        UpdateButton.Enabled = info.CanUpdate;
+        AccessibleName = $"{name}. {info.State}. {T("World")}: {info.World}. TCP {info.Tcp}. UDP {info.Udp}. {info.Tags}";
+        PerformLayout();
+        Invalidate();
+    }
+
+    protected override void OnLayout(LayoutEventArgs e)
+    {
+        base.OnLayout(e);
+        Swatch.SetBounds(U(12), U(14), U(20), U(20));
+        var start = Math.Max(Start.PreferredSize.Width, Stop.PreferredSize.Width);
+        var open = OpenButton.PreferredSize.Width;
+        var height = Start.PreferredSize.Height;
+        var top = (Height + U(3) - height) / 2;
+        Start.SetBounds(Width - U(12) - start, top, start, height);
+        Stop.SetBounds(Width - U(12) - start, top, start, height);
+        OpenButton.SetBounds(Width - U(20) - start - open, top, open, height);
+        var network = NetworkButton.PreferredSize.Width;
+        NetworkButton.SetBounds(OpenButton.Left - U(8) - network, top, network, height);
+        var update = UpdateButton.PreferredSize.Width;
+        UpdateButton.SetBounds(NetworkButton.Left - U(12) - update, U(9), update, U(32));
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics;
+        var r = ClientRectangle;
+        Ore.Fill(g, Ore.FieldShade, r);
+        if (_info is not { } info) return;
+        Ore.Fill(g, info.Colour, r.X, r.Y, r.Width, U(4));
+        Ore.Frame(g, Ore.Outline, r, U(1));
+
+        // Name, what it is and its labels on the first line; the state at the end of it.
+        var edge = NetworkButton.Left - U(12);
+        var right = edge;
+        if (info.Update != null) right = UpdateButton.Left - U(8);
+        else if (info.UpToDate)
+        {
+            var told = T("Up to date");
+            var size = TextRenderer.MeasureText(told, Ore.Body, Size.Empty, TextFormatFlags.SingleLine).Width + U(4);
+            Ore.DrawText(g, told, Ore.Body, new Rectangle(right - size, U(10), size, U(28)), Ore.Green, Line | TextFormatFlags.Right);
+            right -= size + U(8);
+        }
+        var x = U(42);
+        var nameWidth = Math.Min(TextRenderer.MeasureText(info.Name, Ore.Heading, Size.Empty, TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix).Width + U(2), Math.Max(U(80), (right - x) / 2));
+        Ore.DrawText(g, info.Name, Ore.Heading, new Rectangle(x, U(10), nameWidth, U(28)), Ore.Text, Line);
+        x += nameWidth + U(8);
+        if (info.IsOpen) x = Chip.Paint(g, T("Open"), Ore.PanelLight, Color.White, x, U(15), right, U) + U(6);
+        foreach (var tag in info.Instance.Tags) x = Chip.Paint(g, tag, Ore.Panel, Ore.Muted, x, U(15), right, U) + U(6);
+
+        // State, world and ports below it, each under its name.
+        x = U(12);
+        var state = info.Players is { } players && info.Running ? $"{info.State}  ·  {T($"Players: {players}")}" : info.State;
+        var columns = new[] { (T("Status"), state, info.StateColour, 48), (T("World"), info.World, Ore.Text, 20), ("TCP", info.Tcp, Ore.Text, 11), ("UDP", info.Udp, Ore.Text, 21) };
+        var width = edge - x;
+        foreach (var (title, value, colour, share) in columns)
+        {
+            var w = width * share / 100;
+            Ore.DrawText(g, title, Ore.Label, new Rectangle(x, U(48), w - U(8), U(18)), Ore.Muted, Line);
+            Ore.DrawText(g, value, Ore.BodyBold, new Rectangle(x, U(66), w - U(8), U(22)), colour, Line);
+            x += w;
+        }
+    }
+}
+
+/// <summary>A label on a small block, as drawn after the name of an instance.</summary>
+internal static class Chip
+{
+    private const TextFormatFlags Line = TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter;
+
+    /// <summary>Draws it if it fits before <paramref name="right"/>. Returns where it ends.</summary>
+    public static int Paint(Graphics g, string text, Color back, Color fore, int x, int y, int right, Func<int, int> u)
+    {
+        var r = new Rectangle(x, y, TextRenderer.MeasureText(text, Ore.Label, Size.Empty, Line).Width + u(6), u(20));
+        if (r.Right > right) return x;
+        Ore.Fill(g, back, r);
+        Ore.Frame(g, Ore.Outline, r, u(1));
+        Ore.DrawText(g, text, Ore.Label, r, fore, Line);
+        return r.Right;
+    }
+}
+
+/// <summary>The square in the colour of an instance. A click lets the user choose another one.</summary>
+internal sealed class ColourSwatch : Button
+{
+    private Color _colour;
+
+    public ColourSwatch()
+    {
+        SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
+        FlatStyle = FlatStyle.Flat; // dark mode has Windows draw the standard style itself
+        Size = new Size(20, 20);
+        Cursor = Cursors.Hand;
+    }
+
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public Color Colour
+    {
+        get => _colour;
+        set { _colour = value; Invalidate(); }
+    }
+
+    /// <summary>The chosen one of the palette.</summary>
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public bool Chosen { get; set; }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var t = Math.Max(1, LogicalToDeviceUnits(1));
+        Ore.Fill(e.Graphics, Parent is InstanceCard ? Ore.FieldShade : Parent?.BackColor ?? Ore.Panel, ClientRectangle);
+        InstanceColours.Paint(e.Graphics, _colour, Rectangle.Inflate(ClientRectangle, -2 * t, -2 * t), t);
+        if (Focused && ShowFocusCues || Chosen) Ore.Frame(e.Graphics, Ore.Green, ClientRectangle, 2 * t);
+    }
+
+    protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); Invalidate(); }
+    protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); Invalidate(); }
+}
+
+/// <summary>The 16 colours in two rows, like the palette of the old Paint. It opens under a square and closes with a click.</summary>
+internal sealed class ColourPalette : ToolStripDropDown
+{
+    public ColourPalette(int chosen, Action<int> choose, int dpi)
+    {
+        int U(int units) => units * dpi / 96;
+        var panel = new Panel { BackColor = Ore.Panel, Size = new Size(U(8 * 30 + 12), U(2 * 30 + 12)), AccessibleName = T("Colours") };
+        for (var i = 0; i < InstanceColours.All.Length; i++)
+        {
+            var colour = i;
+            var swatch = new ColourSwatch
+            {
+                Colour = InstanceColours.All[i],
+                Chosen = i == chosen,
+                AccessibleName = InstanceColours.NameOf(i),
+                Bounds = new Rectangle(U(6 + i % 8 * 30 + 2), U(6 + i / 8 * 30 + 2), U(26), U(26)),
+                TabIndex = i,
+            };
+            swatch.Click += (_, _) =>
+            {
+                Close(ToolStripDropDownCloseReason.ItemClicked);
+                choose(colour);
+            };
+            panel.Controls.Add(swatch);
+        }
+        Padding = new Padding(1);
+        BackColor = Ore.Outline;
+        Items.Add(new ToolStripControlHost(panel) { Margin = Padding.Empty, Padding = Padding.Empty, AutoSize = false, Size = panel.Size });
+    }
+
+    /// <summary>Opens it under a control.</summary>
+    public static void Open(Control under, int chosen, Action<int> choose, Rectangle? at = null)
+    {
+        var palette = new ColourPalette(chosen, choose, under.DeviceDpi);
+        palette.Closed += (_, _) => under.BeginInvoke(palette.Dispose);
+        var place = at ?? under.ClientRectangle;
+        palette.Show(under, new Point(place.Left, place.Bottom + 2));
+    }
+}

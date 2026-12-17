@@ -94,6 +94,9 @@ public sealed class BackupJob
     /// <summary>The server folder whose settings files are saved with the world; null for none.</summary>
     public string? ConfigDirectory { get; set; }
 
+    /// <summary>The network settings BDS Manager keeps for the instance, as <see cref="InstanceNetwork"/> writes them; null for none.</summary>
+    public string? NetworkSettings { get; set; }
+
     /// <summary>Added to the ZIP's name, e.g. "_before-restore".</summary>
     public string Suffix { get; set; } = "";
 
@@ -466,6 +469,12 @@ public static partial class WorldBackup
                             input.CopyTo(output);
                             manifest.ConfigFiles.Add(configName);
                         }
+                    if (job.NetworkSettings is { } network)
+                    {
+                        using var output = new StreamWriter(zip.CreateEntry($"{ConfigFolder}/{InstanceNetwork.FileName}", CompressionLevel.Fastest).Open());
+                        output.Write(network);
+                        manifest.ConfigFiles.Add(InstanceNetwork.FileName);
+                    }
 
                     manifest.Files = manifestFiles.OrderBy(f => f.Path, StringComparer.Ordinal).ToList();
                     using (var output = zip.CreateEntry(ManifestEntry, CompressionLevel.Optimal).Open())
@@ -988,7 +997,7 @@ public static partial class WorldBackup
         {
             var parts = entry.FullName.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries);
             if (parts.Length != 2 || !parts[0].Equals(ConfigFolder, StringComparison.OrdinalIgnoreCase)) continue;
-            if (!ProtectedFiles.IsProtected(parts[1])) continue; // only the five known settings files
+            if (!ProtectedFiles.IsProtected(parts[1]) && !parts[1].Equals(InstanceNetwork.FileName, StringComparison.OrdinalIgnoreCase)) continue; // only the known settings files
             using var stream = entry.Open();
             using var memory = new MemoryStream();
             stream.CopyTo(memory);
@@ -1002,15 +1011,16 @@ public static partial class WorldBackup
     /// incremental backup, every file is read from the ZIP that holds it and its hash checked); then, if the world
     /// folder exists, it is backed up (as a "before restore" full backup that pruning doesn't remove straight away) and
     /// swapped for the restored copy. With <paramref name="restoreConfig"/>, the settings files saved in the backup are
-    /// also put back into the server folder (the current ones are copied to <paramref name="configBackupDir"/> first).
+    /// also put back into the server folder, but not <see cref="InstanceNetwork"/> (the current ones are copied to <paramref name="configBackupDir"/> first).
     /// The server must not be using the world.
     /// </summary>
     public static RestoreResult Restore(WorldBackupInfo backup, string worldsDirectory, string backupsRoot,
-        bool restoreConfig = false, string? configBackupDir = null)
+        bool restoreConfig = false, string? configBackupDir = null, string? networkSettings = null)
     {
         var worldsDir = Path.GetFullPath(worldsDirectory);
         // Read the settings files up front, so a damaged backup is caught before anything changes.
         var config = restoreConfig && backup.IsZip ? ReadConfigFiles(backup.Path) : [];
+        config.Remove(InstanceNetwork.FileName); // not a file of the server: BDS Manager takes it back itself
         Directory.CreateDirectory(worldsDir);
         var target = Path.Combine(worldsDir, backup.World);
         var stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
@@ -1031,7 +1041,7 @@ public static partial class WorldBackup
                 safety = CreateBackup(new BackupJob
                 {
                     WorldsDirectory = worldsDir, WorldName = backup.World, BackupsRoot = backupsRoot, Keep = int.MaxValue,
-                    ConfigDirectory = ServerDirectoryOf(worldsDir), Suffix = BeforeRestoreSuffix,
+                    ConfigDirectory = ServerDirectoryOf(worldsDir), NetworkSettings = networkSettings, Suffix = BeforeRestoreSuffix,
                 }).ArchivePath;
 
             var old = Path.Combine(worldsDir, $".replaced-{stamp}");

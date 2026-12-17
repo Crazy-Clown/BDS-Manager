@@ -106,11 +106,11 @@ public sealed partial class MainForm
         _logDays.DoubleClick += (_, _) => OpenLogInWindows();
         _logFilterBox.SelectedIndexChanged += (_, _) => ShowLogLines(toEnd: false);
         _logSearchBox.TextChanged += (_, _) => { _logSearchTimer.Stop(); _logSearchTimer.Start(); };
-        _logSearchTimer.Tick += (_, _) => { _logSearchTimer.Stop(); ShowLogLines(toEnd: false); };
+        _logSearchTimer.Tick += (_, _) => { _logSearchTimer.Stop(); For(null, () => ShowLogLines(toEnd: false)); };
         _logOpenButton.Click += (_, _) => OpenLogInWindows();
         _logFolderButton.Click += (_, _) => OpenLogsFolder();
         _logRefreshButton.Click += (_, _) => RefreshLogDays();
-        var group = Group(T("Log files"), grid);
+        var group = WithPicture(Group(T("Log files"), grid), OreIcons.Logs);
         group.AutoSize = false; // fills the page
         return group;
     }

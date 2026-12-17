@@ -59,7 +59,7 @@ public sealed partial class MainForm
         stack.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         stack.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         stack.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        stack.Controls.Add(_rulesSection = Group(T("Game Rules"), top), 0, 0);
+        stack.Controls.Add(_rulesSection = WithPicture(Group(T("Game Rules"), top), OreIcons.GameRules), 0, 0);
         stack.Controls.Add(_ruleList, 0, 1);
         page.Controls.Add(stack);
 
@@ -74,7 +74,7 @@ public sealed partial class MainForm
         _rulesFilter.SelectedIndexChanged += (_, _) => ShowRuleCards();
         _rulesRefresh.Click += (_, _) => RefreshGameRules(ask: true);
         _rulesReset.Click += (_, _) => ResetGameRules();
-        _rulesTimer.Tick += (_, _) => CheckRuleAnswers();
+        _rulesTimer.Tick += (_, _) => For(null, CheckRuleAnswers);
         _tabs.SelectedIndexChanged += (_, _) => RefreshGameRules(ask: true);
         return page;
     }
@@ -100,7 +100,7 @@ public sealed partial class MainForm
     /// <param name="ask">Ask again, although the server has been asked since it started.</param>
     private void RefreshGameRules(bool ask = false)
     {
-        if (_rulesTab == null) return;
+        if (_rulesTab == null || Elsewhere) return;
         if (!CanChangeRules)
         {
             _ruleChanges.Clear();
@@ -224,7 +224,7 @@ public sealed partial class MainForm
     /// </returns>
     private (bool Refused, bool Quiet) NoteGameRules(string line)
     {
-        if (_rulesTab == null) return default;
+        if (_rulesTab == null || Elsewhere) return default; // the page is about the open instance
         var refused = false;
         var quiet = false;
         var reply = GameRules.Parse(line, out var values, out var rule);

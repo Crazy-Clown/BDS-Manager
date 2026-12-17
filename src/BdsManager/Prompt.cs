@@ -17,18 +17,27 @@ internal static class Prompt
 {
     public const string Caption = "BDS Manager";
 
-    public static TaskDialogButton Show(Form? owner, TaskDialogPage page, PromptInput? input = null)
+    /// <summary>The name and colour of the instance a question is about, or null if it is about none. MainForm sets it.</summary>
+    public static Func<TaskDialogPage, (string Name, Color Colour)?>? AboutInstance { get; set; }
+
+    /// <param name="general">It is about BDS Manager, not about an instance.</param>
+    /// <param name="players">Players to show under the text.</param>
+    /// <param name="about">The instance it is about, if that can't be told from the question.</param>
+    public static TaskDialogButton Show(Form? owner, TaskDialogPage page, PromptInput? input = null, bool general = false, (string Name, Color Colour)? about = null,
+        PromptPlayers? players = null)
     {
         if (string.IsNullOrEmpty(page.Caption)) page.Caption = Caption;
+        about ??= general ? null : AboutInstance?.Invoke(page);
+        if (about is { Name: var name } && page.Text is { } text) page.Text = text.Replace(T($"Instance: {name}") + "\n\n", ""); // the line in its colour says it
         owner ??= Application.OpenForms.OfType<MainForm>().FirstOrDefault();
         return owner is { Visible: true, WindowState: not FormWindowState.Minimized }
-            ? Show(page, owner, input)
-            : Show(page, null, input);
+            ? Show(page, owner, input, about, players)
+            : Show(page, null, input, about, players);
     }
 
-    private static TaskDialogButton Show(TaskDialogPage page, Form? owner, PromptInput? input)
+    private static TaskDialogButton Show(TaskDialogPage page, Form? owner, PromptInput? input, (string, Color)? about, PromptPlayers? players)
     {
-        using var message = new OreMessage(page, input) { ShowInTaskbar = owner == null };
+        using var message = new OreMessage(page, input, about, players) { ShowInTaskbar = owner == null };
         message.ShowDialog(owner);
         return message.Result;
     }

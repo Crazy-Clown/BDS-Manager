@@ -5,18 +5,34 @@ namespace BdsManager;
 
 /// <summary>What the windows show of an instance.</summary>
 /// <param name="Version">Its Bedrock Dedicated Server's version, if known.</param>
-internal sealed record InstanceRow(string Name, string Folder, bool Preview, string? Version, DateTime? Created, bool Loaded = false);
+internal sealed record InstanceRow(string Name, string Folder, bool Preview, string? Version, DateTime? Created, bool Loaded = false)
+{
+    public Color Colour { get; init; }
+    public int ColourNumber { get; init; } = -1;
+    public IReadOnlyList<string> Tags { get; init; } = [];
+    public bool Running { get; init; }
+    public bool Update { get; init; }              // there is a newer version for it
+    public string State { get; init; } = "";
+    public Color StateColour { get; init; } = Ore.Text;
+    public string Tcp { get; init; } = "";
+    public string Udp { get; init; } = "";
+    public int? Process { get; init; }
+}
 
 /// <summary>
-/// Open Instance: lists the instances to choose one. Manage Instances: shows what each one is and whether its server is
-/// still there. Both can also use a server that isn't listed, and delete one. The window closes with what to do in
+/// Open Instance: lists the instances to choose one. Manage Instances: shows what each one is, whether its server runs and
+/// on which ports, and changes its colour and labels. Both can also use a server that isn't listed, and delete one. The window closes with what to do in
 /// <see cref="Action"/>; MainForm does it and shows the window again if there is more to choose.
 /// </summary>
 internal sealed class InstancesDialog : OreForm
 {
-    public enum Choice { None, Open, New, Add, Locate, Rename, Duplicate, Remove, DeleteFiles }
+    public enum Choice { None, Open, New, Locate, Rename, Duplicate, Remove, DeleteFiles, Network }
 
-    private readonly OreListView _list = new() { MultiSelect = false, MinimumSize = new Size(0, 140) };
+    private readonly OreListView _list = new() { MultiSelect = false, MinimumSize = new Size(0, 140), ColourOf = item => ((InstanceRow)item.Tag!).Colour };
+    private readonly OreComboBox _search;
+    private readonly System.Windows.Forms.Timer _refresh = new() { Interval = 1500 };
+    private readonly OreButton _labels = new() { Text = T("Labels…"), AutoSize = true, AccessibleDescription = T("Change the labels of the selected instance") };
+    private readonly OreButton _network = new() { Text = T("Network Settings"), AutoSize = true, AccessibleDescription = T("Show the ports and network settings of the selected instance") };
     private readonly Label _problem = new() { AutoSize = true, ForeColor = Ore.Red, Margin = new Padding(4, 8, 4, 0), UseMnemonic = false };
     private readonly OreButton _open = new() { Text = T("Open Instance"), AutoSize = true, Kind = ButtonKind.Caution };
     private readonly OreButton _new = new() { Text = T("New Instance"), AutoSize = true, Kind = ButtonKind.Primary };
@@ -27,11 +43,19 @@ internal sealed class InstancesDialog : OreForm
     private readonly ContextMenuStrip _menu = new();
     private readonly CancellationTokenSource _closed = new();
     private readonly IDictionary<string, long> _sizes;
-    private const int SizeColumn = 4;
+    private int _sizeColumn;
     private readonly bool _manage;
     private readonly string _instancesFolder;
     private readonly Func<Form, InstanceRow, Choice> _confirmDelete;
-    private readonly IReadOnlyList<InstanceRow> _rows;
+    private IReadOnlyList<InstanceRow> _rows;
+
+    /// <summary>How the instances are now: asked again and again while the window is open.</summary>
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public Func<IReadOnlyList<InstanceRow>>? Refreshed { private get; init; }
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public Action<InstanceRow, int>? SetColour { private get; init; }
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public Action<InstanceRow, List<string>>? SetTags { private get; init; }
 
     /// <summary>What to do with <see cref="ChosenFolder"/>.</summary>
     public Choice Action { get; private set; }
@@ -61,16 +85,49 @@ internal sealed class InstancesDialog : OreForm
         Icon = icon;
         MaximizeBox = MinimizeBox = ShowInTaskbar = false;
         StartPosition = FormStartPosition.Manual; // see OnLoad
-        ClientSize = new Size(1240, 480);
-        MinimumSize = new Size(1220, 380);
+        ClientSize = new Size(1260, 520);
+        MinimumSize = new Size(1220, 420);
+
+        _search = new OreComboBox
+        {
+            DropDownStyle = ComboBoxStyle.DropDown, Width = 340, AccessibleName = T("Search by name or label"),
+            Complete = typed => InstanceTags.Complete(typed, _rows.Select(r => (r.Name, r.Tags))),
+        };
+        foreach (var word in rows.Select(r => r.Name).Concat(rows.SelectMany(r => r.Tags)).Distinct(StringComparer.CurrentCultureIgnoreCase)) _search.Items.Add(word);
+        _search.TextChanged += (_, _) => Fill(Selected?.Folder);
+        _search.Completed += full => _search.Text = full;
+        _search.KeyDown += (_, e) =>
+        {
+            if (e.KeyCode == Keys.Down && !_search.DroppedDown && _list.Items.Count > 0)
+            {
+                e.Handled = true;
+                _list.Focus();
+            }
+            if (e.KeyCode != Keys.Escape || _search.Text.Length == 0) return;
+            e.Handled = e.SuppressKeyPress = true;
+            _search.Text = "";
+        };
 
         _list.AccessibleName = T("Instances");
         _list.Columns.Add(T("Instance Name"), 200);
-        _list.Columns.Add(manage ? T("Server program") : T("Folder"), 340);
+        _list.Columns.Add(T("Labels"), 120);
+        _list.Columns.Add(T("Status"), 100);
+        if (manage)
+        {
+            _list.Columns.Add(T("TCP port"), 80);
+            _list.Columns.Add(T("UDP ports"), 110);
+            _list.Columns.Add(T("Process"), 150);
+        }
         _list.Columns.Add(T("Release"), 100);
-        _list.Columns.Add(T("Server version"), 120);
-        _list.Columns.Add(T("Size"), 100);
+        _list.Columns.Add(T("Server version"), 160);
+        _sizeColumn = _list.Columns.Add(T("Size"), 100).Index;
         if (!manage) _list.Columns.Add(T("Created"), 150);
+        _list.Columns.Add(manage ? T("Server program") : T("Folder"), 340);
+        _list.ColourClicked += (item, at) =>
+        {
+            if (item.Tag is InstanceRow row) ColourPalette.Open(_list, row.ColourNumber, colour => { SetColour?.Invoke(row, colour); Reload(); }, at);
+        };
+        _refresh.Tick += (_, _) => Reload();
         _list.SelectedIndexChanged += (_, _) => UpdateButtons();
         _list.DoubleClick += (_, _) =>
         {
@@ -84,6 +141,8 @@ internal sealed class InstancesDialog : OreForm
         _delete.Click += (_, _) => DeleteSelected();
         _rename.Click += (_, _) => RenameSelected();
         _duplicate.Click += (_, _) => DuplicateSelected();
+        _labels.Click += (_, _) => LabelSelected();
+        _network.Click += (_, _) => { if (Selected is { } row) Finish(Choice.Network, row.Folder); };
         _list.KeyDown += (_, e) =>
         {
             if (e.KeyData == Keys.Delete) DeleteSelected();
@@ -91,12 +150,16 @@ internal sealed class InstancesDialog : OreForm
         };
         BuildMenu();
         _list.ContextMenuStrip = _menu;
+        // Only Manage Instances is on the Server page; Open Instance is for when there is no server to show, and from New Instance.
+        // In Manage Instances, Open Instance looks for a server on the disk: the ones in the list are chosen on the Server page, or with a double-click.
+        var find = new OreButton { Text = T("Open Instance…"), AutoSize = true, Kind = ButtonKind.Caution, AccessibleDescription = T("Choose the program of a server that isn't in the list") };
+        find.Click += (_, _) => BrowseExe();
         var browse = new OreButton { Text = T("Browse Folder…"), AutoSize = true, AccessibleDescription = T("Choose the folder of a server that isn't in the list") };
         browse.Click += (_, _) => BrowseFolder();
         var exe = new OreButton { Text = T("Choose bedrock_server.exe…"), AutoSize = true, AccessibleDescription = T("Choose the program of a server that isn't in the list") };
         exe.Click += (_, _) => BrowseExe();
         // To manage them: what is done with the selected one first, below it the rest.
-        var left = Flow(FlowDirection.LeftToRight, manage ? [_new, browse, exe] : [_open, _new, browse, exe, _locate]);
+        var left = Flow(FlowDirection.LeftToRight, manage ? [_new, find] : [_open, _new, browse, exe, _locate]);
         FlowLayoutPanel right;
         if (manage)
         {
@@ -118,7 +181,7 @@ internal sealed class InstancesDialog : OreForm
         bottom.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         if (manage)
         {
-            var selected = Flow(FlowDirection.LeftToRight, _open, _rename, _duplicate, _locate);
+            var selected = Flow(FlowDirection.LeftToRight, _rename, _labels, _network, _duplicate, _locate);
             var delete = Flow(FlowDirection.RightToLeft, _delete);
             delete.Anchor = AnchorStyles.Right;
             selected.Margin = delete.Margin = new Padding(0, 0, 0, 8);
@@ -127,8 +190,9 @@ internal sealed class InstancesDialog : OreForm
         }
         bottom.Controls.Add(left, 0, manage ? 1 : 0);
         bottom.Controls.Add(right, 1, manage ? 1 : 0);
-        var all = new TableLayoutPanel { ColumnCount = 1, RowCount = 4, Dock = DockStyle.Fill, Padding = new Padding(14) };
+        var all = new TableLayoutPanel { ColumnCount = 1, RowCount = 5, Dock = DockStyle.Fill, Padding = new Padding(14) };
         all.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); // never wider than the window
+        all.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         all.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         all.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         all.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -136,11 +200,15 @@ internal sealed class InstancesDialog : OreForm
         var intro = new Label
         {
             Text = manage
-                ? T("These are all the servers BDS Manager knows. Delete asks whether to take an instance off this list only, or to delete its files too.")
+                ? T("These are all the servers BDS Manager knows. Click the square before a name to choose another colour. Delete asks whether to take an instance off this list only, or to delete its files too.")
                 : T("Choose the instance to open. A server that isn't in the list can be opened by its folder or its bedrock_server.exe."),
             AutoSize = true, ForeColor = Ore.Muted, Margin = new Padding(4, 0, 4, 8),
         };
         all.Controls.Add(intro);
+        var searchLabel = new Label { Text = T("Search:"), AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(4, 3, 6, 3) };
+        var searchRow = Flow(FlowDirection.LeftToRight, searchLabel, _search, _found);
+        searchRow.Margin = new Padding(0, 0, 0, 6);
+        all.Controls.Add(searchRow);
         all.Controls.Add(new OreFrame(_list));
         all.Controls.Add(_problem);
         all.Controls.Add(bottom);
@@ -158,26 +226,83 @@ internal sealed class InstancesDialog : OreForm
         return flow;
     }
 
+    private readonly Label _found = new() { AutoSize = true, Anchor = AnchorStyles.Left, ForeColor = Ore.Muted, Margin = new Padding(8, 3, 3, 3) };
+
+    private List<InstanceRow> Matching => [.. _rows.Where(r => InstanceTags.Matches(_search.Text, r.Name, r.Tags, r.Folder))];
+
+    /// <summary>What the columns say about an instance.</summary>
+    private string[] Cells(InstanceRow row)
+    {
+        var valid = Instances.HasServer(row.Folder);
+        var name = row.Loaded ? T($"{row.Name} (open now)") : row.Name;
+        List<string> cells = [name, InstanceTags.Join(row.Tags), !valid ? T("Missing") : !_manage ? row.Running ? T("Running") : T("Offline") : row.State];
+        if (_manage) cells.AddRange([row.Tcp, row.Udp, row.Process is { } id ? $"{ServerInstaller.ServerExe} ({id})" : "—"]);
+        cells.AddRange([row.Preview ? T("Preview (beta)") : T("Official"), VersionText(row, valid), SizeText(row)]);
+        if (!_manage) cells.Add(row.Created?.ToString("g", CultureInfo.CurrentCulture) ?? "—");
+        cells.Add(_manage ? Path.Combine(row.Folder, ServerInstaller.ServerExe) : row.Folder);
+        return [.. cells];
+    }
+
+    /// <summary>The instances as they are now: servers may have been started or stopped, or something changed here.</summary>
+    private void Reload()
+    {
+        if (Refreshed == null || IsDisposed) return;
+        var rows = Refreshed();
+        if (!rows.Select(r => r.Folder).SequenceEqual(_rows.Select(r => r.Folder), StringComparer.OrdinalIgnoreCase)) return; // the list itself changes only after the window closed
+        _rows = rows;
+        var shown = Matching;
+        if (shown.Count != _list.Items.Count)
+        {
+            Fill(Selected?.Folder);
+            return;
+        }
+        var changed = false;
+        for (var i = 0; i < shown.Count; i++)
+        {
+            var (item, cells) = (_list.Items[i], Cells(shown[i]));
+            if (item.Tag is InstanceRow old && old.Colour != shown[i].Colour) _list.Invalidate(item.Bounds);
+            item.Tag = shown[i];
+            for (var c = 0; c < cells.Length; c++)
+            {
+                if (item.SubItems[c].Text == cells[c]) continue;
+                item.SubItems[c].Text = cells[c];
+                changed = true;
+            }
+            Colour(item);
+        }
+        if (changed) _list.FitColumns();
+        UpdateButtons();
+    }
+
+    private void Colour(ListViewItem item)
+    {
+        var row = (InstanceRow)item.Tag!;
+        var colour = !Instances.HasServer(row.Folder) ? Ore.Red : Ore.Text;
+        item.UseItemStyleForSubItems = false;
+        foreach (ListViewItem.ListViewSubItem cell in item.SubItems)
+            if (cell.ForeColor != colour) cell.ForeColor = colour;
+        if (colour == Ore.Red) return;
+        item.SubItems[1].ForeColor = Ore.Muted;
+        item.SubItems[2].ForeColor = row.Running || _manage ? row.Running && !_manage ? Ore.Green : row.StateColour : Ore.Muted;
+    }
+
     private void Fill(string? select)
     {
         _list.BeginUpdate();
         _list.Items.Clear();
-        var missing = 0;
-        foreach (var row in _rows)
+        var missing = _rows.Count(r => !Instances.HasServer(r.Folder));
+        var shown = Matching;
+        foreach (var row in shown)
         {
-            var valid = Instances.HasServer(row.Folder);
-            if (!valid) missing++;
-            var name = row.Loaded ? T($"{row.Name} (open now)") : row.Name;
-            var item = new ListViewItem([name, _manage ? Path.Combine(row.Folder, ServerInstaller.ServerExe) : row.Folder,
-                row.Preview ? T("Preview (beta)") : T("Official"), valid ? row.Version ?? T("Unknown") : T("Missing"), SizeText(row)]) { Tag = row };
-            if (!_manage) item.SubItems.Add(row.Created?.ToString("g", CultureInfo.CurrentCulture) ?? "—");
-            if (!valid) item.ForeColor = Ore.Red;
+            var item = new ListViewItem(Cells(row)) { Tag = row };
+            Colour(item);
             _list.Items.Add(item);
             if (select != null && Instances.Same(row.Folder, select)) item.Selected = item.Focused = true;
         }
         if (_list.Items.Count > 0 && _list.SelectedItems.Count == 0) _list.Items[0].Selected = _list.Items[0].Focused = true;
         _list.FitColumns();
         _list.EndUpdate();
+        _found.Text = _search.Text.Length == 0 ? "" : T($"{shown.Count} of {_rows.Count} instances");
         _problem.Visible = missing > 0 || _rows.Count == 0;
         _problem.ForeColor = missing > 0 ? Ore.Red : Ore.Muted;
         _problem.Text = _rows.Count == 0 ? T("There are no instances yet.")
@@ -185,6 +310,9 @@ internal sealed class InstancesDialog : OreForm
             : T($"bedrock_server.exe is missing from {missing} instance(s), shown in red. Their folder was moved or deleted, or is on a drive that isn't connected. Select one and use Locate if you know where it is now.");
         UpdateButtons();
     }
+
+    private static string VersionText(InstanceRow row, bool valid) =>
+        !valid ? T("Missing") : row.Version is not { } version ? T("Unknown") : row.Update ? T($"{version} (update)") : version;
 
     private string SizeText(InstanceRow row) => !Directory.Exists(row.Folder) ? "—" : _sizes.TryGetValue(row.Folder, out var size) ? SystemSummary.FormatBytes(size) : "…";
 
@@ -199,10 +327,10 @@ internal sealed class InstancesDialog : OreForm
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or OperationCanceledException) { }
             if (_closed.IsCancellationRequested || IsDisposed) return;
             if (size is { } bytes) _sizes[row.Folder] = bytes;
-            if (_list.Items.Cast<ListViewItem>().FirstOrDefault(i => ReferenceEquals(i.Tag, row)) is not { } item) continue;
+            if (_list.Items.Cast<ListViewItem>().FirstOrDefault(i => i.Tag is InstanceRow shown && Instances.Same(shown.Folder, row.Folder)) is not { } item) continue;
             var text = size == null ? T("Unknown") : SizeText(row);
-            if (item.SubItems[SizeColumn].Text == text) continue;
-            item.SubItems[SizeColumn].Text = text;
+            if (item.SubItems[_sizeColumn].Text == text) continue;
+            item.SubItems[_sizeColumn].Text = text;
             _list.FitColumns();
         }
     }
@@ -215,7 +343,8 @@ internal sealed class InstancesDialog : OreForm
         _delete.Enabled = Selected != null;
         var missing = Selected is { } row && !Instances.HasServer(row.Folder);
         _locate.Visible = missing;
-        _rename.Enabled = Selected != null;
+        _rename.Enabled = _labels.Enabled = Selected != null;
+        _network.Enabled = Selected != null && !missing;
         _duplicate.Enabled = Selected != null && !missing;
         _delete.Text = missing ? T("Remove") : T("Delete…"); // nothing to delete if it's missing
     }
@@ -264,6 +393,27 @@ internal sealed class InstancesDialog : OreForm
         if (_manage && Selected is { } row) Finish(Choice.Rename, row.Folder);
     }
 
+    /// <summary>Asks for the labels of the selected instance. They are typed with commas between them.</summary>
+    private void LabelSelected()
+    {
+        if (Selected is not { } row) return;
+        var name = row.Name;
+        var used = _rows.SelectMany(r => r.Tags).Distinct(StringComparer.CurrentCultureIgnoreCase).Order(StringComparer.CurrentCultureIgnoreCase).ToList();
+        var input = new PromptInput(T("Labels, with commas between them:"), 200) { Text = InstanceTags.Join(row.Tags) };
+        var save = new TaskDialogButton(T("Save"));
+        if (Prompt.Show(this, new TaskDialogPage
+        {
+            Heading = T($"Labels of \"{name}\""),
+            Text = T("Labels help you to find and recognize an instance, for example: survival, family, test.") + (used.Count == 0 ? "" : "\n\n" + T("In use already:") + " " + string.Join(", ", used)),
+            Icon = TaskDialogIcon.Information,
+            Buttons = { save, TaskDialogButton.Cancel },
+            DefaultButton = save,
+            AllowCancel = true,
+        }, input) != save) return;
+        SetTags?.Invoke(row, InstanceTags.Parse(input.Text));
+        Reload();
+    }
+
     private void DuplicateSelected()
     {
         if (_duplicate.Enabled && Selected is { } row) Finish(Choice.Duplicate, row.Folder);
@@ -272,7 +422,7 @@ internal sealed class InstancesDialog : OreForm
     /// <summary>Right-click menu: what can be done with the instance under the mouse, or on the empty area with the list.</summary>
     private void BuildMenu()
     {
-        var open = new ToolStripMenuItem(T("Open Instance"), null, (_, _) => OpenSelected()) { Font = new Font(_menu.Font, FontStyle.Bold) };
+        var open = new ToolStripMenuItem(_manage ? T("Open") : T("Open Instance"), null, (_, _) => OpenSelected()) { Font = new Font(_menu.Font, FontStyle.Bold) };
         var locate = new ToolStripMenuItem(T("Locate…"), null, (_, _) => LocateSelected());
         var show = new ToolStripMenuItem(T("Open Folder"), null, (_, _) =>
         {
@@ -287,13 +437,15 @@ internal sealed class InstancesDialog : OreForm
         });
         var rename = new ToolStripMenuItem(T("Rename…"), null, (_, _) => RenameSelected()) { ShortcutKeyDisplayString = "F2" };
         var duplicate = new ToolStripMenuItem(T("Duplicate…"), null, (_, _) => DuplicateSelected());
+        var labels = new ToolStripMenuItem(T("Labels…"), null, (_, _) => LabelSelected());
+        var network = new ToolStripMenuItem(T("Network Settings"), null, (_, _) => { if (Selected is { } row) Finish(Choice.Network, row.Folder); });
         var change = new ToolStripSeparator();
         var delete = new ToolStripMenuItem(T("Delete…"), null, (_, _) => DeleteSelected());
         var create = new ToolStripMenuItem(T("New Instance…"), null, (_, _) => Finish(Choice.New, ""));
         var browse = new ToolStripMenuItem(T("Browse Folder…"), null, (_, _) => BrowseFolder());
         var exe = new ToolStripMenuItem(T("Choose bedrock_server.exe…"), null, (_, _) => BrowseExe());
         var line = new ToolStripSeparator();
-        _menu.Items.AddRange([open, locate, show, copy, change, rename, duplicate, delete, line, create, browse, exe]);
+        _menu.Items.AddRange([open, locate, show, copy, change, rename, labels, network, duplicate, delete, line, create, browse, exe]);
         var clicked = false; // otherwise it was opened with the menu key, for the selected instance
         _list.MouseDown += (_, e) => clicked = e.Button == MouseButtons.Right;
         _menu.Opening += (_, _) =>
@@ -304,7 +456,8 @@ internal sealed class InstancesDialog : OreForm
             var row = item != null || !clicked ? Selected : null;
             clicked = false;
             open.Visible = show.Visible = copy.Visible = line.Visible = delete.Visible = row != null;
-            change.Visible = rename.Visible = duplicate.Visible = row != null && _manage;
+            change.Visible = rename.Visible = labels.Visible = network.Visible = duplicate.Visible = row != null && _manage;
+            network.Enabled = _network.Enabled;
             duplicate.Enabled = _duplicate.Enabled;
             browse.Visible = exe.Visible = row == null;
             locate.Visible = row != null && !Instances.HasServer(row.Folder);
@@ -317,7 +470,11 @@ internal sealed class InstancesDialog : OreForm
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing) _menu.Dispose();
+        if (disposing)
+        {
+            _menu.Dispose();
+            _refresh.Dispose();
+        }
         base.Dispose(disposing);
     }
 
@@ -353,7 +510,7 @@ internal sealed class InstancesDialog : OreForm
             return;
         }
         // In a folder without a server, BDS Manager offers to install one.
-        Finish(_manage ? Choice.Add : Choice.Open, folder ?? chosen);
+        Finish(Choice.Open, folder ?? chosen);
     }
 
     protected override void OnLoad(EventArgs e)
@@ -361,6 +518,7 @@ internal sealed class InstancesDialog : OreForm
         base.OnLoad(e);
         WindowPlacement.Center(this);
         MeasureSizes();
+        if (Refreshed != null) _refresh.Start();
     }
 
     protected override void OnFormClosed(FormClosedEventArgs e)

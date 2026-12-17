@@ -13,6 +13,7 @@ internal sealed class OreMessage : OreForm
     private readonly TaskDialogPage _page;
     private readonly Dictionary<OreRadioButton, TaskDialogRadioButton> _choices = [];
     private readonly PromptInput? _input;
+    private readonly PromptPlayers? _players;
     private OreTextBox? _inputBox;
     private OreCheckBox? _verification;
     private OreButton? _first;
@@ -21,9 +22,10 @@ internal sealed class OreMessage : OreForm
     /// <summary>The button pressed. Esc and the cross count as Cancel.</summary>
     public TaskDialogButton Result { get; private set; } = TaskDialogButton.Cancel;
 
-    public OreMessage(TaskDialogPage page, PromptInput? input = null)
+    public OreMessage(TaskDialogPage page, PromptInput? input = null, (string Name, Color Colour)? about = null, PromptPlayers? players = null)
     {
         _page = page;
+        _players = players;
         _input = input;
         SuspendLayout();
         AutoScaleDimensions = new SizeF(96F, 96F);
@@ -42,6 +44,7 @@ internal sealed class OreMessage : OreForm
             ColumnCount = 1, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Location = new Point(2, 2), Margin = Padding.Empty,
         };
         stack.Controls.Add(BuildHeader());
+        if (about is { } instance) stack.Controls.Add(new InstanceMark(instance.Name, instance.Colour) { Size = new Size(TextWidth + 40, InstanceMark.MarkHeight) });
         stack.Controls.Add(BuildBody());
         if (!string.IsNullOrEmpty(page.Verification?.Text)) stack.Controls.Add(BuildVerification(page.Verification));
         stack.Controls.Add(BuildButtons());
@@ -75,6 +78,11 @@ internal sealed class OreMessage : OreForm
             body.Controls.Add(new WrappedText { Text = _page.Heading, Font = Ore.Heading, ForeColor = HeadingColour(), MaximumSize = new Size(TextWidth, 0), Margin = new Padding(0, 0, 0, 10) });
         if (!string.IsNullOrEmpty(_page.Text))
             body.Controls.Add(new WrappedText { Text = _page.Text, Font = Ore.Body, ForeColor = Ore.Text, MaximumSize = new Size(TextWidth, 0), Margin = new Padding(0, 0, 0, 6) });
+        if (_players != null)
+        {
+            body.Controls.Add(new PlayerTiles(_players.Players) { MaximumSize = new Size(TextWidth, 0), Margin = new Padding(0, 6, 0, 6) });
+            body.Controls.Add(new WrappedText { Text = _players.After, Font = Ore.Body, ForeColor = Ore.Muted, MaximumSize = new Size(TextWidth, 0), Margin = new Padding(0, 0, 0, 6) });
+        }
         foreach (var choice in _page.RadioButtons)
         {
             var radio = new OreRadioButton
@@ -176,7 +184,7 @@ internal sealed class OreMessage : OreForm
         }
         else if (e is { Control: true, KeyCode: Keys.C } && _inputBox is not { Focused: true }) // copies the message, as in Windows' own messages
         {
-            try { Clipboard.SetText(string.Join("\r\n\r\n", new[] { Text, _page.Heading, _page.Text }.Where(t => !string.IsNullOrEmpty(t)))); }
+            try { Clipboard.SetText(string.Join("\r\n\r\n", new[] { Text, _page.Heading, _page.Text, _players == null ? null : PlayerTiles.AsText(_players.Players), _players?.After }.Where(t => !string.IsNullOrEmpty(t)))); }
             catch (System.Runtime.InteropServices.ExternalException) { } // the clipboard is busy; nothing to do
         }
     }

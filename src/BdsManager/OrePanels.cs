@@ -85,7 +85,7 @@ internal sealed class OreSection : GroupBox
 
     public override Size GetPreferredSize(Size proposedSize)
     {
-        if (_header == null) return base.GetPreferredSize(proposedSize);
+        if (_header == null && !(Controls.Count == 1 && Controls[0] is MetricsPanel)) return base.GetPreferredSize(proposedSize); // one that wraps its cards is asked how high it gets
         if (Collapsed) return new Size(MinimumSize.Width, HeaderHeight + LogicalToDeviceUnits(4));
         var around = new Size(Padding.Horizontal, HeaderHeight + Padding.Bottom);
         var size = around;
@@ -109,7 +109,9 @@ internal sealed class OreSection : GroupBox
     protected override void OnTextChanged(EventArgs e)
     {
         base.OnTextChanged(e);
-        _header?.Invalidate();
+        if (_header == null) return;
+        _header.AccessibleName = Text;
+        _header.Invalidate();
     }
 
     /// <summary>A pixel picture left of the title (see OreIcons).</summary>
@@ -120,15 +122,28 @@ internal sealed class OreSection : GroupBox
         set { field = value; Invalidate(invalidateChildren: true); }
     }
 
+    /// <summary>The colour of the instance a section is about: a line on top of it and a square before its title.</summary>
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public Color? Mark
+    {
+        get;
+        set { if (field == value) return; field = value; Invalidate(invalidateChildren: true); }
+    }
+
     private int Dot => Math.Max(1, (int)Math.Round(LogicalToDeviceUnits(OreIcons.Size) / (double)OreIcons.Size));
 
     /// <summary>Where the title starts: after the picture, if there is one.</summary>
-    private int TitleLeft => Padding.Left + LogicalToDeviceUnits(Picture == null ? 1 : 3) + (Picture == null ? 0 : OreIcons.Size * Dot + LogicalToDeviceUnits(8));
+    private int TitleLeft => Mark != null ? Padding.Left + LogicalToDeviceUnits(26) : Padding.Left + LogicalToDeviceUnits(Picture == null ? 1 : 3) + (Picture == null ? 0 : OreIcons.Size * Dot + LogicalToDeviceUnits(8));
 
     private void PaintTitle(Graphics g, int y, int room)
     {
         var height = FontHeight + LogicalToDeviceUnits(2);
-        if (Picture != null)
+        if (Mark is { } mark)
+        {
+            var side = LogicalToDeviceUnits(14);
+            InstanceColours.Paint(g, mark, new Rectangle(Padding.Left + LogicalToDeviceUnits(3), y + (height - side) / 2, side, side), LogicalToDeviceUnits(1));
+        }
+        else if (Picture != null)
             Ore.Pixels(g, Picture, OreIcons.Colour, new Point(Padding.Left + LogicalToDeviceUnits(3), y + (height - OreIcons.Size * Dot) / 2), Dot);
         Ore.DrawText(g, Text, Font, new Rectangle(TitleLeft, y, room, height), Ore.Text,
             TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
@@ -160,6 +175,7 @@ internal sealed class OreSection : GroupBox
         {
             var g = e.Graphics;
             g.Clear(_hover ? Ore.PanelHover : _section.BackColor);
+            if (_section.Mark is { } mark) Ore.Fill(g, mark, 0, 0, Width, U(3));
             var chevron = new Rectangle(Width - U(44), 0, U(32), Height);
             Ore.Glyph(g, _section.Collapsed ? Ore.Chevron : Up, Ore.Text, chevron, U(2));
 
@@ -231,6 +247,35 @@ internal sealed class OreListView : ListView
 
     private int U(int units) => LogicalToDeviceUnits(units);
 
+    /// <summary>The colour for a square before the text of the first column, if rows have one.</summary>
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public Func<ListViewItem, Color>? ColourOf { get; init; }
+
+    /// <summary>The square of a row was clicked; with where it is.</summary>
+    public event Action<ListViewItem, Rectangle>? ColourClicked;
+
+    private Rectangle SquareOf(Rectangle row) => new(row.X + U(7), row.Y + (row.Height - U(14)) / 2, U(14), U(14));
+
+    private ListViewItem? SquareAt(Point at) =>
+        ColourOf != null && GetItemAt(at.X, at.Y) is { } item && Rectangle.Inflate(SquareOf(item.Bounds), U(5), U(6)).Contains(at) ? item : null;
+
+    protected override void OnMouseClick(MouseEventArgs e)
+    {
+        base.OnMouseClick(e);
+        if (e.Button == MouseButtons.Left && ColourClicked != null && SquareAt(e.Location) is { } item) ColourClicked(item, SquareOf(item.Bounds));
+    }
+
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        base.OnMouseMove(e);
+        if (ColourClicked != null) Cursor = SquareAt(e.Location) != null ? Cursors.Hand : Cursors.Default;
+    }
+
+    protected override void OnDoubleClick(EventArgs e)
+    {
+        if (ColourClicked == null || SquareAt(PointToClient(MousePosition)) == null) base.OnDoubleClick(e); // two clicks on the square are about the colour
+    }
+
     /// <summary>Makes every column fit its heading and contents, and the last one take the width that is left.</summary>
     public void FitColumns()
     {
@@ -244,6 +289,7 @@ internal sealed class OreListView : ListView
                 if (column.Index < item.SubItems.Count)
                     widest = Math.Max(widest, TextRenderer.MeasureText(item.SubItems[column.Index].Text, item.Font).Width);
             if (column.Index == 0 && CheckBoxes) widest += U(18);
+            if (column.Index == 0 && ColourOf != null) widest += U(24);
             column.Width = Math.Max(widest, heading) + U(16);
         }
         FillWidth();
@@ -340,6 +386,11 @@ internal sealed class OreListView : ListView
                 var size = U(16);
                 OreCheckBox.PaintBox(e.Graphics, new Rectangle(r.X + U(3), r.Y + (r.Height - size) / 2, size, size), item.Checked, Enabled, false, U(1));
                 r = new Rectangle(r.X + U(18), r.Y, r.Width - U(18), r.Height);
+            }
+            if (i == 0 && ColourOf != null)
+            {
+                InstanceColours.Paint(e.Graphics, ColourOf(item), SquareOf(e.Bounds), U(1));
+                r = new Rectangle(r.X + U(24), r.Y, r.Width - U(24), r.Height);
             }
             if (i < item.SubItems.Count)
                 Ore.DrawText(e.Graphics, item.SubItems[i].Text, item.Font, Inset(r), item.Selected ? Color.White : item.UseItemStyleForSubItems ? item.ForeColor : item.SubItems[i].ForeColor, Flags(Columns[i]));

@@ -23,7 +23,7 @@ public sealed class InstallProgressForm : OreForm, IProgress<InstallProgress>
     private readonly object _gate = new();
     private InstallProgress? _latest;
 
-    public InstallProgressForm(string version, Icon icon, Action<InstallProgress>? mirror = null)
+    public InstallProgressForm(string version, Icon icon, Action<InstallProgress>? mirror = null, (string Name, Color Colour)? instance = null)
     {
         _mirror = mirror;
         SuspendLayout();
@@ -48,6 +48,7 @@ public sealed class InstallProgressForm : OreForm, IProgress<InstallProgress>
             MaximumSize = new Size(480, 0),
             Margin = new Padding(3, 0, 3, 8),
         };
+        if (instance is { } about) layout.Controls.Add(new InstanceMark(about.Name, about.Colour) { Size = new Size(480, InstanceMark.MarkHeight), Margin = new Padding(3, 0, 3, 10) });
         layout.Controls.Add(_step);
         layout.Controls.Add(note);
         layout.Controls.Add(_bar);

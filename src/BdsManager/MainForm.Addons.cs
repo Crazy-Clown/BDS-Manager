@@ -74,6 +74,7 @@ public sealed partial class MainForm
             {
                 Text = kind == PackKind.Resource ? T("Resource packs: the top one loads first") : T("Behavior packs: the top one loads first"),
                 Dock = DockStyle.Fill,
+                Picture = kind == PackKind.Resource ? OreIcons.Addons : OreIcons.KeepRunning,
             };
             Group.Controls.Add(grid);
         }
@@ -208,7 +209,7 @@ public sealed partial class MainForm
         grid.HandleCreated += (_, _) => FitLabels();
         _addonBrowseButton.Click += (_, _) => BrowseForAddon();
         _addonImportButton.Click += async (_, _) => await ImportAddonAsync();
-        return Group(T("Import a resource or behavior pack into the active world"), grid);
+        return WithPicture(Group(T("Import a resource or behavior pack into the active world"), grid), OreIcons.Updater);
     }
 
     // ───────────────────────────── State ─────────────────────────────
@@ -225,6 +226,7 @@ public sealed partial class MainForm
     /// </summary>
     private void ShowAddonWorld()
     {
+        if (Elsewhere) return;
         var world = ActiveWorldFolder();
         var name = ActiveWorldName();
         var text =
@@ -239,6 +241,7 @@ public sealed partial class MainForm
 
     private void RefreshAddons()
     {
+        if (Elsewhere) return;
         var world = ActiveWorldFolder();
         ShowAddonWorld();
 
@@ -856,7 +859,7 @@ public sealed partial class MainForm
     /// <param name="cancel">Called by the window's Cancel button; without it the window has no Cancel button.</param>
     private BackupProgressForm ShowAddonProgress(string title, string firstStep, string note, Action? cancel = null)
     {
-        var window = new BackupProgressForm(title, firstStep, note, _appIcon, cancel, mirror: null);
+        var window = new BackupProgressForm(title, firstStep, note, _appIcon, cancel, instance: HereMark);
         window.Show(this);
         return window;
     }

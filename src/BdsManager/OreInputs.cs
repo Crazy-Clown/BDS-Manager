@@ -227,7 +227,7 @@ internal sealed class OreNumberBox : Control
 }
 
 /// <summary>A drop-down list in a dark box with a pixel arrow; the chosen item has a tick.</summary>
-internal sealed class OreComboBox : ComboBox
+internal class OreComboBox : ComboBox
 {
     private const int RowUnits = 28;
 
@@ -432,7 +432,8 @@ internal sealed class OreComboBox : ComboBox
         Ore.Frame(g, Focused && KeyboardFocus.Shown && Enabled ? Color.White : Ore.Outline, r, t); // white for the keyboard only
         Ore.Glyph(g, Ore.Chevron, Enabled ? Ore.Text : Ore.Faint, new Rectangle(r.Right - U(32), r.Y, U(28), r.Height), Math.Max(1, U(3) / 2));
         if (DropDownStyle != ComboBoxStyle.DropDownList || SelectedIndex < 0) return;
-        Ore.DrawText(g, GetItemText(SelectedItem) ?? "", Font, new Rectangle(r.X + U(8), r.Y, r.Width - U(40), r.Height), Enabled ? Ore.Text : Ore.Faint,
+        var x = PaintColour(g, SelectedIndex, r);
+        Ore.DrawText(g, GetItemText(SelectedItem) ?? "", Font, new Rectangle(r.X + x, r.Y, r.Width - x - U(32), r.Height), Enabled ? Ore.Text : Ore.Faint,
             TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
     }
 
@@ -450,8 +451,21 @@ internal sealed class OreComboBox : ComboBox
         if (e.Index == Items.Count - 1) Ore.Fill(e.Graphics, Ore.Outline, r.X, r.Bottom - t, r.Width, t);
         if (e.Index == _chosen)
             Ore.Glyph(e.Graphics, Ore.Tick, Ore.Text, new Rectangle(r.Right - U(26), r.Y, U(22), r.Height), Math.Max(1, U(3) / 2));
-        Ore.DrawText(e.Graphics, GetItemText(Items[e.Index]) ?? "", Font, new Rectangle(r.X + U(8), r.Y, r.Width - U(36), r.Height), Ore.Text,
+        var x = PaintColour(e.Graphics, e.Index, r);
+        Ore.DrawText(e.Graphics, GetItemText(Items[e.Index]) ?? "", Font, new Rectangle(r.X + x, r.Y, r.Width - x - U(28), r.Height), Ore.Text,
             TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+    }
+
+    /// <summary>The colour of an item, shown as a square before its text.</summary>
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public Func<int, Color?>? ColourOf { get; init; }
+
+    /// <summary>Returns where the text begins.</summary>
+    private int PaintColour(Graphics g, int index, Rectangle row)
+    {
+        if (ColourOf?.Invoke(index) is not { } colour) return U(8);
+        InstanceColours.Paint(g, colour, new Rectangle(row.X + U(11), row.Y + (row.Height - U(14)) / 2, U(14), U(14)), U(1));
+        return U(34);
     }
 
     protected override void OnSelectedIndexChanged(EventArgs e) { Invalidate(); base.OnSelectedIndexChanged(e); }

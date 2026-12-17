@@ -10,8 +10,6 @@ public sealed partial class MainForm : IPlayerListHost
     private readonly Label _playersPerWorldNote = PlainLabel("");
     private PlayersPanel? _playersPanel;
     private OrePage? _permissionsTab;
-    private readonly EmptyAllowlistBanner _emptyAllowlist = new();
-    private bool _askingEmptyAllowlist;
 
     private Control[] BuildPermissionsGroups()
     {
@@ -38,7 +36,7 @@ public sealed partial class MainForm : IPlayerListHost
 
         _allowlistSwitch.Click += async (_, _) => await SetAllowlistAsync(!_allowlistSwitch.Checked, ask: true);
         _playersPanel = new PlayersPanel(this);
-        return [Group(T("Allowlist"), grid), Group(T("Players"), _playersPanel)];
+        return [WithPicture(Group(T("Allowlist"), grid), OreIcons.Allowlist), WithPicture(Group(T("Players"), _playersPanel), OreIcons.Players)];
     }
 
     // ───────────────────────────── Each world its own lists ─────────────────────────────
@@ -116,6 +114,7 @@ public sealed partial class MainForm : IPlayerListHost
     private void RefreshPlayers()
     {
         ApplyWaitingPermissions();
+        if (Elsewhere) return;
         var on = ((IPlayerListHost)this).AllowListEnabled();
         _allowlistSwitch.Enabled = on != null;
         _allowlistSwitch.Checked = on == true;
@@ -170,6 +169,8 @@ public sealed partial class MainForm : IPlayerListHost
         _askingEmptyAllowlist = true;
         try
         {
+            await PortsWindowClosedAsync(); // one thing at a time
+            if (!_server.IsRunning || _exiting) return; // stopped meanwhile
             var world = RunningWorldName() ?? "";
             var add = new TaskDialogButton(T("Add Players"));
             var off = new TaskDialogButton(T("Turn Off and Restart Server"));
@@ -231,8 +232,6 @@ public sealed partial class MainForm : IPlayerListHost
         SaveSettings();
         RefreshPlayers();
     }
-
-    private string? _waitingProblem; // why a waiting permission couldn't be saved, so it's logged once
 
     /// <summary>Saves the permissions that were waiting for players to join, for those whose XUID is known by now.</summary>
     private void ApplyWaitingPermissions()

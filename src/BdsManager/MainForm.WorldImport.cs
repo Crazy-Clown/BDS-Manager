@@ -19,7 +19,7 @@ public sealed partial class MainForm
     {
         _worldsTimer.Tick += (_, _) =>
         {
-            if (Visible && WindowState != FormWindowState.Minimized && _tabs.SelectedTab == page) RefreshChangedWorlds();
+            if (Visible && WindowState != FormWindowState.Minimized && _tabs.SelectedTab == page) For(null, RefreshChangedWorlds);
         };
         _tabs.SelectedIndexChanged += (_, _) =>
         {
@@ -66,8 +66,8 @@ public sealed partial class MainForm
     {
         try
         {
-            if (BackupRoot is not { } root || !Directory.Exists(root)) return "";
-            return string.Join('|', Directory.GetDirectories(root).Where(d => !Path.GetFileName(d).StartsWith('.')).Prepend(root)
+            var roots = AllInstances.Select(i => For(RunOf(i), () => BackupRoot)).OfType<string>().Where(Directory.Exists);
+            return string.Join('|', roots.SelectMany(root => Directory.GetDirectories(root).Where(d => !Path.GetFileName(d).StartsWith('.')).Prepend(root))
                 .Select(d => $"{d}*{Directory.GetLastWriteTimeUtc(d).Ticks}"));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -122,11 +122,11 @@ public sealed partial class MainForm
         OtherUsersWorlds? helper = null;
         try
         {
-            using var dialog = new LocalWorldsDialog(found, _appIcon, !others ? null : async () =>
+            using var dialog = InstanceMark.OnTopOf(new LocalWorldsDialog(found, _appIcon, !others ? null : async () =>
             {
                 helper = await OtherUsersWorlds.StartAsync();
                 return helper?.Worlds;
-            });
+            }), HereMark);
             if (dialog.ShowDialog(this) != DialogResult.OK || dialog.Chosen is not { } world) return;
             if (world.Owner == null) await ImportWorldAsync(world.Folder, world.Name, local: true, world.Preview);
             else if (helper != null) await ImportFromOtherUserAsync(helper, world);

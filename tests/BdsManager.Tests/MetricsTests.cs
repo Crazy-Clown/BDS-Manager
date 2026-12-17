@@ -123,7 +123,7 @@ public class MetricsTests
         Assert.Equal([MetricsPanel.Storage], panel.Paused);
         var changes = 0;
         panel.PauseChanged += (_, _) => changes++;
-        var buttons = panel.Controls.OfType<System.Windows.Forms.Button>().ToList();
+        var buttons = panel.Controls.OfType<System.Windows.Forms.Button>().Where(b => b is not OreButton).ToList();
         Assert.Equal(4, buttons.Count);
         using var picture = new Bitmap(1200, 400);
         Assert.True(buttons[0].Left > 0 && buttons[0].Right < buttons[1].Left);
@@ -139,4 +139,26 @@ public class MetricsTests
         Assert.Equal(3, changes);
         panel.DrawToBitmap(picture, new Rectangle(0, 0, 1200, 400));
     });
+
+    [Fact]
+    public void The_cards_of_a_stopped_server_are_paused_and_go_on_when_it_runs() => OreTests.OnUiThread(() =>
+    {
+        using var panel = new MetricsPanel(new MetricHistory(), TimeSpan.FromSeconds(2), [MetricsPanel.Storage], "Survival");
+        panel.Show(false, null, null);
+        Assert.All(MetricsPanel.Cards, c => Assert.True(panel.IsPaused(c)));
+        Assert.Equal([MetricsPanel.Storage], panel.Paused); // the choice of the user stays
+        panel.Show(true, 10, null);
+        Assert.False(panel.IsPaused(MetricsPanel.Cpu));
+        Assert.True(panel.IsPaused(MetricsPanel.Storage));
+        panel.SetAllPaused(true);
+        Assert.Equal(4, panel.Paused.Count());
+    });
+
+    [Fact]
+    public void Metrics_are_off_and_instances_paused_at_first()
+    {
+        var settings = new AppSettings();
+        Assert.False(settings.MetricsOn);
+        Assert.Empty(settings.FollowedMetrics);
+    }
 }

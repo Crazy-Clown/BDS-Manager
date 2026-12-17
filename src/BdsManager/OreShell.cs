@@ -177,6 +177,10 @@ internal sealed class OreHeader : Panel
         Dock = DockStyle.Top;
     }
 
+    /// <summary>The icon of the page, before its name.</summary>
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public string[]? Picture { get; set { field = value; Invalidate(); } }
+
     protected override void OnTextChanged(EventArgs e) { base.OnTextChanged(e); Invalidate(); }
 
     protected override void OnPaint(PaintEventArgs e)
@@ -186,8 +190,14 @@ internal sealed class OreHeader : Panel
         e.Graphics.Clear(BackColor);
         Ore.Fill(e.Graphics, Ore.HeaderLip, 0, Height - lip - t, Width, lip);
         Ore.Fill(e.Graphics, Ore.Outline, 0, Height - t, Width, t);
-        Ore.DrawText(e.Graphics, Text.ToUpperInvariant(), Font, new Rectangle(0, 0, Width, Height - lip - t), Color.Black,
-            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
+        const TextFormatFlags line = TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix;
+        var (title, high) = (Text.ToUpperInvariant(), Height - lip - t);
+        var dot = Math.Max(1, LogicalToDeviceUnits(2));
+        var picture = Picture == null ? 0 : OreIcons.Size * dot;
+        var gap = Picture == null ? 0 : LogicalToDeviceUnits(10);
+        var x = (Width - picture - gap - TextRenderer.MeasureText(title, Font, Size.Empty, line).Width) / 2;
+        if (Picture != null) Ore.Pixels(e.Graphics, Picture, OreIcons.Colour, new Point(x, (high - picture) / 2), dot);
+        Ore.DrawText(e.Graphics, title, Font, new Rectangle(x + picture + gap, 0, Width - x - picture - gap, high), Color.Black, line);
     }
 }
 
@@ -323,25 +333,68 @@ internal static class OreIcons
         'y' => 0xFFDD55, 'o' => 0xD9921E, 'r' => 0xE05050, _ => 0xFF00FF,
     });
 
-    /// <summary>Two speech bubbles, for the Language button.</summary>
-    public static readonly string[] Language =
+
+    /// <summary>Two people.</summary>
+    public static readonly string[] Players =
     [
         "                ",
-        " kkkkkkkkkkk    ",
-        " kuuuuuuuuuk    ",
-        " kuuwwwwwuuk    ",
-        " kuuuuuuuuuk    ",
-        " kuuwwwuuuukkkk ",
-        " kuuuuuuuuukGGk ",
-        " kkkuukkkkkkGGk ",
-        "   kukkGGGGGGGk ",
-        "   kkkGGwwwwGGk ",
-        "     kGGGGGGGGk ",
-        "     kGGGGwwGGk ",
-        "     kGGGGGGGGk ",
-        "     kkkkkkGGkk ",
-        "          kkGk  ",
-        "            kk  ",
+        "        kkkkk   ",
+        "       kBBBBBk  ",
+        "  kkkkkkBtttBk  ",
+        " kbbbbbktwtwtk  ",
+        " kbtttbktttttk  ",
+        " ktwtwtkktttkk  ",
+        " ktttttkuuuuuuk ",
+        " kktttkkuuuuuuk ",
+        " kGGGGGGkuuuutk ",
+        " kGGGGGGkuuuukk ",
+        " ktGGGGtkUUUUk  ",
+        " kkGGGGkkUkkUk  ",
+        "  kHHHHkkUkkUk  ",
+        "  kHkkHk kk kk  ",
+        "  kkk kkk       ",
+    ];
+
+    /// <summary>A clipboard with ticks.</summary>
+    public static readonly string[] Allowlist =
+    [
+        "     kkkkkk     ",
+        "  kkkklgglkkkk  ",
+        "  kbbklggggkbk  ",
+        "  kbbkkkkkkkbk  ",
+        "  kbwwwwwwwwbk  ",
+        "  kbwwwwwGwwbk  ",
+        "  kbwGwwGGwwbk  ",
+        "  kbwGGGGwwwbk  ",
+        "  kbwwGGwwwwbk  ",
+        "  kbwwwwwwwwbk  ",
+        "  kbwggggggwbk  ",
+        "  kbwwwwwwwwbk  ",
+        "  kbwggggwwwbk  ",
+        "  kbwwwwwwwwbk  ",
+        "  kbbbbbbbbbbk  ",
+        "  kkkkkkkkkkkk  ",
+    ];
+
+    /// <summary>A router with two aerials.</summary>
+    public static readonly string[] Router =
+    [
+        "                ",
+        "  kk   cc   kk  ",
+        "  kg  c  c  gk  ",
+        "  kg    c   gk  ",
+        "  kg   cc   gk  ",
+        "  kg        gk  ",
+        "  kg        gk  ",
+        "  kg        gk  ",
+        " kkkkkkkkkkkkkk ",
+        " kllllllllllllk ",
+        " klGGlGGlyylldk ",
+        " klGGlGGlyylldk ",
+        " kllllllllllldk ",
+        " kddddddddddddk ",
+        " kkkkkkkkkkkkkk ",
+        "  kk        kk  ",
     ];
 
     // The sections of the Server page.

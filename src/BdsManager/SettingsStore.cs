@@ -78,6 +78,13 @@ public sealed class SettingsStore(string dataDirectory)
         if (settings.CurrentInstance is { } current) SaveInstance(current, settings);
     }
 
+    /// <summary>Saves the settings of an instance that isn't open, and those of BDS Manager with the open one.</summary>
+    public void SaveBeside(AppSettings own, AppSettings main)
+    {
+        Save(main);
+        if (own.CurrentInstance is { } instance && instance != main.CurrentInstance) SaveInstance(instance, own);
+    }
+
     private void SaveInstance(Instance instance, AppSettings settings) => Write(FileOf(instance), JsonSerializer.Serialize(settings, InstanceOnly));
 
     private static void Write(string path, string text)
@@ -188,6 +195,8 @@ public sealed class SettingsStore(string dataDirectory)
         var own = ReadInstance(source);
         RekeyWorlds(own, path => Moved(path, from, to));
         own.Discord = new();
+        own.Firewall = null; // its rules are for the other program
+        copy.Strategy = source.Strategy;
         (own.LastBackup, own.LastPreviewBackup) = (null, null);
         if (own.BackupLocation is { } place && (Instances.Same(place, from) || Instances.Inside(place, from))) own.BackupLocation = null;
         SaveInstance(copy, own);
@@ -307,10 +316,65 @@ public sealed class SettingsStore(string dataDirectory)
         settings.BackupsLeft = [.. settings.BackupsLeft.Select(Moved)];
         Show(settings, from);
         Show(settings, to);
+        if (settings.BackupsFolder is { } shared && Moved(shared) is var newPlace && newPlace != shared && !Directory.Exists(shared)) settings.BackupsFolder = newPlace;
         if (current == instance) settings.ServerDirectory = to;
         instance.Folder = to;
         instance.FolderId = FolderTracker.IdOf(to);
         Save(settings);
+    }
+
+    // ───────────────────────────── From before several instances could run ─────────────────────────────
+
+    public const string BeforeSeveral = "settings-before-4.0";
+
+    /// <summary>
+    /// The first time version 4 runs: the backup settings of the instances become strategies, the backups get one folder for
+    /// all instances, and each instance a colour. The settings files are copied first, so an earlier version can have them back.
+    /// Returns messages for the log.
+    /// </summary>
+    public IReadOnlyList<string> UpgradeToSeveral(AppSettings settings)
+    {
+        var log = new List<string>();
+        var all = settings.Instances ??= [];
+        if (settings.BackupStrategies is not { Count: > 0 } strategies)
+        {
+            if (File.Exists(AppFile) && KeepSettingsFiles() is { } kept) log.Add($"The settings from before version 4 are kept in {kept}.");
+            settings.BackupStrategies = strategies = [BackupStrategies.From(settings, T("Normal"))];
+            foreach (var instance in all.Where(i => i != settings.CurrentInstance && File.Exists(FileOf(i))))
+            {
+                var plan = BackupStrategies.From(ReadInstance(instance), instance.Name);
+                if (strategies.Find(s => s.SameAs(plan)) is not { } same)
+                {
+                    if (BackupStrategies.Named(strategies, plan.Name) != null) plan.Name += " (2)";
+                    strategies.Add(same = plan);
+                }
+                if (same != strategies[0]) instance.Strategy = same.Name;
+            }
+            // One in a server folder was made by a very old version: it isn't a place for the backups of all instances.
+            if (settings.BackupLocation is { } place && !all.Any(i => Instances.Same(place, i.Folder) || Instances.Inside(place, i.Folder))) settings.BackupsFolder = place;
+            InstanceColours.Assign(all);
+            Save(settings);
+        }
+        else if (InstanceColours.Assign(all)) Save(settings);
+        return log;
+    }
+
+    /// <summary>Copies settings.json and those of the instances. Returns where they are; null if that was done before.</summary>
+    private string? KeepSettingsFiles()
+    {
+        var to = Path.Combine(dataDirectory, BeforeSeveral);
+        if (Directory.Exists(to)) return null;
+        Directory.CreateDirectory(to);
+        File.Copy(AppFile, Path.Combine(to, FileName));
+        var instances = Path.Combine(dataDirectory, InstancesFolder);
+        if (Directory.Exists(instances))
+            foreach (var file in Directory.GetDirectories(instances).Select(f => Path.Combine(f, FileName)).Where(File.Exists))
+            {
+                var copy = Path.Combine(to, InstancesFolder, Path.GetFileName(Path.GetDirectoryName(file)!), FileName);
+                Directory.CreateDirectory(Path.GetDirectoryName(copy)!);
+                File.Copy(file, copy);
+            }
+        return to;
     }
 
     // ───────────────────────────── From before there were instances ─────────────────────────────

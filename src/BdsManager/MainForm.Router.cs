@@ -2,7 +2,7 @@ using System.Diagnostics;
 
 namespace BdsManager;
 
-// "Router configuration requirements" on the Public Access page: the ports to forward and how, guides for those who never
+// "Router configuration requirements" on the Network Settings page: the ports to forward and how, guides for those who never
 // did it, and what to be careful with.
 public sealed partial class MainForm
 {
@@ -71,7 +71,7 @@ public sealed partial class MainForm
                 if (width > 100 && label.MaximumSize.Width != width) label.MaximumSize = new Size(width, 0);
         };
         grid.Controls.Add(careful);
-        return Group(T("Router configuration requirements"), grid);
+        return Foldable("network-router", Group(T("Router configuration requirements"), grid), OreIcons.Router, openAtFirst: true);
     }
 
     private static TableLayoutPanel TwoColumns()
@@ -93,7 +93,7 @@ public sealed partial class MainForm
     /// <summary>Fills the box in for the ports and addresses in use.</summary>
     private void ShowRouterSteps(bool isIPv6, string tcp, string? udp, string? localUdp, string pcAddress, string? publicIp)
     {
-        _routerAddress = NetworkInfo.Gateway()?.ToString();
+        _routerAddress = AdapterHere != null ? AdapterOf()?.Gateway : NetworkInfo.Gateway()?.ToString();
         _routerPageButton.Enabled = _routerAddress != null;
         _routerTips.SetToolTip(_routerPageButton, _routerAddress == null ? "" : $"http://{_routerAddress}/");
         var sameLocal = string.IsNullOrEmpty(localUdp) || localUdp == udp;
@@ -103,7 +103,11 @@ public sealed partial class MainForm
         if (!string.IsNullOrEmpty(udp)) facts.Add((T("UDP ports"), sameLocal ? udp : $"{udp} → {localUdp}", MetricsPanel.PlayersColour));
         if (!isIPv6) facts.Add((T("Forward to (this PC)"), pcAddress, MetricsPanel.ServerColour));
         facts.Add((T("Players connect to"), address, MetricsPanel.MemoryColour));
-        _routerFacts.Set(facts);
+        if (AllInstances.Count < 2)
+        {
+            _routerFacts.PerLine = 0;
+            _routerFacts.Set(facts);
+        }
 
         _routerStepOpen.Text = _routerAddress is { } router
             ? T($"Open your router's page in a browser (probably http://{router}) and sign in. The password is often on a label on the router.")
@@ -111,10 +115,31 @@ public sealed partial class MainForm
         _routerStepFind.Text = isIPv6 ? T("Find the IPv6 firewall. It is often under Security or Advanced.")
             : T("Find Port Forwarding. Some routers call it Virtual Server, NAT or Applications & Gaming, and it is often under Advanced.");
         var ports = string.IsNullOrEmpty(udp) ? "" : sameLocal ? T($" and UDP {udp}") : T($" and UDP {udp} (to local ports {localUdp})");
-        _routerStepRule.Text = isIPv6
+        if (AllInstances.Count < 2) _routerStepRule.Text = isIPv6
             ? T($"Allow TCP port {tcp}{ports} to this PC and save. (IPv6 is usually not forwarded: the address is the PC's own.)")
             : T($"Forward TCP port {tcp}{ports} to {pcAddress} and save.");
-        _routerStepPlayers.Text = T($"Players then add a server with address {address} and port {tcp}. Most home internet connections change their public IP from time to time: if players can't connect, detect and apply it again.");
+        if (AllInstances.Count < 2) _routerStepPlayers.Text = T($"Players then add a server with address {address} and port {tcp}. Most home internet connections change their public IP from time to time: if players can't connect, detect and apply it again.");
+    }
+
+    /// <summary>With several instances, the box has the ports and addresses of each: every one needs its own rules, and can have its own adapter.</summary>
+    private void ShowRouterInstances(IReadOnlyList<InstanceInfo> all)
+    {
+        if (all.Count < 2) return;
+        var targets = all.Select(i => (Info: i, Net: For(RunOf(i.Instance), () => (Pc: LocalIpHere ?? T("this PC"), Address: PublicIpHere() ?? T("<your public IP>"),
+            Router: AdapterHere == null ? null : AdapterOf()?.Gateway)))).ToList();
+        _routerFacts.PerLine = 3;
+        _routerFacts.Set([.. targets.SelectMany(t => new[]
+        {
+            (t.Info.Name, $"TCP {t.Info.Tcp}" + (t.Info.Ports.Udp != null ? $"  ·  UDP {t.Info.Udp}" : ""), t.Info.Colour),
+            (T("Forward to (private IP)"), t.Net.Pc, t.Info.Colour), (T("Players connect to (public IP)"), t.Net.Address, t.Info.Colour),
+        })]);
+        _routerStepRule.Text = T("Make rules for each instance that players join from the internet, to the private IP address behind its ports, and save:") + "\n" +
+                               string.Join("\n", targets.Select(t => $"{t.Info.Name}: TCP {t.Info.Tcp}" + (t.Info.Ports.Udp != null ? $", UDP {t.Info.Udp}" : "") + $"  →  {t.Net.Pc}"));
+        // An adapter in another network has its own router.
+        foreach (var other in targets.Where(t => t.Net.Router != null && t.Net.Router != _routerAddress).GroupBy(t => t.Net.Router))
+            _routerStepRule.Text += "\n" + T($"The rules of {string.Join(", ", other.Select(t => t.Info.Name))} belong in the router at http://{other.Key}.");
+        _routerStepPlayers.Text = T("Players then add a server with the public IP address and the TCP port of the instance:") + "\n" +
+                                  string.Join("\n", targets.Select(t => $"{t.Info.Name}: {t.Net.Address}, {t.Info.Tcp}")) + "\n" + T("Most home internet connections change their public IP from time to time: if players can't connect, detect and apply it again.");
     }
 
     /// <summary>A number on a small green block.</summary>
@@ -169,8 +194,13 @@ internal sealed class FactTiles : Control
 
     private int U(int units) => LogicalToDeviceUnits(units);
 
+    /// <summary>Always this many on a line, so they stay in place when a value gets longer or shorter. 0: as many as fit.</summary>
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public int PerLine { get; set; }
+
     private int Columns(int width)
     {
+        if (PerLine > 0) return PerLine;
         if (_facts.Count == 0) return 1;
         var widest = _facts.Max(f => Math.Max(Measure(f.Name, Ore.Label), Measure(f.Value, Ore.Heading))) + U(26);
         var fit = Math.Clamp((width + U(Gap)) / (widest + U(Gap)), 1, _facts.Count);
@@ -199,7 +229,8 @@ internal sealed class FactTiles : Control
             Ore.Fill(g, colour, r.X, r.Y, r.Width, U(3));
             Ore.Frame(g, Ore.Outline, r, U(1));
             Ore.DrawText(g, name, Ore.Label, new Rectangle(r.X + U(10), r.Y + U(8), r.Width - U(20), U(20)), Ore.Muted, Line);
-            Ore.DrawText(g, value, Ore.Heading, new Rectangle(r.X + U(10), r.Y + U(27), r.Width - U(20), U(26)), Ore.Text, Line);
+            var fits = TextRenderer.MeasureText(value, Ore.Heading, Size.Empty, TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix).Width <= r.Width - U(26);
+            Ore.DrawText(g, value, fits ? Ore.Heading : Ore.BodyBold, new Rectangle(r.X + U(10), r.Y + U(27), r.Width - U(20), U(26)), Ore.Text, Line);
         }
     }
 }

@@ -306,44 +306,6 @@ public sealed class InstancesTests : IDisposable
 
     // ───────────────────────────── Backups ─────────────────────────────
 
-    [Fact]
-    public void Backups_go_to_the_instance_that_has_the_world()
-    {
-        List<Instance> all = [];
-        var a = Instances.Add(all, Server("A", "Survival", "Both"));
-        var b = Instances.Add(all, Server("B", "Both"));
-        var location = Path.Combine(_root, "Backups");
-        foreach (var world in new[] { "Survival", "Both", "Deleted" }) Backup(Path.Combine(location, "world_backups", world));
-        Backup(Path.Combine(location, "world_backups_preview", "Beta"));
-        Backup(Path.Combine(location, "world_backups", "B", "Sorted")); // in an instance's folder already
-
-        var found = InstanceBackups.Find(location);
-        Assert.Equal(["Beta", "Both", "Deleted", "Survival"], found.Select(f => f.World).Order());
-        Assert.True(found.Single(f => f.World == "Beta").Preview);
-        UnsortedBackups Of(string world) => found.Single(f => f.World == world);
-        Assert.Same(a, InstanceBackups.OwnerOf(Of("Survival"), all));
-        Assert.Null(InstanceBackups.OwnerOf(Of("Both"), all));
-        Assert.Null(InstanceBackups.OwnerOf(Of("Deleted"), all));
-        Assert.Same(b, InstanceBackups.OwnerOf(Of("Deleted"), [b])); // there is no other
-        Assert.Same(b, InstanceBackups.OwnerOf(Of("Deleted") with { Location = b.Folder }, all)); // they are in its own folder
-
-        Assert.Equal(Path.Combine(location, "world_backups", "A", "Survival"), InstanceBackups.Move(Of("Survival"), a));
-        Assert.Equal("Survival", Assert.Single(WorldBackup.ListAllBackups(InstanceBackups.RootOf(location, a, preview: false))).World);
-        Assert.DoesNotContain(InstanceBackups.Find(location), f => f.World == "Survival");
-    }
-
-    [Fact]
-    public void A_world_with_the_name_of_its_instance_keeps_its_backups()
-    {
-        List<Instance> all = [];
-        var a = Instances.Add(all, Server("A", "A"));
-        Backup(Path.Combine(_root, "world_backups", "A"));
-        var moved = InstanceBackups.Move(Assert.Single(InstanceBackups.Find(_root)), a);
-        Assert.Equal(Path.Combine(_root, "world_backups", "A", "A"), moved);
-        Assert.Single(WorldBackup.ListAllBackups(InstanceBackups.RootOf(_root, a, false)));
-        Assert.Empty(InstanceBackups.Find(_root));
-    }
-
     [Theory]
     [InlineData(@"D:\Backups", @"D:\Backups")]
     [InlineData(@"D:\Backups\world_backups\", @"D:\Backups")]

@@ -83,7 +83,7 @@ public sealed partial class MainForm
         grid.Controls.Add(buttons, 0, 3);
         grid.SetColumnSpan(buttons, 3);
 
-        var group = Group(T("Worlds"), grid);
+        var group = WithPicture(Group(T("Worlds"), grid), OreIcons.Worlds);
         group.AutoSize = false; // fills the page
         page.Controls.Add(group);
 
@@ -251,8 +251,8 @@ public sealed partial class MainForm
             return;
         }
 
-        using var dialog = new NewWorldDialog(worldsDir, _appIcon, current,
-            _network.Udp, _network.Local, editWorld: name);
+        using var dialog = InstanceMark.OnTopOf(new NewWorldDialog(worldsDir, _appIcon, current,
+            _network.Udp, _network.Local, editWorld: name), HereMark);
         if (dialog.ShowDialog(this) != DialogResult.OK) return;
 
         var values = new Dictionary<string, string>(dialog.Settings);
@@ -337,7 +337,7 @@ public sealed partial class MainForm
         foreach (var (key, value) in UdpPortsSetting.PortChanges(current, udp, local)) values[key] = value;
     }
 
-    /// <summary>Keeps the Public Access page (and the firewall rules) in step with what the world form wrote.</summary>
+    /// <summary>Keeps the Network Settings page (and the firewall rules) in step with what the world form wrote.</summary>
     private async Task SyncPortsAsync(string udpPorts, string localPorts, IReadOnlyDictionary<string, string> current,
         IReadOnlyDictionary<string, string> values)
     {
@@ -385,6 +385,7 @@ public sealed partial class MainForm
     /// <param name="select">The world to select; otherwise the same ones stay selected.</param>
     private void RefreshWorldList(string? select = null)
     {
+        if (Elsewhere) return;
         _worldsSeen = WorldsStamp();
         if (NewWorlds.RemoveCreated(_settings.NewWorlds)) SaveSettings();
         var worlds = WorldsDirectory is { } dir ? LevelDat.ListWorlds(dir) : [];
@@ -436,6 +437,7 @@ public sealed partial class MainForm
     /// </summary>
     private void ShowWorldStatus()
     {
+        if (Elsewhere) return;
         var running = RunningWorldName();
         var changed = false;
         foreach (ListViewItem item in _worldList.Items)
@@ -468,7 +470,7 @@ public sealed partial class MainForm
         if (lastPlayed == null && File.Exists(Path.Combine(folder, "level.dat")))
             lastPlayed = File.GetLastWriteTime(Path.Combine(folder, "level.dat"));
 
-        var backups = _backups.Where(b => b.World.Equals(row.Name, StringComparison.OrdinalIgnoreCase)).ToList();
+        var backups = BackupsHere.Where(b => b.World.Equals(row.Name, StringComparison.OrdinalIgnoreCase)).ToList();
         var backupText = backups.Count == 0
             ? T("No backups")
             : backups.Count == 1 ? T($"{backups[0].Created:g}  (1 backup)") : T($"{backups[0].Created:g}  ({backups.Count} backups)");
@@ -527,7 +529,7 @@ public sealed partial class MainForm
             : T($"\n\n\"{active.Name}\" is the active world, and there is no other one to load. Unless you create one, the server makes a new, empty world " +
                 $"with that name the next time it starts.");
         var mustStop = active != null && (_server.IsRunning || HasExternalServer());
-        int Backups(WorldRow w) => _backups.Count(b => b.World.Equals(w.Name, StringComparison.OrdinalIgnoreCase));
+        int Backups(WorldRow w) => BackupsHere.Count(b => b.World.Equals(w.Name, StringComparison.OrdinalIgnoreCase));
         string BackupText(WorldRow w) => Backups(w) is > 0 and var n ? n.ToString(CultureInfo.CurrentCulture) : T("none");
 
         var backUp = false;

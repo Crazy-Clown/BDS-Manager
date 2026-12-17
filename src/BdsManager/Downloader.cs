@@ -7,10 +7,22 @@ public readonly record struct DownloadProgress(long BytesRead, long? TotalBytes)
 public static class Downloader
 {
     private const int KeepDownloads = 3;
+    private static readonly SemaphoreSlim OneAtATime = new(1);
 
-    /// <summary>Downloads the release zip into <paramref name="directory"/>, reusing a complete earlier download.</summary>
+    /// <summary>
+    /// Downloads the release zip into <paramref name="directory"/>, reusing a complete earlier download. If another instance
+    /// is downloading, this waits for it: usually both want the same file.
+    /// </summary>
     public static async Task<string> DownloadAsync(HttpClient http, ServerRelease release, string directory,
         IProgress<DownloadProgress>? progress = null, CancellationToken ct = default)
+    {
+        await OneAtATime.WaitAsync(ct);
+        try { return await DownloadNowAsync(http, release, directory, progress, ct); }
+        finally { OneAtATime.Release(); }
+    }
+
+    private static async Task<string> DownloadNowAsync(HttpClient http, ServerRelease release, string directory,
+        IProgress<DownloadProgress>? progress, CancellationToken ct)
     {
         Directory.CreateDirectory(directory);
         var destination = Path.Combine(directory, release.FileName);

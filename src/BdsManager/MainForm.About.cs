@@ -59,16 +59,11 @@ public sealed partial class MainForm
         var page = TabWith(T("About"), OreIcons.About,
             WithPicture(Group(T("Quick links"), buttonsGrid), OreIcons.Links),
             WithPicture(AboutGroup("BDS Manager", "Version", "Software updates", "Program", "Data folder", "Server update checks", "Administrator"), OreIcons.About),
-            Foldable("about-server", AboutGroup("Bedrock Dedicated Server", "Server folder", "Server version", "Status", "Server name", "Ports", "Backups"), OreIcons.Server),
+            Foldable("about-server", AboutGroup("Bedrock Dedicated Server", "Server folder", "Server version", "Status", "Server name", "Ports", "Backups", "All instances"), OreIcons.Server),
             Foldable("about-world", AboutGroup("World and game", "Loaded world", "World folder", "Seed", "Last played", "Game mode", "Difficulty",
                 "Cheats", "Max players", "Allowlist", "Operators", "Default permission", "View distance"), OreIcons.Worlds),
-            Foldable("about-network", AboutGroup("Network", "Computer name", "Private IP", "Public IP", "Players connect to", "Firewall"), OreIcons.PublicAccess),
+            Foldable("about-network", AboutGroup("Network", "Computer name", "Private IP", "Public IP", "Players connect to", "Windows Firewall", "Firewall", "Ports of all instances"), OreIcons.PublicAccess),
             Foldable("about-pc", AboutGroup("This PC", "Windows", "Processor", "Memory", "Disk space", "Running for"), OreIcons.ThisPc));
-        static OreSection WithPicture(OreSection section, string[] picture)
-        {
-            section.Picture = picture;
-            return section;
-        }
 
         _aboutOpenServerButton.Click += (_, _) => OpenServerFolder();
         _aboutOpenWorldButton.Click += (_, _) => OpenActiveWorldFolder();
@@ -91,7 +86,7 @@ public sealed partial class MainForm
         };
         _aboutTimer.Tick += (_, _) =>
         {
-            if (Visible && WindowState != FormWindowState.Minimized) RefreshAbout();
+            if (Visible && WindowState != FormWindowState.Minimized) For(null, () => RefreshAbout());
         };
         return page;
     }
@@ -153,8 +148,11 @@ public sealed partial class MainForm
         {
             timer.Stop();
             timer.Dispose();
-            RefreshAbout(evenIfHidden: true);
-            await RefreshAboutSlowAsync(forcePublicIp: false, evenIfHidden: true);
+            await ForAsync(null, () =>
+            {
+                RefreshAbout(evenIfHidden: true);
+                return RefreshAboutSlowAsync(forcePublicIp: false, evenIfHidden: true);
+            });
         };
         timer.Start();
     }
@@ -162,7 +160,7 @@ public sealed partial class MainForm
     /// <summary>Refreshes the facts that are quick to read. Does nothing while another page is shown, unless asked to.</summary>
     private void RefreshAbout(bool evenIfHidden = false)
     {
-        if (!AboutShown && !evenIfHidden) return;
+        if (Elsewhere || !AboutShown && !evenIfHidden) return;
 
         // BDS Manager
         SetAbout("Version", Application.ProductVersion.Split('+')[0]);
@@ -210,6 +208,16 @@ public sealed partial class MainForm
                           (udpPorts.Length > 0 ? T($"; server-udp-ports {udpPorts}") : "") +
                           (Prop(ServerProperties.ServerPublicIp, "") is { Length: > 0 } publicIp ? T($"; server-public-ip {publicIp}") : ""));
 
+        var all = AllInfo;
+        SetAbout("All instances", all.Count == 0 ? "—" : string.Join("\n\n", all.Select(i =>
+        {
+            var (strategy, backups) = (BackupStrategies.Of(Strategies, i.Instance), _backups.Where(b => b.Instance == i.Instance).ToList());
+            var (plan, count) = (strategy.Name, backups.Count);
+            return $"{i.Name}: {i.State}\n" + $"{i.Version ?? T("Unknown")}  ·  {i.World}  ·  TCP {i.Tcp}  ·  UDP {i.Udp}\n" +
+                   T($"Backups: {count}") + (count > 0 ? "  ·  " + T($"Last backup: {backups[0].Info.Created:g}") : "") + "  ·  " + T($"Strategy: {plan}") + $" ({strategy.Summary()})";
+        })));
+        SetAbout("Ports of all instances", all.Count == 0 ? "—" : string.Join("\n", all.Select(i => $"{i.Name}: TCP {i.Tcp}, UDP {i.Udp} ({(i.Running ? T("Running") : T("Offline"))})")));
+
         // World and game
         var world = ActiveWorldName();
         var worldDir = world != null && WorldsDirectory is { } worlds ? Path.Combine(worlds, world) : null;
@@ -243,7 +251,7 @@ public sealed partial class MainForm
 
         // Network
         SetAbout("Computer name", Environment.MachineName);
-        var localIp = NetworkInfo.GetLocalIPv4()?.ToString();
+        var localIp = LocalIpHere;
         SetAbout("Private IP", localIp ?? T("Not connected to a network"));
         UpdateAboutConnect(props, localIp);
 
@@ -302,7 +310,7 @@ public sealed partial class MainForm
         if (_aboutPublicIp == null) return;
         var inFile = UdpPortsSetting.PublicIp(props);
         if (inFile != null && !UdpPortsSetting.SameIp(inFile, _aboutPublicIp))
-            SetAbout("Public IP", T($"{_aboutPublicIp}\nserver.properties still has {inFile}: apply the new address on the Public Access page"), Ore.Orange);
+            SetAbout("Public IP", T($"{_aboutPublicIp}\nserver.properties still has {inFile}: apply the new address on the Network Settings page"), Ore.Orange);
         else
             SetAbout("Public IP", _aboutPublicIp);
     }
@@ -312,7 +320,7 @@ public sealed partial class MainForm
     /// <summary>Public IP, firewall rules, world size and backups. The public IP is looked up again after 10 minutes, or on Refresh. What is shown stays until the new answer arrives.</summary>
     private async Task RefreshAboutSlowAsync(bool forcePublicIp, bool evenIfHidden = false)
     {
-        if (!AboutShown && !evenIfHidden) return;
+        if (Elsewhere || !AboutShown && !evenIfHidden) return;
         if (_aboutSlowRunning)
         {
             _aboutSlowAgain = true;
@@ -336,7 +344,7 @@ public sealed partial class MainForm
             if (_aboutFirewallFor != firewallFor || forcePublicIp) SetAbout("Firewall", T("Checking…"), Ore.Muted);
 
             var ipv6 = _settings.PublicIpV6;
-            var ipTask = needIp ? NetworkInfo.GetPublicIpAsync(Http, ipv6) : null;
+            var ipTask = needIp ? LookUpPublicIpAsync(forcePublicIp ? TimeSpan.Zero : TimeSpan.FromMinutes(10)) : null;
             var firewallTask = exe != null ? FirewallRules.QueryAsync(exe) : Task.FromResult<IReadOnlyList<FirewallRuleInfo>?>(null);
             var filesTask = Task.Run(() =>
             {
@@ -362,7 +370,7 @@ public sealed partial class MainForm
                 SetAbout("World folder", $"{worldDir}  ({SystemSummary.FormatBytes(size)})");
             }
             var ofWorld = world == null ? [] : backups.Where(b => b.World.Equals(world, StringComparison.OrdinalIgnoreCase)).ToList();
-            var schedule = _settings.AutoBackupEnabled ? T($"automatic every {_settings.AutoBackupMinutes} min") : T("automatic backups off");
+            var schedule = BackupEvery() is { } minutes ? T($"automatic every {minutes} min") : T("automatic backups off");
             SetAbout("Backups", backups.Count == 0
                 ? T($"None yet ({schedule})")
                 : T($"{backups.Count} in all, {ofWorld.Count} of this world, {SystemSummary.FormatBytes(backups.Sum(b => b.Size))}; " +
@@ -385,32 +393,37 @@ public sealed partial class MainForm
                     SetAbout("Public IP", T("Couldn't find it (no internet connection?)"), Ore.Orange);
                 }
             }
-            UpdateAboutConnect(ReadPropertiesForAbout(), NetworkInfo.GetLocalIPv4()?.ToString());
+            UpdateAboutConnect(ReadPropertiesForAbout(), LocalIpHere);
 
             var rules = await firewallTask;
+            await UsesFirewallAsync();
+            var (firewallState, firewallColour) = FirewallStateShown();
+            SetAbout("Windows Firewall", firewallState, firewallColour);
             _aboutFirewallFor = rules != null ? firewallFor : null;
             if (exe == null)
             {
                 SetAbout("Firewall", "—");
             }
+            else if (!UsesFirewall) SetAbout("Firewall", FirewallNote(), Ore.Orange);
             else if (rules == null)
             {
                 SetAbout("Firewall", T("Couldn't read the firewall rules"), Ore.Orange);
             }
             else
             {
-                var check = FirewallRules.Check(rules, exe, tcpPort, udpOk ? udp : null);
+                var check = FirewallRules.Check(rules, exe, tcpPort, udpOk ? udp : null, HereName, ChosenAdapterName);
                 var listedRules = string.Join("\n", rules.Select(r =>
                     $"  {r.Name}: {(r.Allow ? T("allow") : T("block"))} {r.Protocol} {r.LocalPort}" +
+                    (r.EveryAdapter ? "" : $" ({r.Interface!.Replace("|", ", ")})") +
                     (r.Enabled ? "" : T(" (off)")) +
                     (r.Inbound ? "" : T(" (outbound)"))));
                 var text = check.Summary +
                            (check.State == FirewallState.NotFound
-                    ? T(" Use Update Firewall Rules on the Public Access page.")
+                    ? T(" Use Update Firewall Rules on the Network Settings page.")
                     : "\n" + listedRules);
                 SetAbout("Firewall", text, check.State switch
                 {
-                    FirewallState.Allowed => Ore.Green,
+                    FirewallState.Allowed or FirewallState.OldName => Ore.Green,
                     FirewallState.Blocked => Ore.Red,
                     _ => Ore.Orange,
                 });

@@ -3,7 +3,7 @@ namespace BdsManager;
 /// <summary>
 /// Creates a new world: its name and seed, plus the main server.properties settings, each with a short
 /// description of what it does and which values it accepts. Fields start with the values currently in
-/// server.properties; the UDP ports start with (and are synced back to) the Public Access page.
+/// server.properties; the UDP ports start with (and are synced back to) the Network Settings page.
 /// </summary>
 public sealed class NewWorldDialog : OreForm
 {
@@ -213,7 +213,7 @@ public sealed class NewWorldDialog : OreForm
               "Changing it also updates the Windows Firewall rule."));
         AddSetting(network, T("UDP ports"), _udpPortsBox,
             T("The public UDP port range players connect through, such as 19135-19155, or a single port. " +
-              "The same setting as on the Public Access page, which is updated to match. Leave blank to keep server-udp-ports as it is."));
+              "The same setting as on the Network Settings page, which is updated to match. Leave blank to keep server-udp-ports as it is."));
         AddSetting(network, T("Local ports"), _localPortsBox,
             T("Optional. Only if your router maps to different ports on this PC; it must have the same number of ports " +
               "as the UDP ports. Leave blank to use the same range."));

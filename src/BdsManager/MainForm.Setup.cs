@@ -95,7 +95,7 @@ public sealed partial class MainForm
         {
             Log($"The server folder {dir} is on a drive that isn't available.");
             Info(T($"The server folder is on a drive that isn't available right now:\n{dir}\n\n" +
-                   $"Connect the drive and restart BDS Manager, or use Open Instance for another server."));
+                   $"Connect the drive and restart BDS Manager, or choose another instance or add one in Manage Instances."));
             return;
         }
 
@@ -129,10 +129,11 @@ public sealed partial class MainForm
         {
             var dir = ServerDirectory!;
             Directory.CreateDirectory(dir);
+            var isNew = !File.Exists(Path.Combine(dir, ServerProperties.FileName));
             Log($"Setting up Bedrock Dedicated Server in {dir}…");
 
             SetStatus(T("Checking minecraft.net for the latest version…"), marquee: true);
-            var release = await UpdateChecker.GetLatestAsync(Http, ServerIsPreview);
+            var release = await LookUpReleaseAsync(ServerIsPreview, SharedAnswer);
             _latest = release;
             RefreshVersions();
 
@@ -140,6 +141,8 @@ public sealed partial class MainForm
             // Nothing is overwritten: settings files already in the folder are kept, missing ones come from the package.
             await InstallPackageAsync(release, zipPath, dir);
             installed = release;
+            if (isNew && Here.Instance is { } made) await SetUpNetworkAsync(made);
+            else SetMissingPorts();
             RefreshAll();
 
             // The firewall rules follow the new bedrock_server.exe. Set before its first run, so Windows doesn't ask about it.
@@ -232,6 +235,12 @@ public sealed partial class MainForm
         if (_server.IsRunning || HasExternalServer())
         {
             Log($"{purpose}: skipped, because the server is already running.");
+            return false;
+        }
+
+        if (!await NetworkReadyForFirstRunAsync(Path.Combine(dir, ServerInstaller.ServerExe)))
+        {
+            LogNetwork($"{purpose}: skipped, because the server could be reached on the wrong network. It only uses {ChosenAdapterName}.");
             return false;
         }
 

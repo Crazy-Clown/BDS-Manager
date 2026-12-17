@@ -23,6 +23,12 @@ public sealed partial class MainForm
         return section;
     }
 
+    private static OreSection WithPicture(OreSection section, string[] picture)
+    {
+        section.Picture = picture;
+        return section;
+    }
+
     private void FoldSections()
     {
         foreach (var (key, section, openAtFirst) in _foldable)

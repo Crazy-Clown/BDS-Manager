@@ -30,7 +30,7 @@ public sealed partial class MainForm
 
         _resetSettingsButton.Click += async (_, _) => await ResetSettingsAsync();
         _restoreSettingsButton.Click += async (_, _) => await RestoreSettingsAsync();
-        return Group(T("Reset Server Configurations"), grid);
+        return _resetSection = Group(T("Reset Server Configurations"), grid);
     }
 
     private void OpenSettingsBackups()
@@ -52,7 +52,7 @@ public sealed partial class MainForm
         SettingsRestorePlan Plan(SettingsBackup b, IReadOnlySet<string>? only = null) => SettingsBackups.Plan(b, dir, names, only);
         SettingsBackup backup;
         IReadOnlySet<string> wanted;
-        using (var dialog = new RestoreSettingsDialog(_appIcon, SettingsBackups.List(SettingsBackupsDirectory), b => Plan(b), OpenSettingsBackups))
+        using (var dialog = InstanceMark.OnTopOf(new RestoreSettingsDialog(_appIcon, SettingsBackups.List(SettingsBackupsDirectory), b => Plan(b), OpenSettingsBackups), HereMark))
         {
             if (dialog.ShowDialog(this) != DialogResult.OK || dialog.Selected is not { } chosen) return;
             backup = chosen;
@@ -124,7 +124,7 @@ public sealed partial class MainForm
             return;
         }
         IReadOnlyList<string> files, names;
-        using (var dialog = new ResetSettingsDialog(_appIcon))
+        using (var dialog = InstanceMark.OnTopOf(new ResetSettingsDialog(_appIcon), HereMark))
         {
             if (dialog.ShowDialog(this) != DialogResult.OK || dialog.Files.Count == 0) return;
             files = dialog.Files;
@@ -184,7 +184,7 @@ public sealed partial class MainForm
         var release = _settings.InstalledVersion is { Length: > 0 } version
             ? UpdateChecker.FromVersion(version, ServerIsPreview)
             : null;
-        release ??= await UpdateChecker.GetLatestAsync(Http, ServerIsPreview);
+        release ??= await LookUpReleaseAsync(ServerIsPreview, SharedAnswer);
         var kept = Path.Combine(AppSettings.DownloadsDirectory, release.FileName);
         return File.Exists(kept) && Downloader.IsServerPackage(kept) ? kept : await DownloadReleaseAsync(release);
     }

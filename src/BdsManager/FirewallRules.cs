@@ -10,15 +10,41 @@ public sealed record FirewallResult(FirewallOutcome Outcome, string? Error = nul
 
 /// <summary>One Windows Firewall rule, as read back from Windows.</summary>
 public sealed record FirewallRuleInfo(string Name, string? Group, bool Enabled, bool Inbound, bool Allow, string Protocol,
-    string LocalPort, string? Program);
+    string LocalPort, string? Program, string? Interface = null)
+{
+    /// <summary>True if the rule counts on every adapter. Otherwise <see cref="Interface"/> has the names of those it is for, with | between them.</summary>
+    public bool EveryAdapter => string.IsNullOrEmpty(Interface) || Interface.Equals("Any", StringComparison.OrdinalIgnoreCase);
 
-public enum FirewallState { NotFound, Allowed, Incomplete, Blocked }
+    public bool IsFor(string adapter) => !EveryAdapter && Interface!.Split('|').Contains(adapter, StringComparer.OrdinalIgnoreCase);
+}
+
+/// <summary>The rules one server needs: they are named after its instance.</summary>
+/// <param name="Adapter">The name of the only adapter players may come in through; null for every adapter.</param>
+public sealed record FirewallEntry(string Instance, string Program, int Tcp, UdpPortRange? Udp, string? Adapter = null);
+
+/// <summary>The rules BDS Manager made for an instance, and when.</summary>
+public sealed class FirewallSet
+{
+    public string Name { get; set; } = "";
+    public int Tcp { get; set; }
+    public string? Udp { get; set; }
+    public string Program { get; set; } = "";
+    /// <summary>The adapter they are for (its GUID); null for all.</summary>
+    public string? Adapter { get; set; }
+    public DateTime Updated { get; set; }
+}
+
+/// <summary>
+/// OldName: players can connect, but the rules are named after another instance, or none. WrongAdapter: the rules let
+/// players in through other adapters than the one chosen for the instance, or not through that one.
+/// </summary>
+public enum FirewallState { NotFound, Allowed, OldName, Incomplete, Blocked, WrongAdapter }
 
 public sealed record FirewallCheck(FirewallState State, string Summary);
 
 /// <summary>
-/// Windows Firewall rules for bedrock_server.exe. BDS Manager keeps its rules in one rule group, and replaces the
-/// whole group on every update so the rules always match the current ports. Changing firewall rules needs
+/// Windows Firewall rules for the servers. BDS Manager keeps its rules in one rule group, named after the instance they
+/// are for, and replaces those of an instance on every update so they always match its ports. Changing firewall rules needs
 /// administrator rights, so the update runs in an elevated PowerShell (Windows shows its permission prompt).
 /// </summary>
 public static class FirewallRules
@@ -26,26 +52,46 @@ public static class FirewallRules
     public const string GroupName = "BDS Manager";
     /// <summary>The group BDS-Updater (this app's name before 2.0) used: its rules are found and replaced too.</summary>
     public const string LegacyGroupName = "BDS-Updater";
-    public const string TcpRuleName = "Bedrock Dedicated Server TCP";
-    public const string UdpRuleName = "Bedrock Dedicated Server UDP";
+    /// <summary>The names before version 4, when there were rules for one server only.</summary>
+    public const string OldTcpName = "Bedrock Dedicated Server TCP";
+    public const string OldUdpName = "Bedrock Dedicated Server UDP";
+
+    public static string TcpRuleName(string instance) => $"Bedrock Dedicated Server ({instance}) TCP";
+    public static string UdpRuleName(string instance) => $"Bedrock Dedicated Server ({instance}) UDP";
+
     private const string AllProfiles = "Domain,Private,Public";
     private static readonly TimeSpan Timeout = TimeSpan.FromMinutes(2);
 
-    /// <summary>The PowerShell script that replaces the rules. <paramref name="udpPorts"/> null means no UDP rule.</summary>
-    public static string BuildScript(string programPath, int tcpPort, UdpPortRange? udpPorts, string errorFile)
+    /// <summary>The PowerShell script that replaces the rules of some instances, and takes away those for <paramref name="remove"/>, the programs of deleted ones.</summary>
+    public static string BuildScript(IReadOnlyCollection<FirewallEntry> entries, IReadOnlyCollection<string> remove, string errorFile)
     {
-        var program = Quote(programPath);
         var script = new StringBuilder();
         script.AppendLine("$ErrorActionPreference = 'Stop'");
         script.AppendLine("try {");
-        // Replace earlier rules: BDS Manager's group, plus any rule already using one of the two names.
-        script.AppendLine($"  Get-NetFirewallRule -Group {Quote(GroupName)},{Quote(LegacyGroupName)} -ErrorAction SilentlyContinue | Remove-NetFirewallRule");
-        script.AppendLine($"  Get-NetFirewallRule -DisplayName {Quote(TcpRuleName)},{Quote(UdpRuleName)} -ErrorAction SilentlyContinue | Remove-NetFirewallRule");
-        script.AppendLine($"  New-NetFirewallRule -DisplayName {Quote(TcpRuleName)} -Group {Quote(GroupName)} " +
-                          $"-Direction Inbound -Action Allow -Protocol TCP -LocalPort {tcpPort} -Program {program} -Profile {AllProfiles} | Out-Null");
-        if (udpPorts is { } udp)
-            script.AppendLine($"  New-NetFirewallRule -DisplayName {Quote(UdpRuleName)} -Group {Quote(GroupName)} " +
-                              $"-Direction Inbound -Action Allow -Protocol UDP -LocalPort {Quote(udp.ToString())} -Program {program} -Profile {AllProfiles} | Out-Null");
+        // Replace earlier rules of these instances: BDS Manager's own for their programs, whatever they were called, and any
+        // with their names. Those of other instances stay.
+        var programs = string.Join(",", entries.Select(e => e.Program).Concat(remove).Select(Quote));
+        var names = string.Join(",", entries.SelectMany(e => new[] { TcpRuleName(e.Instance), UdpRuleName(e.Instance) }).Append("").Select(Quote));
+        script.AppendLine($"  $programs = @({programs}); $names = @({names})");
+        script.AppendLine($"  $own = @(Get-NetFirewallRule -Group {Quote(GroupName)},{Quote(LegacyGroupName)} -ErrorAction SilentlyContinue)");
+        script.AppendLine($"  $own += @(Get-NetFirewallRule -DisplayName {Quote(OldTcpName)},{Quote(OldUdpName)} -ErrorAction SilentlyContinue)");
+        script.AppendLine("  $old = @($own | Where-Object { $_ } | Sort-Object Name -Unique | Where-Object { $names -contains $_.DisplayName -or $programs -contains ($_ | Get-NetFirewallApplicationFilter).Program })");
+        foreach (var (instance, path, tcp, udpPorts, adapter) in entries)
+        {
+            var program = Quote(path);
+            // Windows notes which adapter it is, not its name or address, so the rules stay right when those change.
+            var only = adapter == null ? "" : $" -InterfaceAlias ([Management.Automation.WildcardPattern]::Escape({Quote(adapter)}))";
+            script.AppendLine($"  New-NetFirewallRule -DisplayName {Quote(TcpRuleName(instance))} -Group {Quote(GroupName)} " +
+                              $"-Direction Inbound -Action Allow -Protocol TCP -LocalPort {tcp} -Program {program} -Profile {AllProfiles}{only} | Out-Null");
+            if (udpPorts is { } udp)
+                script.AppendLine($"  New-NetFirewallRule -DisplayName {Quote(UdpRuleName(instance))} -Group {Quote(GroupName)} " +
+                                  $"-Direction Inbound -Action Allow -Protocol UDP -LocalPort {Quote(udp.ToString())} -Program {program} -Profile {AllProfiles}{only} | Out-Null");
+        }
+        script.AppendLine("  if ($old.Count -gt 0) { $old | Remove-NetFirewallRule }"); // last, so they are still there if the new ones can't be made
+        // Windows makes rules of its own when somebody answers its prompt for the server. Those let players in on every adapter.
+        foreach (var entry in entries.Where(e => e.Adapter != null))
+            script.AppendLine($"  Get-NetFirewallApplicationFilter -Program {Quote(entry.Program)} -ErrorAction SilentlyContinue | Get-NetFirewallRule | " +
+                              $"Where-Object {{ $_.Group -ne {Quote(GroupName)} -and [string]$_.Enabled -eq 'True' -and [string]$_.Direction -eq 'Inbound' -and [string]$_.Action -eq 'Allow' }} | Disable-NetFirewallRule");
         script.AppendLine("  exit 0");
         script.AppendLine("} catch {");
         script.AppendLine($"  $_.Exception.Message | Set-Content -LiteralPath {Quote(errorFile)} -Encoding UTF8");
@@ -62,10 +108,10 @@ public static class FirewallRules
             .IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator);
     }
 
-    public static async Task<FirewallResult> ApplyAsync(string programPath, int tcpPort, UdpPortRange? udpPorts)
+    public static async Task<FirewallResult> ApplyAsync(IReadOnlyCollection<FirewallEntry> entries, IReadOnlyCollection<string>? remove = null)
     {
         var errorFile = Path.Combine(Path.GetTempPath(), $"bds-manager-firewall-{Guid.NewGuid():N}.txt");
-        var script = BuildScript(programPath, tcpPort, udpPorts, errorFile);
+        var script = BuildScript(entries, remove ?? [], errorFile);
         var arguments = "-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -EncodedCommand " +
                         Convert.ToBase64String(Encoding.Unicode.GetBytes(script));
         var psi = IsAdministrator()
@@ -116,25 +162,30 @@ public static class FirewallRules
         script.AppendLine("[Console]::OutputEncoding = [Text.Encoding]::UTF8");
         script.AppendLine("$rules = @()");
         script.AppendLine($"$rules += Get-NetFirewallRule -Group {Quote(GroupName)},{Quote(LegacyGroupName)}");
-        script.AppendLine($"$rules += Get-NetFirewallRule -DisplayName {Quote(TcpRuleName)},{Quote(UdpRuleName)}");
+        script.AppendLine($"$rules += Get-NetFirewallRule -DisplayName {Quote(OldTcpName)},{Quote(OldUdpName)}");
         if (!string.IsNullOrEmpty(programPath))
             script.AppendLine($"$rules += Get-NetFirewallApplicationFilter -Program {Quote(programPath)} | Get-NetFirewallRule");
         script.AppendLine("$out = @($rules | Where-Object { $_ } | Sort-Object Name -Unique | ForEach-Object {");
-        script.AppendLine("  $pf = $_ | Get-NetFirewallPortFilter; $af = $_ | Get-NetFirewallApplicationFilter");
+        script.AppendLine("  $pf = $_ | Get-NetFirewallPortFilter; $af = $_ | Get-NetFirewallApplicationFilter; $if = $_ | Get-NetFirewallInterfaceFilter");
         script.AppendLine("  [pscustomobject]@{ Name = [string]$_.DisplayName; Group = [string]$_.Group;");
         script.AppendLine("    Enabled = ([string]$_.Enabled -eq 'True'); Inbound = ([string]$_.Direction -eq 'Inbound');");
         script.AppendLine("    Allow = ([string]$_.Action -eq 'Allow'); Protocol = [string]$pf.Protocol;");
-        script.AppendLine("    LocalPort = (@($pf.LocalPort) -join ','); Program = [string]$af.Program }");
+        script.AppendLine("    LocalPort = (@($pf.LocalPort) -join ','); Program = [string]$af.Program;");
+        script.AppendLine("    Interface = (@($if.InterfaceAlias) -join '|') }");
         script.AppendLine("})");
         script.AppendLine("ConvertTo-Json -InputObject $out -Compress");
         return script.ToString();
     }
 
     /// <summary>The rules for the server, read from Windows. Null if they couldn't be read.</summary>
-    public static async Task<IReadOnlyList<FirewallRuleInfo>?> QueryAsync(string? programPath, CancellationToken ct = default)
+    public static async Task<IReadOnlyList<FirewallRuleInfo>?> QueryAsync(string? programPath, CancellationToken ct = default) =>
+        await RunQueryAsync(BuildQueryScript(programPath), ct) is { } output ? ParseQuery(output) : null;
+
+    /// <summary>Runs a PowerShell script that only reads, and returns what it writes. Null if that failed.</summary>
+    internal static async Task<string?> RunQueryAsync(string script, CancellationToken ct = default)
     {
         var arguments = "-NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand " +
-                        Convert.ToBase64String(Encoding.Unicode.GetBytes(BuildQueryScript(programPath)));
+                        Convert.ToBase64String(Encoding.Unicode.GetBytes(script));
         var psi = new ProcessStartInfo("powershell.exe", arguments)
         {
             UseShellExecute = false,
@@ -161,7 +212,7 @@ public static class FirewallRules
                 if (ct.IsCancellationRequested) throw;
                 return null;
             }
-            return process.ExitCode == 0 ? ParseQuery(await output) : null;
+            return process.ExitCode == 0 ? await output : null;
         }
         catch (Win32Exception)
         {
@@ -207,7 +258,9 @@ public static class FirewallRules
     /// Whether the rules let players reach the server: the TCP server port and every port of the UDP range, for
     /// <paramref name="programPath"/>. A matching block rule wins over allow rules, as it does in Windows.
     /// </summary>
-    public static FirewallCheck Check(IReadOnlyList<FirewallRuleInfo> rules, string programPath, int tcpPort, UdpPortRange? udpPorts)
+    /// <param name="instance">The name that BDS Manager's own rules should have; null if it doesn't matter.</param>
+    /// <param name="adapter">The name of the only adapter players may come in through; null if every adapter should let them in.</param>
+    public static FirewallCheck Check(IReadOnlyList<FirewallRuleInfo> rules, string programPath, int tcpPort, UdpPortRange? udpPorts, string? instance = null, string? adapter = null)
     {
         if (rules.Count == 0)
             return new FirewallCheck(FirewallState.NotFound, T("No firewall rules found for the server."));
@@ -223,24 +276,45 @@ public static class FirewallRules
         if (udpPorts is { } udp)
             for (var p = udp.Start; p <= udp.End; p++) wanted.Add(("UDP", p));
 
-        var blocked = wanted.Where(w => active.Any(r => !r.Allow && Is(r, w.Protocol) && Covers(r.LocalPort, w.Port))).ToList();
+        var blocked = wanted.Where(w => active.Any(r => !r.Allow && (r.EveryAdapter || adapter == null || r.IsFor(adapter)) && Is(r, w.Protocol) && Covers(r.LocalPort, w.Port))).ToList();
         if (blocked.Count > 0)
         {
             var names = string.Join(", ", active.Where(r => !r.Allow).Select(r => $"\"{r.Name}\"").Distinct());
             return new FirewallCheck(FirewallState.Blocked, T($"Blocked by {names}: players can't connect. Remove or turn off that rule in Windows Defender Firewall."));
         }
 
-        var missing = wanted.Where(w => !active.Any(r => r.Allow && Is(r, w.Protocol) && Covers(r.LocalPort, w.Port))).ToList();
+        bool Lets(FirewallRuleInfo r, (string Protocol, int Port) w) => r.Allow && Is(r, w.Protocol) && Covers(r.LocalPort, w.Port);
         var portsText = T($"TCP {tcpPort}") + (udpPorts is { } u2 ? T($" and UDP {u2}") : "");
+        if (adapter != null && active.Where(r => wanted.Any(w => Lets(r, w))).FirstOrDefault(r => r.EveryAdapter || !r.Interface!.Equals(adapter, StringComparison.OrdinalIgnoreCase)) is { } wide)
+            return new FirewallCheck(FirewallState.WrongAdapter, wide.EveryAdapter
+                ? T($"The rule \"{wide.Name}\" lets players in through every network adapter, not only through {adapter}.")
+                : T($"The rule \"{wide.Name}\" lets players in through {wide.Interface!.Replace("|", ", ")} instead of {adapter}."));
+        if (adapter == null && active.FirstOrDefault(r => !r.EveryAdapter && wanted.Any(w => Lets(r, w))) is { } narrow && wanted.Any(w => !active.Any(r => r.EveryAdapter && Lets(r, w))))
+            return new FirewallCheck(FirewallState.WrongAdapter, T($"The rule \"{narrow.Name}\" only lets players in through {narrow.Interface!.Replace("|", ", ")}."));
+        var missing = wanted.Where(w => !active.Any(r => Lets(r, w))).ToList();
         if (missing.Count == 0)
-            return new FirewallCheck(FirewallState.Allowed, T($"Allowed: {portsText}."));
+        {
+            // Rules for this very program that BDS Manager made under another name: before it was renamed, or by an older version.
+            var old = instance == null ? null : active.FirstOrDefault(r => r.Group is GroupName or LegacyGroupName && r.Name != TcpRuleName(instance) && r.Name != UdpRuleName(instance));
+            return old == null ? new FirewallCheck(FirewallState.Allowed, T($"Allowed: {portsText}."))
+                : new FirewallCheck(FirewallState.OldName, T($"Allowed: {portsText}. The rules still have another name: \"{old.Name}\"."));
+        }
 
         if (active.Count == 0)
             return new FirewallCheck(FirewallState.Incomplete,
                 rules.Any(r => !r.Enabled) ? T("Rules found, but they are turned off.") : T("Rules found, but none are for this server."));
         var missingText = string.Join(", ", missing.GroupBy(m => m.Protocol).Select(g =>
             g.Key + " " + (g.Count() == 1 ? $"{g.First().Port}" : T($"{g.Min(m => m.Port)}-{g.Max(m => m.Port)} (some ports)"))));
-        return new FirewallCheck(FirewallState.Incomplete, T($"Not allowed: {missingText}. Use Update Firewall Rules on the Public Access page."));
+        return new FirewallCheck(FirewallState.Incomplete, T($"Not allowed: {missingText}. Use Update Firewall Rules on the Network Settings page."));
+    }
+
+    /// <summary>The inbound rules of an instance for TCP or UDP: the one BDS Manager made for it first, then others for its program.</summary>
+    public static IReadOnlyList<FirewallRuleInfo> Of(IEnumerable<FirewallRuleInfo> rules, string instance, string programPath, string protocol)
+    {
+        var own = protocol == "TCP" ? TcpRuleName(instance) : UdpRuleName(instance);
+        return [.. rules.Where(r => r.Inbound && (r.Protocol.Equals(protocol, StringComparison.OrdinalIgnoreCase) || r.Protocol.Equals("Any", StringComparison.OrdinalIgnoreCase)) &&
+                                    (r.Name == own || !string.IsNullOrEmpty(r.Program) && SamePath(Environment.ExpandEnvironmentVariables(r.Program), programPath)))
+            .OrderByDescending(r => r.Name == own)];
     }
 
     private static bool SamePath(string a, string b)

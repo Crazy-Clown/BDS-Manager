@@ -1,6 +1,6 @@
 # BDS Manager
 
-A Windows tray app for running a Minecraft Bedrock Dedicated Server (BDS): it keeps the server up to date without losing your worlds or settings, and manages worlds, add-ons, backups, players and the firewall.
+A Windows tray app for running Minecraft Bedrock Dedicated Servers (BDS), one or several at the same time: it keeps them up to date without losing your worlds or settings, and manages worlds, add-ons, backups, players and the firewall.
 
 > **Formerly BDS-Updater.** Version 2.0 renamed the app to BDS Manager. To upgrade, quit BDS-Updater (tray icon → Exit), put `BDS-Manager.exe` in the same folder as `BDS-Updater.exe`, and start it: it uses the same `Data` folder, so your settings, server folder and backups carry on. Your Windows Firewall rules are recognised and replaced the next time they are updated. Delete `BDS-Updater.exe` once BDS Manager is running. BDS Manager won't start while BDS-Updater is still running, so the two never control the same server.
 
@@ -19,11 +19,11 @@ Shown with a made-up server, players and addresses. The look is inspired by Ore 
 
 **Server**
 
-**BDS Instance Manager** creates, opens and manages your servers. Below it is the open one at a glance: installed and latest versions, who is online, uptime and the world that is loaded, with buttons to start and stop it. **Bedrock Server Updater** checks minecraft.net and installs new server versions, automatically if you like. **Uptime Settings** starts it again after a crash, restarts it every day and starts it with Windows, each if you want it to. **Reset Server Configurations** are kept when the server updates; **Restore Settings…** brings back an earlier copy, and **Reset to Defaults…** puts them back to the standard ones.
+**BDS Instance Manager** creates, opens and manages your servers. Its **Select instance** list, with the name and colour of each instance, switches this and all other pages to another one. Below it is the chosen one at a glance: installed and latest versions, who is online, uptime and the world that is loaded, with buttons to start and stop it. **Bedrock Server Updater** checks minecraft.net and installs new server versions, automatically if you like. **Uptime Settings** starts it again after a crash, restarts it every day and starts it with Windows, each if you want it to. **Reset Server Configurations** are kept when the server updates; **Restore Settings…** brings back an earlier copy, and **Reset to Defaults…** puts them back to the standard ones.
 
 The other sections, **Bedrock Server Updater**, **Uptime Settings**, **Discord Webhook Integration** and **Reset Server Configurations**, are folded in at first. Click a title bar to open or close one; BDS Manager remembers which ones you left open. While the updater is closed, its title bar still shows a running download or an available update.
 
-**Server Metrics**, at the bottom and open at first, shows how busy the server is, with graphs of the last 10 minutes. Point at a graph to see the value at that moment. The small button in the corner of a card pauses it: it is dimmed, marked **Paused** and follows nothing until you click play. BDS Manager remembers which ones you paused.
+**Server Metrics** is a page of its own, below Backups. It is off at first; turn **Server Metrics on** to use it. While it is off, nothing is measured. At the top, **All Instances** shows how busy all servers together and this PC are, with graphs of the last 10 minutes. Below it, every instance has a section in its colour that you can fold in. Those begin paused: click **Resume All**, or play in the corner of a card, for what you want to follow, and pause it again the same way. A paused card is dimmed and measures nothing, and BDS Manager remembers your choice. While a server is stopped, its cards are paused; the ones you follow go on when it starts. Point at a graph to see the value at that moment.
 - **Processor:** the server's share of all processors, as in Task Manager, and that of the whole PC in the bar below.
 - **Memory:** what the server uses, and the whole PC.
 - **Players:** how many are online, and the most at once in these 10 minutes. Not known for a server started outside BDS Manager.
@@ -69,11 +69,11 @@ Import `.mcaddon`, `.mcpack` and `.zip` add-ons into the active world. Put resou
 
 <img src="docs/screenshots/addons.png" alt="BDS Manager: Add-ons" width="700">
 
-**Public Access**
+**Network Settings**
 
 Everything needed to let friends join over the internet: detect your public IP (IPv4 or IPv6), set the ports, update the Windows Firewall rules, and see exactly what to forward on your router.
 
-<img src="docs/screenshots/public-access.png" alt="BDS Manager: Public Access" width="700">
+<img src="docs/screenshots/public-access.png" alt="BDS Manager: Network Settings" width="700">
 
 **Backups**
 
@@ -95,7 +95,7 @@ An overview of BDS Manager, the server, the loaded world, the network and the PC
 
 **Language**
 
-BDS Manager in English, German, French or Spanish, switched straight away with the button at the bottom of the list. Here in German.
+BDS Manager in English, German, French or Spanish, switched straight away with the globe at the top right. Here in German.
 
 <img src="docs/screenshots/language.png" alt="BDS Manager in German" width="700">
 
@@ -104,16 +104,16 @@ BDS Manager in English, German, French or Spanish, switched straight away with t
 - **Keeps its own data next to the exe.** Settings, downloads, install backups, file hashes and (by default) world backups are kept in a `Data` folder beside `BDS-Manager.exe`, so the app and its data can be moved or copied together. Paths such as `Data\downloads` below are inside that folder.
   - **Upgrading from BDS-Updater 1.7 or earlier:** the first time it runs, BDS Manager copies its data from `%LOCALAPPDATA%\BDS-Updater` into `Data`. Nothing is overwritten, and the old folder is left as it was, so you can delete it once you no longer need it.
   - **A folder it can't write to** (such as Program Files): BDS Manager keeps its data in `%LOCALAPPDATA%\BDS Manager` instead, and the activity log says so.
-- **Manages several servers.** Each one is an *instance* with its own name, folder, worlds, settings, players and backups, and you switch between them on the Server page (see [Instances](#instances)). The line under the name of the open instance shows the full path of its `bedrock_server.exe`. The status at the top left, on every page, shows whether the server is running: green **Online**, amber **Starting…** or **Stopping…**, grey **Offline**, blue **Running outside BDS Manager**, red **Not installed**. While the server is online under BDS Manager, the status also shows **Players: 2/10**: how many are on now (counted live from the console as players join and leave) out of `max-players`. Hover over it to see who is on. It refreshes every few seconds, so a server started or stopped outside BDS Manager shows up too.
+- **Manages several servers.** Each one is an *instance* with its own name, folder, worlds, settings, players and backups, and several can run at the same time (see [Instances](#instances)). The status at the top left, on every page, shows the instance you select, its world and whether its server is running, and how many others are (such as **+1**): green **Online**, amber **Starting…** or **Stopping…**, grey **Offline**, blue **Running outside BDS Manager**, red **Not installed**. While the server is online under BDS Manager, the status also shows **Players: 2/10**: how many are on now (counted live from the console as players join and leave) out of `max-players`. Hover over it to see who is on. It refreshes every few seconds, so a server started or stopped outside BDS Manager shows up too.
 - **Sets up a new server for you.** **New Instance** downloads the server and sets it up, the official release or the Preview version. The same offer appears on first launch, and when the server folder was deleted or emptied while BDS Manager was closed (see [Setting up a new server](#setting-up-a-new-server)).
 - **Keeps itself up to date.** BDS Manager looks for a new version of itself on [GitHub](https://github.com/Crazy-Clown/BDS-Manager/releases) when it starts and every 24 hours. Untick **Automatic updates** in the BDS Manager box on the About page to turn this off (on by default); **Check Now** checks straight away.
   - When there is one, a blue notice appears at the top right of the window. Click it to go to the About page, where **Update to …** installs it and **What's New** opens its release page. Nothing is downloaded or installed until you confirm.
   - The new `BDS-Manager.exe` is downloaded beside the current one and checked against the checksum GitHub lists. BDS Manager then closes, the new version takes its place and starts. If the server was running under BDS Manager, it is stopped safely first (with the usual warning if players are online) and started again afterwards. The `Data` folder isn't touched.
   - BDS Manager needs to be able to write to the folder it runs from. If it can't, it says so and nothing changes.
 - **Reads the installed version from `bedrock_server.exe`** in your server folder (its file version), so the Server page shows the right version whether or not the server is running. If the exe is missing, it says "Not installed".
-- **Shows what the server is doing.** In the Status box on the Server page, **World** (under **Server:**) is the world the running server loaded (from its "Level Name" line) with its seed from `level.dat`; when the server is stopped it shows the world it loads next. **Players** lists who is on, counted live from the console (for a server BDS Manager runs). **Uptime** is how long the server process has been running, and since when. The big button at the top left of the window, on every page, starts the server (green **START**) or stops it (red **STOP**). **Stop Server and Quit**, at the bottom left, always asks first. If players are online, the question lists who will be disconnected, and **Cancel** is the default. If you go ahead, it saves the world, stops the server and closes BDS Manager completely, instead of leaving it in the tray. If the server isn't running, it asks before quitting. Anyone who joins while the question is open is asked about separately.
+- **Shows what the server is doing.** In the Status box on the Server page, **World** (under **Server:**) is the world the running server loaded (from its "Level Name" line) with its seed from `level.dat`; when the server is stopped it shows the world it loads next. **Players** lists who is on, counted live from the console (for a server BDS Manager runs). **Uptime** is how long the server process has been running, and since when. The big **Server Actions** button at the top left of the window, on every page, starts and stops servers. **Stop Servers and Quit** (**Stop Servers and Quit** if several run), at the bottom left, always asks first and stops all of them. If players are online, the question lists who will be disconnected, and **Cancel** is the default. If you go ahead, it saves the world, stops the server and closes BDS Manager completely, instead of leaving it in the tray. If the server isn't running, it asks before quitting. Anyone who joins while the question is open is asked about separately. **Private IP** is the address of this PC in your network, and **Public IP** the one on the internet.
 - **Checks minecraft.net** for the latest Windows server build when you click **Check for Updates** (the big button in the **Bedrock Server Updater** section of the Server page, or **Check for Server Updates** in the tray menu). While a newer version is known, the big button says **Update Available** instead. If you're already up to date, it says so (including when the server is running) and offers **Reinstall Anyway** to download and install the same version again, for example to repair the server's files.
-- **Checks automatically, if you want it to.** Tick **Check for updates at start-up, and every**, under **Check for Updates** in the Bedrock Server Updater section (on by default), and BDS Manager checks each time it starts and then at the interval you choose beside it: a number and **minutes**, **hours** or **days** (24 hours unless you change it; at least 5 minutes). Untick it to check only when you click **Check for Updates**. When a newer version is found, it asks whether to update now. **Update Now** downloads it, stops the server safely and installs it after you confirm. If BDS Manager is in the tray, a notification appears instead; click it to be asked. However often it checks, it asks about the same version at most once every 24 hours while it's running.
+- **Checks automatically, if you want it to.** Tick **Check for updates at start-up, and every**, under **Check for Updates** in the Bedrock Server Updater section (on by default), and BDS Manager checks each time it starts and then at the interval you choose beside it: a number and **minutes**, **hours** or **days** (24 hours unless you change it; at least 5 minutes). Untick it to check only when you click **Check for Updates**. When a newer version is found, it asks whether to update now. **Update Now** downloads it, stops the server safely and installs it after you confirm. If BDS Manager is in the tray, a notification appears instead; click it to be asked. However often it checks, it asks about the same version at most once every 24 hours while it's running. With several instances, each keeps its own switch and interval, but they share one look at minecraft.net (one for official and one for Preview servers).
 - **Installs updates by itself, if you want it to.** Tick **Install them once nobody has been online for** (under the automatic check option; off by default) and choose how long, in **minutes**, **hours** or **days** (90 minutes unless you change it). An update found by the automatic checks is then installed without any questions once the server has had nobody on it for that long:
   - BDS Manager follows players joining and leaving in the server console. The time counts from when the last player left, or from when BDS Manager started (it can't know who was on before that), so a long wait starts again whenever BDS Manager is restarted.
   - Just before installing, it asks the server with `list` and goes ahead only if the server reports 0 players. If someone is on, the wait starts again.
@@ -130,7 +130,7 @@ BDS Manager in English, German, French or Spanish, switched straight away with t
   - **`server.properties` is merged:** you get the new version's file, with its current comments and any new settings, and your settings put back in exactly as you had them. Settings the new version doesn't list are kept at the end of the file. The log lists the new settings and where yours differ from the new defaults. Comments you added yourself aren't carried over, and a setting you deleted comes back with its default; the previous file is in the backup. Renamed settings can't be converted automatically.
   - **`packetlimitconfig.json` and `profanity_filter.wlist` are updated only if you never changed them,** that is, if yours is exactly what an earlier server version shipped. Otherwise yours is kept.
   - **`permissions.json` and `allowlist.json` are always kept.**
-- **Resets settings when you ask for it.** **Reset to Defaults…**, under **Reset Server Configurations** on the Server page, opens a window where you tick what to reset: server settings, player permissions, the allowlist, network packet limits or blocked words. Nothing is ticked at first.
+- **Resets settings when you ask for it.** **Reset to Defaults…**, under **Reset Server Configurations** on the Server page, opens a window where you tick what to reset for the instance shown (with several instances, the title names it): server settings, player permissions, the allowlist, network packet limits or blocked words. Nothing is ticked at first.
   - It happens straight away. If the server is running, it's stopped safely first (with the usual warning if players are online), and you're asked whether to start it again.
   - The defaults come from the package of your installed version in `Data\downloads`. If it isn't there any more, it's downloaded again (about 90 MB).
   - Resetting the server settings keeps the loaded world (`level-name`, `level-seed`), the ports and the public address. The active world's gameplay settings are reset with it; those of your other worlds aren't.
@@ -151,14 +151,15 @@ BDS Manager in English, German, French or Spanish, switched straight away with t
 
 ### Instances
 
-Each Bedrock Dedicated Server you run with BDS Manager is an instance. **BDS Instance Manager**, at the top of the Server page, shows the name of the open one and has three buttons:
-- **New Instance** asks for a name (the next free one, such as `Instance 2`, is filled in), and whether you want the official release or the Preview version. The server goes into a folder with that name in `Instances`, next to `BDS-Manager.exe`; **Other Place…** puts it somewhere else. BDS Manager then downloads it, sets it up and opens it. If that fails, it goes back to the instance you had.
-- **Open Instance** lists your instances with their folder, official or Preview, the server version, their size and when they were created. **Browse Folder…** or **Choose bedrock_server.exe…** opens a server that isn't in the list, wherever it is: it stays there, gets the name of its folder and is remembered. BDS Manager then offers to set the Windows Firewall rules for that server if they don't allow it yet, looks on minecraft.net for a newer version of its kind, official or Preview, and asks whether to update if there is one.
-- **Manage Instances** lists them all with the path of their `bedrock_server.exe`, official or Preview, the server version and their size. It can also rename and duplicate them. Instances whose `bedrock_server.exe` is missing are shown in red.
+Each Bedrock Dedicated Server you run with BDS Manager is an instance. **BDS Instance Manager**, at the top of the Server page, has a list to choose the instance that all pages show, and two buttons:
+- **New Instance** asks for a name (the next free one, such as `Instance 2`, is filled in), and whether you want the official release or the Preview version. If each instance can use [its own network interface](#a-network-interface-for-an-instance), it asks for that too. The server goes into a folder with that name in `Instances`, next to `BDS-Manager.exe`; **Other Place…** puts it somewhere else. BDS Manager then downloads it, sets it up and opens it. If that fails, it goes back to the instance you had.
+- **Manage Instances** lists them all, running or not: their labels, whether the server runs, its TCP and UDP ports and its process, official or Preview, the server version, size and the path of their `bedrock_server.exe`. From here you can also change colours and labels, rename and duplicate them, and go to the **Network Settings** of one. Instances whose `bedrock_server.exe` is missing are shown in red. To use a server that isn't in the list, click **Open Instance…** and choose its `bedrock_server.exe`, wherever it is on this PC: BDS Manager opens it and it stays there, gets the name of its folder and is remembered. BDS Manager then offers to set the Windows Firewall rules for that server if they don't allow it yet, looks on minecraft.net for a newer version of its kind, official or Preview, and asks whether to update if there is one.
 
-In both windows, the **Open Instance** button (or a double-click) opens the selected one, and **New Instance** next to it creates one. With no instances in the list, **New Instance** takes its place.
+It has a search box that filters the list while you type, by name or label, and completes what you type.
 
-**If you move or rename a server folder,** BDS Manager follows it: on the same drive it finds the folder again by itself, and the instance keeps its name, settings, players and backups. After a move from another drive into the `Instances` folder, it asks whether the server it finds there is the one that is missing. Anywhere else, select the missing instance in **Open Instance** or **Manage Instances**, click **Locate…** and choose its new folder.
+In this window, a double-click on an instance makes it the one that all pages show, as **Select instance** on the Server page does, and **New Instance** creates one.
+
+**If you move or rename a server folder,** BDS Manager follows it: on the same drive it finds the folder again by itself, and the instance keeps its name, settings, players and backups. After a move from another drive into the `Instances` folder, it asks whether the server it finds there is the one that is missing. Anywhere else, select the missing instance in **Manage Instances**, click **Locate…** and choose its new folder.
 
 **To delete an instance,** use **Delete…** in either window, or right-click it. If it is open and running, BDS Manager stops it first. You choose what happens:
 - **Remove from List** deletes no files. If you open the instance again later, it gets its settings back.
@@ -166,32 +167,46 @@ In both windows, the **Open Instance** button (or a double-click) opens the sele
 
 **To rename an instance,** select it in **Manage Instances** and click **Rename…** (or press F2, or right-click it). Its settings, player history and backups stay with it; the folder of the server keeps its name.
 
-**To duplicate an instance,** click **Duplicate…** there, or right-click it. Choose a name and a place; the window says how much is copied and how much room there is. The copy gets the server files, worlds, add-ons and settings, but not the backups, the player history or the Discord webhook. If the server is running, BDS Manager stops it safely for the copy and starts it again afterwards. If you cancel, nothing of the copy stays.
+**To duplicate an instance,** click **Duplicate…** there, or right-click it. Choose a name and a place; the window says how much is copied and how much room there is. The copy gets the server files, worlds, add-ons and settings, but not the backups, the player history or a Discord webhook of its own. If the server is running, BDS Manager stops it safely for the copy and starts it again afterwards. If you cancel, nothing of the copy stays.
 
 The right-click menu can also open the instance or its folder, copy its path, and create a new instance. In **Manage Instances** it also has **Rename…** and **Duplicate…**.
 
-**What each instance has of its own:** everything in its server folder (worlds, `server.properties`, allowlist, permissions, add-ons), its backups, and every choice you make in BDS Manager: update checks and automatic installs, the backup folder and schedule, public access, the settings and players of each world, known players, and the saved copies of its settings files. Only the language, the console colours, the updates of BDS Manager itself and the log files are shared. To take players from one instance to another, use **Export…** and **Import…** on the [Permissions](#permissions-allowlist-players-and-kicking) page.
+**What each instance has of its own:** everything in its server folder (worlds, `server.properties`, allowlist, permissions, add-ons), its backups, and every choice you make in BDS Manager: update checks and automatic installs, its backup strategy, public access, the settings and players of each world, known players, and the saved copies of its settings files. Only the language, the console colours, the backups folder, the list of strategies, the updates of BDS Manager itself and the log files are shared. To take players from one instance to another, use **Export…** and **Import…** on the [Permissions](#permissions-allowlist-players-and-kicking) page.
 
-BDS Manager runs one server at a time: opening another instance first stops the one that is running, after asking. The Windows Firewall rules also belong to one server at a time, so BDS Manager offers to update them when you open the other one, and again when you start it.
+**Several servers at the same time.** **Instance Management** on the Server page has a card for every instance, with its name, labels, state, players, world and ports, and its own **Start**, **Stop**, **Open** and **Network** buttons. **Network** goes to the ports and firewall rules of that instance on the Network Settings page, unfolded and at the top of the window. Updating one server doesn't stop the others. Opening an instance only chooses which one the pages of BDS Manager show; it doesn't stop any server.
+- **The bar at the top of a page** says which instance it is about. The Console, Worlds, Game Rules, Permissions, Add-ons and Logs pages have one, in the colour of the instance, with its state, players, world and labels. Choose another instance in its list. All pages then show that instance: the list on the Backups page and the Discord settings choose it too, and Network Settings opens at its network settings. Choosing an instance in those lists works the same way.
+- **Updates** are shown for each instance: its card says **Up to date**, or has a blue **Update to …** button that shows the instance and offers to install the update. BDS Manager looks them up for every instance with automatic update checks, once a day.
+- **Server Actions,** the big orange button at the top left, lists all instances, running or not, in their colours. Each has **Start** or **Stop**, and an **Auto start** switch; **Start All** and **Stop All** are for all of them at once. If players are online, you are asked before their server stops.
+- **Auto start** chooses the servers that BDS Manager starts again after a crash, and that it starts when it starts with Windows, for example after the PC restarted. For the second, **Start BDS Manager when you sign in to Windows** has to be on too; that switch is in the same list.
+- **The menu of the tray icon** (right-click it) has **Start** or **Stop** for every instance, in its colour, and **Start All** and **Stop All**.
+- **Ports:** two servers can't use the same ports. A new or duplicated instance gets the first free TCP port from 19132 up (19132, 19133, 19134 and so on) and the first free block of UDP ports from 19194 up (19194-19294, 19295-19395, 19396-19496 and so on), saved in its own `server.properties`. Ports of an instance that you removed from BDS Manager are used again, and ports that another program on the PC uses are left out. **Keep the public IP up to date automatically** is on for it from the start. Before every start BDS Manager checks that the instance has a valid TCP port and UDP range, and fills in free ones if it doesn't. If you start a server whose ports are in use by another one, BDS Manager offers to change them and lists the new values. Only one of the servers that run can be found by itself in the Friends tab on your network (`enable-lan-visibility`), because that always uses port 19132; players add the others with their address and port.
+- **When you start a server,** a small window shows the ports players need and the addresses, to copy or to set up in your router. Turn **Show this at every start** off if you don't want it; a switch on the Network Settings page turns it on again. If BDS Manager has a question about the allowlist, it comes after you close this window.
+- **Stop Servers and Quit** stops all of them. An update of BDS Manager starts the ones that ran again afterwards.
+- The pages with worlds, game rules, permissions, add-ons and the console are about the open instance. **Server Metrics** shows all of them.
+- Notifications, Discord messages and the lines in the log files name the instance if you have several, and questions and windows about an instance have its name and colour at the top.
+
+**Colours and labels.** Each instance has a colour, so you recognize it at a glance in Instance Management, in the list of instances on the Network Settings and Backups pages, and on every window about it. BDS Manager picks one that isn't in use yet; click the coloured square to choose another of the 16. With **Labels…** in Manage Instances you give an instance labels of your own, such as `survival` or `test`, and find it by them.
 
 **Upgrading from 3.14 or earlier:** the server folders BDS Manager knows become instances with the name of their folder. Nothing is moved. Each starts with the choices you had, and the old settings file is kept as `Data\settings-before-instances.json`. See [Backups](#backups) for what happens to your backups.
+
+**Going back to 3.23:** the settings from before version 4 are kept in `Data\settings-before-4.0`. Quit BDS Manager, copy the files in there over those in `Data`, and start the older `BDS-Manager.exe`.
 
 ### Keeping the server running
 
 Three switches under **Uptime Settings** on the Server page, all off until you turn them on. The first two are set for each instance.
 
-- **Start the server again if it stops unexpectedly.** After a crash, BDS Manager starts the server again within a few seconds and shows a notification. If it has already done so 3 times within an hour, it leaves the server stopped and says so. Stopping the server yourself, also with `stop` in the console, doesn't count as a crash. A server that hangs but doesn't close isn't noticed.
+- **Auto start: start the server after a crash, and when BDS Manager starts with Windows.** After a crash, BDS Manager starts the server again within a few seconds and shows a notification. If it has already done so 3 times within an hour, it leaves the server stopped and says so. Stopping the server yourself, also with `stop` in the console, doesn't count as a crash. A server that hangs but doesn't close isn't noticed.
 - **Restart the server every day at** a time you choose, in steps of half an hour. If players are online, it can:
   - **warn them in the chat 10, 5 and 1 minutes before** and then restart. Nobody is disconnected without a warning, also when they join at the last moment;
   - **wait until everyone has left**, or
   - **skip the restart that day.**
 
   A server that is stopped at that time isn't started. If the time passed more than half an hour ago, because the PC was asleep for example, the restart is left for the next day.
-- **Start BDS Manager and the server when you sign in to Windows.** BDS Manager starts in the notification area and starts the server of the instance that was open last, also if you had stopped it. After a power cut or a Windows update, the server comes back once you have signed in. This is a normal start-up entry for your Windows account: you can also turn it off in Task Manager, and the switch follows. If you move BDS Manager, start it once from its new folder.
+- **Start BDS Manager when you sign in to Windows.** BDS Manager starts in the notification area and starts the servers with **Auto start**, also if you had stopped them. After a power cut or a Windows update, they come back once you have signed in. This is a normal start-up entry for your Windows account: you can also turn it off in Task Manager, and the switch follows. If you move BDS Manager, start it once from its new folder.
 
 ### Discord Webhook Integration
 
-BDS Manager can post what happens with your server in a channel of your own Discord server. It is off until you set it up, under **Discord Webhook Integration** on the Server page, and each instance has its own: another channel, another Discord server, or none.
+BDS Manager can post what happens with your server in a channel of your own Discord server. It is off until you set it up, under **Discord Webhook Integration** on the Server page. With several instances you can use one webhook for all of them, or give each its own (see [below](#discord-with-several-instances)).
 
 1. In Discord, on a PC or in a browser, point at the channel and click its gear (**Edit Channel**). Click **Integrations**, **Webhooks**, then **New Webhook**. You need the **Manage Webhooks** permission on that Discord server.
 2. Click the new webhook, then **Copy Webhook URL**.
@@ -216,18 +231,28 @@ Then switch on what you want to hear about:
 **Your own announcements:** click **Announce…** on the Console page, type your message and send it. It appears in the game chat, and on Discord too if that is set up; then you can also choose just one of them. While the server is stopped you can still post on Discord, to say why for example. With the last switch on, whatever you type in the Console with `say` is posted too.
 
 - **Each update is mentioned once,** when the automatic checks (or yours) find it, and again when it is installed. With **Check for updates** or **Automatic updates** switched off, only your own checks find them.
-- **Enable module** is the main switch: off pauses everything, announcements too, and keeps the webhook and your choices.
+- **Enable module** (with several instances **Post messages of this instance**) is the main switch: off pauses everything, announcements too, and keeps the webhook and your choices.
 - **No bot, account or open port is needed.** Messages go straight from your PC to Discord. They only go out: nothing can be controlled from Discord.
 - **A first-time player** is one BDS Manager hasn't seen on any world of the instance before. Anyone who only played before you used BDS Manager counts as new once.
 - **Player names are only posted if you switch that on.** IP addresses, XUIDs and folders are never posted, and a name can't notify anyone, whatever is in it.
 - **The URL is like a password:** anyone who has it can post in the channel. It is saved encrypted for your Windows account and never appears in the logs. On another PC you need to paste it again. If it got out, delete the webhook on Discord and make a new one.
 - Messages are in the language of BDS Manager, and are posted while BDS Manager runs the server. If Discord can't be reached, BDS Manager tries again for about two and a half minutes, then writes it in the log. The server never waits for Discord.
 
+#### Discord with several instances
+
+Choose at the top of the section whose settings you see: those of **All instances**, or of one.
+
+- **All instances** has one webhook and one choice of messages that every instance uses, unless you give it its own. Coloured tiles show what each instance does. If one of them has a webhook already, **Use the Webhook of "…"** makes it the one for all.
+- **One instance:** switch off **Use the webhook of all instances** to let it post in another channel or on another Discord server, and **Use the message choices of all instances** to choose its messages separately. You can also do just one of the two, such as the same channel but with the players of one server only. **Post messages of this instance** pauses only this one.
+- **Each message has the name and the colour of its instance**, so you can tell them apart in the same channel. Switch off **Messages in the colour of the instance** for plain messages that end with the name.
+- News about BDS Manager itself is posted once in each channel, not once for every instance.
+- **Announce…** can send to all instances at once: to the chat of every server that runs, and once to each channel.
+
 ### Setting up a new server
 
 BDS Manager sets up a server in three situations, always asking first:
 - **New Instance**, on the Server page or in the welcome message at the first launch.
-- **Open Instance with a folder without `bedrock_server.exe`:** choose **Download and Set Up** to install it there.
+- **An existing server folder without `bedrock_server.exe`:** choose **Download and Set Up** to install it there.
 - **The server folder is gone at start-up:** it was deleted, or `bedrock_server.exe` was removed, while BDS Manager was closed. Choose **Download and Set Up** to recreate it there, or **Open Another Instance…**. If the folder is on a drive that isn't connected, BDS Manager says so and doesn't recreate it.
 
 BDS Manager then:
@@ -239,7 +264,7 @@ BDS Manager then:
    - **Start Server** starts the server.
    - **Close** closes the message.
 
-The list on the left of the window has ten pages: **Server** (status, updates, core server settings), **Console** (the activity log and server console), **Worlds** (world list, loading, editing and new worlds), **Game Rules** (the rules of the loaded world), **Permissions** (allowlist, player permissions and kicking), **Add-ons** (resource and behavior packs), **Public Access** (making the server reachable online), **Backups** (backup settings, saved backups, restoring), **Logs** (who played when, and the daily log files) and **About** (an overview of everything at a glance). The server's status, the **START** / **STOP** button and **Stop Server and Quit** stay beside the list whichever page is open. Ctrl+Tab and Ctrl+Shift+Tab go to the next and previous page. The **Console** page uses the whole area for the activity log and server console: type a server command at the bottom and click **Send**. By default the console shows white text on a black background, so it's easier to read. Untick **Dark console** (beside **Send**) for black text on white; the choice is remembered. The console is saved each day, and the **Logs** page shows those files (see [Logs](#logs-player-history-and-log-files)).
+The list on the left of the window has eleven pages: **Server** (status, updates, core server settings), **Console** (the activity log and server console), **Worlds** (world list, loading, editing and new worlds), **Game Rules** (the rules of the loaded world), **Permissions** (allowlist, player permissions and kicking), **Add-ons** (resource and behavior packs), **Network Settings** (making the server reachable online), **Backups** (backup settings, saved backups, restoring), **Server Metrics** (how busy the servers are), **Logs** (who played when, and the daily log files) and **About** (an overview of everything at a glance). The server's status, the **Server Actions** button and **Stop Servers and Quit** stay beside the list whichever page is open. Ctrl+Tab and Ctrl+Shift+Tab go to the next and previous page. The **Console** page uses the whole area for the activity log and server console: type a server command at the bottom and click **Send**. By default the console shows white text on a black background, so it's easier to read. Untick **Dark console** (beside **Send**) for black text on white; the choice is remembered. The console is saved each day, and the **Logs** page shows those files (see [Logs](#logs-player-history-and-log-files)).
 
 ### Preview servers
 
@@ -250,14 +275,14 @@ Minecraft Preview (beta) needs its own version of the Bedrock Dedicated Server, 
 The two are kept apart:
 - Each server has its own folder, with its own worlds, settings, players and add-ons. Setting up a Preview server changes nothing in the other folder.
 - Preview servers are only updated with Preview versions, and full releases only with full releases.
-- Worlds of a Preview server are backed up in `world_backups_preview` instead of `world_backups`, and each server lists only its own. Importing backups of the other kind is refused. Backups from older versions of the same kind can still be restored: the server upgrades the world when it loads it.
+- Each instance has its own backups folder. Importing backups of the other kind is refused. Backups from older versions of the same kind can still be restored: the server upgrades the world when it loads it.
 - "Preview" is shown with the version and, on every page, under the server's status.
 
-**To switch** between them, use **Open Instance**. If you open a server that is newer than the latest official release and that BDS Manager didn't set up, it asks whether it is a Preview server.
+**To switch** between them, use the list at the top of the Server page. If you open a server that is newer than the latest official release and that BDS Manager didn't set up, it asks whether it is a Preview server.
 
 ### Language
 
-BDS Manager is available in **English**, **Deutsch**, **Français** and **Español**. Click the button with the speech bubbles at the bottom of the list on the left; it shows the language in use. The window changes straight away, without a restart.
+BDS Manager is available in **English**, **Deutsch**, **Français** and **Español**. Click the globe at the top right of the window; point at it to see the language in use. The window changes straight away, without a restart.
 
 - The first time it starts, BDS Manager uses the display language of Windows if it has that language, and English if not. That is the choice **Same as Windows** in the Language window; a language you choose yourself is always kept.
 - The console, the log files, and the names of settings such as `level-name` stay in English.
@@ -330,29 +355,39 @@ If the server is running that world, it's stopped safely first. The world folder
 
 Everything about backups is on the **Backups** page.
 
-**Back Up Now** saves the active world, together with the server's settings files, as a ZIP file in a `world_backups` folder, in which every [instance](#instances) has a folder of its own. By default `world_backups` is in BDS Manager's `Data` folder, next to `BDS-Manager.exe`. Before 2.1 the default was the server folder: if backups are already there, the app keeps using that folder, so nothing moves (versions before 1.3 called it `world backups`; it is renamed automatically, or its backups are moved across); use **Change…** to put it somewhere else, and the app remembers your choice. Inside each ZIP, the world's files sit in a folder named after the world, and copies of `server.properties`, `allowlist.json`, `permissions.json`, `packetlimitconfig.json` and `profanity_filter.wlist` (those that exist) sit in a `server config` folder.
+**Back Up Now** saves the active world, together with the server's settings files, as a ZIP file in a `world_backups` folder, in which every [instance](#instances) has a folder with its name. `world_backups` is in BDS Manager's `Data` folder, next to `BDS-Manager.exe`; use **Change…** to put it somewhere else, for all instances. Renaming an instance renames its backups folder too. The page has a **Back Up Now** button for each instance, whether it is open or not. Inside each ZIP, the world's files sit in a folder named after the world, and copies of `server.properties`, `allowlist.json`, `permissions.json`, `packetlimitconfig.json` and `profanity_filter.wlist` (those that exist) sit in a `server config` folder.
 
-**Backups from 3.14 or earlier** weren't sorted by instance. The first time, BDS Manager moves each world's backups into the folder of the instance that has that world. If that isn't clear, because several instances have a world with that name or none does, it asks which one gets them, or whether to leave them where they are. Nothing is deleted.
+**Upgrading from 3.23 or earlier:** version 4 starts with a clean list. Backups in `Data\world_backups\<instance>` are shown as before. Others, such as those in a folder you chose for one instance, those of Preview servers (which were in `world_backups_preview`) and those from 3.14 or earlier, stay where they are and aren't listed; **Import…** takes them over.
+
+**Backup strategies** say when worlds are backed up, how, and how many backups are kept. **Manage Strategies…** adds, changes and deletes them; each has a name and:
+- whether worlds are backed up automatically, and every how many minutes (while the server is running)
+- how many of the newest backups are kept of each world
+- incremental or full backups
+
+Choose the strategy of each instance under **World Backup Strategies**, where you also see its last and its next backup. The **Default strategy**, at the top of the page, is for every instance without one of its own. If you delete a strategy, the instances that used it get the default one. After an update from 3.23 or earlier, each instance keeps the choices it had.
+
+**Network settings in backups.** Every backup has the server's settings files, so the ports and the public IP in `server.properties` are in it. With **Include network settings** (off by default, for all instances), new backups also have what BDS Manager itself keeps: the network interface of the instance, IPv4 or IPv6, the automatic public IP updates and the UDP ports. A restore of such a backup then offers **Also restore the network settings of the instance**, which isn't ticked at first. It brings the ports and the public IP back even if you keep the settings files there are now. An adapter that isn't in the PC any more is left out. While the switch is off, a restore doesn't offer it. The IP settings of the adapter in Windows are never part of a backup.
 
 **The whole world folder is backed up:** the world database, `level.dat`, the world's `behavior_packs` and `resource_packs` folders, `world_behavior_packs.json`, `world_resource_packs.json` and every other file in it, whether the server is running or not. A restore brings all of it back.
 
-**Full and incremental backups.** The first backup of a world is always a full backup, `world_backups\<instance>\<world>\<yyyy-MM-dd_HH-mm-ss>_full.zip`. It is the *locked master*: it's marked read-only, and later incremental backups build on it. Choose the **Backup type** on the Backups page:
+**Full and incremental backups.** The first backup of a world is always a full backup, `world_backups\<instance>\<world>\<yyyy-MM-dd_HH-mm-ss>_full.zip`. It is the *locked master*: it's marked read-only, and later incremental backups build on it. Each [strategy](#backups) says which kind it makes:
 - **Incremental** (the default): after the master, each backup (`..._incr.zip`) stores only the world files whose contents changed since the previous backup, plus the settings files. Every ZIP holds a `backup-manifest.json` listing every world file with its size, time and SHA-256 hash, and which ZIP in the chain holds it. A file with the same size and time as last time is taken as unchanged without being read. Any other file is hashed, and stored only if its hash differs. Any incremental backup can be restored on its own: the app rebuilds the world from the master and the incrementals it needs.
 - **Full backup every time**: every backup is a new locked master.
 - **Back Up Now** (and **Back Up World** on the Worlds page) asks first: you can type a **note**, such as "Before the castle", and if the world already has a master, choose whether this backup is incremental or a new full backup. The note is shown in the **Note** column of the list and before a restore. It is kept in the ZIP itself (as its comment), so it stays with the backup. Up to 100 characters.
-- Scheduled backups follow the Backup type setting.
+- Scheduled backups follow the strategy of the instance.
 - A new full backup is made automatically if the world has no master yet, if a backup the chain depends on is missing, after Keep − 1 incremental backups (at most 50), or if only 1 backup is kept. The log says why.
 
 **How backups run.**
-- Backups run in a separate process (`BDS-Manager.exe --backup-worker`), so the app stays responsive. A manual backup shows a progress window with the step, the amount done, the current file and a **Cancel** button. Scheduled backups report in the activity log when they finish.
+- Backups run in a separate process (`BDS-Manager.exe --backup-worker`), so the app stays responsive. Several worlds can be backed up at the same time, one for each instance.
+- **Active Backups** opens when you start a backup. It shows every backup that is running, in the colour of its instance, with the world, the type, the step, a progress bar, the current file and a **Cancel** button. **Run in Background** hides it. While backups run, also scheduled ones, a notice at the top left of BDS Manager shows how far they are; click it to open the window again. You can open other instances meanwhile.
 - **Live, while BDS Manager runs the server:** the backup uses the server's own `save hold` / `save query` / `save resume` commands, so players stay online. Saving is paused only while the files the server writes (the world database and `level.dat`) are copied; the rest of the world folder is read after saving resumes. The ZIP is compressed after the server has resumed, and the log shows how long saving was paused.
 - **While the server is stopped:** the world folder is read directly.
 - **A server started outside BDS Manager** can't be backed up live, because BDS Manager can't read its replies. Start the server from BDS Manager, or stop it first.
 - Each new ZIP is written as a `.partial` file, then read back and checked against its hashes before it gets its real name, so a half-written backup never appears in the list. A cancelled or failed backup leaves nothing behind.
-- **Scheduled:** tick **Back up automatically every N minutes**. Scheduled backups run while BDS Manager is running the server.
+- **Scheduled:** turn on **Back up automatically** in the strategy. Scheduled backups run for every instance whose server BDS Manager is running. They save the loaded world, and the other worlds of that instance that changed since their last backup.
 - **Kept:** the newest N backups of each world (24 by default). An older backup is removed only when no kept backup depends on it, and the newest master is always kept.
 
-**Saved backups** lists every backup of every world, newest first, with its date, type, size and note. The type is Full (locked master), Incremental, or an older format. Use **Show** to filter it to one world. Backups made by earlier versions of BDS Manager are listed too, marked "Full (older format)" or "Folder (older format)", and can be restored the same way.
+**World backups** lists every backup of every world of every instance, newest first, with the instance and its colour, the date, type, size and note. The type is Full (locked master), Incremental, or an older format. Use **Show** to filter it to one instance, one world, or one world of one instance. A backup is always restored to the instance it came from. Backups made by earlier versions of BDS Manager are listed too, marked "Full (older format)" or "Folder (older format)", and can be restored the same way.
 
 **To restore**, select a backup and click **Restore World…** (beside **Refresh**, above the list), double-click it, or right-click it and choose **Restore World…**.
 - If the backup includes settings files, you're asked first whether to **keep the settings files that are in the server folder now** (the default) or **replace them with the ones saved in this backup**. Backups made before version 1.5 have no settings files, so this step is skipped.
@@ -374,9 +409,11 @@ Everything about backups is on the **Backups** page.
 - **Imported backups are kept until you delete them.** They don't count towards "Keep the newest N backups", and new incremental backups never build on them.
 - Backups include the server's settings files, such as the allowlist with its player names, so treat an export like the server itself.
 
-### Public Access
+### Network Settings
 
-The **Public Access** page writes your public IP address into `server-public-ip` and the UDP port range into `server-udp-ports`, the format servers from 1.26.70 expect:
+**Basic Network Settings**, at the top of the page, shows which servers are running and on which ports, and warns about instances that can't run at the same time because they use the same ones. **Network Instance Settings** below it has a section for each instance, in its colour, with everything described here; every section has its own buttons. The sections are folded in at first, with the private IP address and the ports in their title; **Network** on the card of an instance opens its section. If you change something that a running server uses, BDS Manager asks whether to restart that server.
+
+The page writes your public IP address into `server-public-ip` and the UDP port range into `server-udp-ports`, the format servers from 1.26.70 expect:
 
 ```
 server-public-ip=203.0.113.10
@@ -389,7 +426,7 @@ If the local ports differ, both ranges are written (`server-udp-ports=21200-2122
   - Both kinds go in `server-public-ip`, which holds one address. With an IPv6 address there, players who only have IPv4 may not be able to join, so IPv4 suits most servers.
   - Switching doesn't change `server.properties` by itself; click **Apply Settings**. If automatic updates are on, the next check writes the kind you chose.
   - An IPv6 address belongs to one PC, so detect it on the PC that runs the server. Allow the ports in the router's IPv6 firewall instead of forwarding them. Windows may use a temporary IPv6 address that changes regularly; if so, type in the PC's permanent one and leave automatic updates off.
-- **Keep the public IP up to date automatically** (off by default): when ticked, BDS Manager looks up your public IP each time it starts and every 24 hours while it runs. If the IP has changed, it updates `server-public-ip` silently (uncommenting the line if needed), without asking. When unticked, `server-public-ip` is never changed automatically. (BDS Manager still looks up the IP once when it starts, only to show it on the **About** page.)
+- **Keep the public IP up to date automatically** (on by default, for every instance): BDS Manager looks up your public IP each time it starts and every 24 hours while it runs. It does this once for all instances, whether their servers run or not. If the IP has changed, it updates `server-public-ip` silently (uncommenting the line if needed), without asking. With the switch off, the `server-public-ip` of that instance is never changed automatically. (BDS Manager still looks up the IP once when it starts, only to show it on the **About** page.)
   - Only the IP is changed. The UDP port ranges are kept exactly as they are written, `server-port` is never touched, and no firewall rules are changed.
   - Before each change, the previous `server.properties` is copied to `Data\instances\<instance>\public-ip-backups\<timestamp>`. That folder is separate from the install backups, so these copies never push an install backup out, and they are never deleted or overwritten. World backups are not touched.
   - If the server is running, it picks up the new address the next time it starts; the log says so.
@@ -403,15 +440,50 @@ If the local ports differ, both ranges are written (`server-udp-ports=21200-2122
 
 **Server port, TCP** shows `server-port` (19132 by default). **Apply Port** asks for confirmation, then writes `server-port=` immediately, backing up the file first.
 
+#### Network adapters and static IP addresses
+
+**Advanced Network Settings (Beta)** only has a switch at first, **Let each instance use its own network interface**. Turning it on first warns that this is a beta feature to use at your own risk, for which advanced networking knowledge is recommended; turning it off folds the section in again. While it is on, the section lists the network adapters of this PC that can have an IPv4 address: whether they are connected, their IP address, whether it comes from the router (DHCP) or is static, the subnet mask, the gateway and the DNS servers. Select one for its device, hardware address, link speed and current throughput. The buttons below, or a right-click on an adapter, do the following:
+
+- **Change IP Settings…** sets a static address, subnet mask, gateway and DNS servers, or goes back to DHCP. Settings that can't work are refused, and so is an address that another device already answers to.
+  - Windows asks for an administrator. BDS Manager then tests the connection. If it works, the new settings are kept. If not, you choose between **Go Back** and **Keep Anyway**; without an answer within a minute, the earlier settings come back. They also come back if BDS Manager is closed or the change cuts you off.
+  - If the address changes, the port forwarding rules in your router need the new one.
+- **Use DHCP** lets the router give the address and the DNS servers again.
+- **Test Connection** checks, through that adapter, that it has its address, that the router answers, that the internet can be reached (1.1.1.1, 8.8.8.8 or www.minecraft.net on port 443) and that the DNS servers answer. A firewall in your network that blocks these can make the test fail. **Cancel Test** ends it early; after a change of the settings, you then choose whether to keep them.
+- **Choose for Instance…** chooses the adapter of an instance. **Network interface** in the section of the instance does the same, and shows the addresses of that adapter. At first it is **Default interface**: players can join through every adapter. Both are only there while **Let each instance use its own network interface** is on. See [A network interface for an instance](#a-network-interface-for-an-instance).
+- **Network Adapters** and **Windows Firewall** open the windows of Windows as administrator.
+
+#### A network interface for an instance
+
+Most PCs have one network, so this is off at first: every instance uses the default interface of the PC, and players can join through every adapter. If the PC has several networks, turn on **Let each instance use its own network interface** under **Advanced Network Settings (Beta)**. Turning it off again puts all instances back on the default interface, but keeps what was chosen for each. All servers have to be stopped for that: if any are running, BDS Manager says which, and stops them if you agree.
+
+While it is on, choose an adapter as the **Network interface** of an instance, or when you create it with **New Instance**, to keep its server to that network:
+
+- **Players can only join through this adapter.** The Bedrock server has no setting for it and listens on every adapter, so the Windows Firewall does this: BDS Manager makes the rules of the instance for that adapter only, and turns off other inbound rules that let players in to this server through every adapter, such as those Windows makes itself. Windows asks for permission. The rules belong to the adapter, not to its address, so they stay right if its IP address or its name changes. This needs the Windows Firewall: with a firewall of another maker, limit the server there.
+- **The server only starts while the adapter is connected.** If it is unplugged, turned off or without an IP address, BDS Manager refuses to start the server, says why and takes you to the network settings of the instance. Automatic starts wait up to 60 seconds for it first. The server isn't started either while the firewall rules would let players in on another network.
+- **If the connection is lost while the server runs**, or the adapter gets another IP address, a notification tells you. The port forwarding in the router then needs the new address.
+- **Everything is logged:** adapters that are connected, disconnected or get another address, refused starts, firewall rules and public IP addresses. Search for `Network` on the [Logs](#logs-player-history-and-log-files) page to find these lines; those about one instance start with `Network [name]`.
+- **Router configuration requirements** shows the private and the public IP address of each instance. The public IP of an instance with its own adapter is looked up through that adapter.
+
+Every instance still needs its own ports. With adapters on two different internet connections, Windows can send the answers of a server out through the other one, and players from the internet then can't join; on one network with one router this doesn't matter.
+
 #### Windows Firewall
+
+The top of the page shows whether the Windows Firewall is **On** or **Off** for the networks the PC is connected to, or replaced by the firewall of another maker. The About page shows the same. If no firewall protects the PC, BDS Manager tells you once with a notification, and **Open Windows Security** takes you to where you can turn it on. This is checked when BDS Manager starts, before a server starts and when you open the page.
+
+**Use the Windows Firewall** sets whether BDS Manager makes and checks rules there. It is on by default if the Windows Firewall is the one that protects this PC. The switch never turns the Windows Firewall itself on or off, and rules that are already there stay.
+
+**With a firewall of another maker** (as listed in Windows Security under **Manage providers**), rules in the Windows Firewall have no effect. The page then names that firewall, the switch is off, and one button for that firewall takes the place of the buttons below. If BDS Manager can't open it, the button lists what to allow there: the TCP port, the UDP ports and the server's program. You get the same list after you change ports or set up a new server.
 
 After every port change (**Apply Port**, **Apply Ports**, **Apply Settings**, or applying when you leave the page), BDS Manager updates two inbound allow rules. You can also click **Update Firewall Rules** at any time.
 
+**TCP Rule** and **UDP Rule** show the rule of the instance as Windows has it: on or off, its ports and its program. From there you can copy its name and open Windows Firewall; Windows has no way to open its window at one rule, so click **Inbound Rules** and look for the name. **Network Adapters** opens the network connections of Windows (`ncpa.cpl`) as administrator, and **Windows Firewall** opens Windows Defender Firewall (`wf.msc`) as administrator, so you can see and change the rules: Windows asks for permission first. So does the button in the window of a rule.
+
 | Rule name | Protocol and ports | Taken from |
 | --- | --- | --- |
-| Bedrock Dedicated Server TCP | TCP `server-port` | `server.properties` |
-| Bedrock Dedicated Server UDP | UDP range | the Public Access page's **Local ports** box, or **UDP ports** if that's blank (never from `server.properties`) |
+| Bedrock Dedicated Server (*instance*) TCP | TCP `server-port` | `server.properties` |
+| Bedrock Dedicated Server (*instance*) UDP | UDP range | the instance's **Local ports** box, or **UDP ports** if that's blank (never from `server.properties`) |
 
+- **Names:** every instance has its own two rules, with its name, such as `Bedrock Dedicated Server (Survival) TCP`. After you rename an instance, BDS Manager offers to rename its rules, and asks again when you start its server. Rules from before version 4 are recognized and replaced the next time. If you delete an instance, it offers to remove its rules.
 - **Scope:** both rules apply to all profiles (Domain, Private and Public), and only to the server folder's `bedrock_server.exe`.
 - **Replacing:** existing rules with these names are replaced, so there's never a duplicate.
 - **Notice first:** before changing anything, a notice lists the exact rules.
@@ -467,7 +539,7 @@ Changes are only marked at first, and saved to the file when you click **Apply C
 
 ### New worlds
 
-**New World…** opens a form with four sections, each setting explained beside it. The first time, the form is filled in with what's in `server.properties` now. After that, the Gameplay settings start with the values you used for your last new world. They belong to the new world only; the Server and Network settings are shared by all your worlds and start as they are now. The UDP ports always match the Public Access page.
+**New World…** opens a form with four sections, each setting explained beside it. The first time, the form is filled in with what's in `server.properties` now. After that, the Gameplay settings start with the values you used for your last new world. They belong to the new world only; the Server and Network settings are shared by all your worlds and start as they are now. The UDP ports always match the Network Settings page.
 
 | Section | Setting | `server.properties` key | Values |
 | --- | --- | --- | --- |
@@ -485,11 +557,11 @@ Changes are only marked at first, and saved to the file when you click **Apply C
 | | Max players | `max-players` | 1 or more (default 10) |
 | | Allow list | `allow-list` | on: only players in `allowlist.json` can join |
 | Network | Server port, TCP | `server-port` | 1–65535 (default 19132) |
-| | UDP ports / Local ports | `server-udp-ports` | the same ranges as the Public Access page |
+| | UDP ports / Local ports | `server-udp-ports` | the same ranges as the Network Settings page |
 
 **Create World** adds the world to the list and changes nothing else, so you can create as many worlds as you like, also while the server is running. `server.properties` holds the settings of one world at a time, so the new world's seed and settings wait in `Data\instances\<instance>\settings.json` until you load it.
 
-**Load World** then writes them to `server.properties`, keeping a backup of the file first, lists what changed, and offers to start the server. Bedrock creates the world when the server starts. Of the Server and Network settings, which all worlds share, only those you changed in the form are written, also at that moment. If a port is among them, the Public Access page is updated and the Windows Firewall notice opens so the rules can be updated.
+**Load World** then writes them to `server.properties`, keeping a backup of the file first, lists what changed, and offers to start the server. Bedrock creates the world when the server starts. Of the Server and Network settings, which all worlds share, only those you changed in the form are written, also at that moment. If a port is among them, the Network Settings page is updated and the Windows Firewall notice opens so the rules can be updated.
 
 BDS Manager also creates the new world's folder with empty `world_behavior_packs.json` and `world_resource_packs.json` files (`[]`). So once the world is loaded you can already import and order add-ons for it on the Add-ons page, before the server first starts it. The server then creates the world in that folder and keeps the pack lists, loading the packs from the first start.
 
@@ -502,9 +574,9 @@ Your previous world isn't deleted: load it on the Worlds page to play it again, 
 - The seed is shown but can't be changed once the server has created the world, because its terrain is already generated. For a new world that hasn't been started yet, the seed can still be changed.
 - The Gameplay settings belong to this world only. The Server and Network settings can be changed here too, and apply to all your worlds.
 
-When you click **Save Changes**, the changed settings are written to `server.properties` straight away, keeping a backup of the file first. The ports stay in step with the Public Access page and the firewall, as for a new world. If the server is running, it only reads the settings when it restarts. BDS Manager lists what changed and asks whether to restart the server now for the changes to take effect. For a server started outside BDS Manager, you're told to restart it yourself.
+When you click **Save Changes**, the changed settings are written to `server.properties` straight away, keeping a backup of the file first. The ports stay in step with the Network Settings page and the firewall, as for a new world. If the server is running, it only reads the settings when it restarts. BDS Manager lists what changed and asks whether to restart the server now for the changes to take effect. For a server started outside BDS Manager, you're told to restart it yourself.
 
-Closing the window keeps BDS Manager running in the notification area. Right-click its icon there to open the window, **Check for Server Updates**, **Check for BDS Manager Updates**, or start and stop the server. To quit, right-click the tray icon and choose **Exit**.
+Closing the window keeps BDS Manager running in the notification area. Starting BDS Manager again brings its window back. Right-click its icon there to open the window, **Check for Server Updates**, **Check for BDS Manager Updates**, or start and stop the server. To quit, right-click the tray icon and choose **Exit**.
 
 ### Game rules
 
@@ -617,7 +689,7 @@ The **About** page is an overview of the whole setup. It's filled in the backgro
 - **BDS Manager:** its version, where it's running from, its `Data` folder, whether a newer BDS Manager is available, whether server update checks are automatic, and whether it's running as administrator.
 - **Bedrock Dedicated Server:** the server folder, the installed server version (and whether an update is available), whether the server is running and for how long, the server name, its ports, and the backups (how many, their total size, the newest, and whether automatic backups are on).
 - **World and game:** the loaded world and its folder size, seed, last played time, game mode, difficulty, cheats, max players, allowlist, operators, default permission and view distance.
-- **Network:** the computer name, its private (local network) IP address, its public IP address, the addresses players connect to, and the Windows Firewall rules for the server. The firewall rules are read from Windows itself (no administrator rights needed): BDS Manager's own rules and any rule Windows has for `bedrock_server.exe`. The page says whether they allow the server port (TCP) and the UDP port range, or whether a rule blocks the server. If the public IP has changed since it was written to `server.properties`, the page says so.
+- **Network:** the computer name, its private (local network) IP address, its public IP address, the addresses players connect to, whether the Windows Firewall is on, and its rules for the server. The firewall rules are read from Windows itself (no administrator rights needed): BDS Manager's own rules and any rule Windows has for `bedrock_server.exe`. The page says whether they allow the server port (TCP) and the UDP port range, or whether a rule blocks the server. If the public IP has changed since it was written to `server.properties`, the page says so.
 - **This PC:** the Windows version, processor, memory, free disk space on the server's drive, and how long Windows has been running.
 
 The **Quick links** buttons, all the same size in two rows: **Open Server Folder**, **Open World Folder** and **Open Logs** (the `Data\logs` folder) on top; **Open server.properties**, **Copy Details** and **Refresh** underneath. `server.properties` opens in the program Windows uses for `.properties` files if you have chosen one, otherwise in your default text editor (the program that opens `.txt` files). Changes take effect the next time the server starts. **Refresh** reads everything again, including the public IP (otherwise looked up again after 10 minutes). **Copy Details** copies the whole overview as text, which is handy when asking for help.
@@ -652,7 +724,13 @@ Run `BDS-Manager.exe --minimized` to start it in the tray. Add `--start-server` 
 | Path | Purpose |
 | --- | --- |
 | `src/BdsManager/MainForm.cs` | Window, tray icon, and the download → stop → install → start flow |
-| `src/BdsManager/MainForm.Instances.cs` | BDS Instance Manager: creating, opening and managing instances, and sorting older backups |
+| `src/BdsManager/MainForm.Instances.cs` | BDS Instance Manager: creating, opening and managing instances, and deleting them |
+| `src/BdsManager/InstanceRun.cs`, `MainForm.Running.cs` | What BDS Manager keeps for each instance whose server can run, and doing something for one of them |
+| `src/BdsManager/MainForm.InstanceMonitor.cs`, `InstanceCards.cs` | Instance Management, the menu of the tray icon, and the check of the ports at a start |
+| `src/BdsManager/InstanceLabels.cs` | Colours and labels |
+| `src/BdsManager/InstancePorts.cs`, `PortsWindow.cs` | The ports of an instance, clashes and free ones, and the window with them |
+| `src/BdsManager/MainForm.Network.cs`, `NetworkFields.cs` | The network settings of each instance on the Network Settings page |
+| `src/BdsManager/BackupStrategies.cs`, `BackupStrategiesDialog.cs`, `MainForm.Strategies.cs` | Backup strategies |
 | `src/BdsManager/NewInstanceDialog.cs`, `InstancesDialog.cs` | Its windows |
 | `src/BdsManager/Instances.cs` | The list of instances: names, folders, and what can be one |
 | `src/BdsManager/FolderTracker.cs` | Finds the folder of an instance again after it was moved |
@@ -661,6 +739,7 @@ Run `BDS-Manager.exe --minimized` to start it in the tray. Add `--start-server` 
 | `src/BdsManager/InstanceBackups.cs` | The backups folder of each instance |
 | `src/BdsManager/MainForm.Setup.cs` | Setting up a new server: download, install, quiet first run, then New World |
 | `src/BdsManager/MainForm.ServerStatus.cs` | The executable path and server status, and the firewall check before each start |
+| `src/BdsManager/MainForm.FirewallUse.cs`, `FirewallProtection.cs` | Which firewall protects the PC, whether BDS Manager uses the Windows Firewall, and what it shows for other firewalls |
 | `src/BdsManager/AppUpdate.cs` | Finds, downloads, checks and installs new versions of BDS Manager itself |
 | `src/BdsManager/MainForm.AppUpdate.cs` | The notice at the top and the Software updates rows on the About page |
 | `src/BdsManager/UpdateChecker.cs` | Finds the latest Windows build on minecraft.net |
@@ -676,7 +755,10 @@ Run `BDS-Manager.exe --minimized` to start it in the tray. Add `--start-server` 
 | `src/BdsManager/ProtectedFiles.cs` | The list of configuration files kept by default |
 | `src/BdsManager/WorldBackup.cs` | Full and incremental ZIP backups of a world and the settings files (live via `save hold`/`save query`/`save resume`), backup chains, pruning, listing and restoring |
 | `src/BdsManager/BackupWorker.cs` | Runs a backup in a separate `--backup-worker` process and reports its progress |
-| `src/BdsManager/BackupProgressForm.cs` | The progress window shown during a manual backup |
+| `src/BdsManager/ActiveBackups.cs`, `MainForm.ActiveBackups.cs` | The window with the backups that are running, and the notice about them; the update notices of the instances |
+| `src/BdsManager/ServerActions.cs` | The list that the Server Actions button opens |
+| `src/BdsManager/InstanceBar.cs` | The bar that says which instance a page is about, and the mark on top of windows |
+| `src/BdsManager/BackupProgressForm.cs` | The progress window for copying, importing and exporting |
 | `src/BdsManager/MainForm.AutoInstall.cs` | Installing updates automatically once no players have been online for the chosen time, and the durations in the Bedrock Server Updater section |
 | `src/BdsManager/MainForm.Logs.cs` | The Logs page, and its log files |
 | `src/BdsManager/MainForm.PlayerHistory.cs` | The player history on the Logs page |
@@ -686,9 +768,9 @@ Run `BDS-Manager.exe --minimized` to start it in the tray. Add `--start-server` 
 | `src/BdsManager/GameRules.cs` | The known game rules, the search, and reading the server's answers |
 | `src/BdsManager/LogFiles.cs` | Lists, reads and filters the daily log files, and finds visits in them |
 | `src/BdsManager/MainForm.Sections.cs` | The sections of the Server page that fold in and out |
-| `src/BdsManager/MainForm.Performance.cs` | The Server Metrics section of the Server page |
+| `src/BdsManager/MainForm.Performance.cs` | The Server Metrics page |
 | `src/BdsManager/Metrics.cs` | Measures the server, this PC and the disk space used, and keeps the last 10 minutes |
-| `src/BdsManager/MetricsPanel.cs` | Draws the cards and graphs of the Server Metrics section |
+| `src/BdsManager/MetricsPanel.cs` | Draws the cards and graphs of the Server Metrics page |
 | `src/BdsManager/MainForm.KeepRunning.cs` | "Uptime Settings" on the Server page: restarts after a crash, the daily restart and starting with Windows |
 | `src/BdsManager/MainForm.Discord.cs` | "Discord Webhook Integration" on the Server page, and the messages |
 | `src/BdsManager/DiscordWebhook.cs` | The webhook address (checked and encrypted) and the form messages are sent in |
@@ -696,7 +778,7 @@ Run `BDS-Manager.exe --minimized` to start it in the tray. Add `--start-server` 
 | `src/BdsManager/CrashRestarts.cs` | Decides whether a server that crashed is started again |
 | `src/BdsManager/RestartSchedule.cs` | Decides when the daily restart happens, and when players are warned |
 | `src/BdsManager/WindowsStart.cs` | The Windows start-up entry |
-| `src/BdsManager/MainForm.Shell.cs` | The window around the pages: title bar, server status, START / STOP and the page list |
+| `src/BdsManager/MainForm.Shell.cs` | The window around the pages: title bar, server status, the Server Actions button and the page list |
 | `src/BdsManager/Ore.cs` | The look of the app: colours, fonts, drawing helpers, windows and menus |
 | `src/BdsManager/Ore*.cs` | The controls drawn in that look: buttons, switches, text boxes, lists, sections, messages, icons and the scenery |
 | `src/BdsManager/Fonts` | Pixelify Sans and Jersey 10, with their licences |
@@ -714,7 +796,12 @@ Run `BDS-Manager.exe --minimized` to start it in the tray. Add `--start-server` 
 | `src/BdsManager/MainForm.PreviewServer.cs`, `PreviewServers.cs` | Preview servers: creating an instance for a Minecraft Preview world, and telling the two kinds apart |
 | `src/BdsManager/MainForm.Addons.cs` | The Add-ons page: importing packs, load order and removing packs |
 | `src/BdsManager/AddonPacks.cs` | Reads pack manifests, extracts `.mcaddon` / `.mcpack` files, and reads and writes `world_resource_packs.json` / `world_behavior_packs.json` |
-| `src/BdsManager/MainForm.Router.cs` | The router section of the Public Access page: what to forward, the steps, help and the warning |
+| `src/BdsManager/MainForm.Adapters.cs`, `NetworkAdapters.cs` | The network adapters of this PC, and the one chosen for each instance |
+| `src/BdsManager/MainForm.SeveralAdapters.cs` | The switch that lets each instance use its own network interface, and going back to the default one |
+| `src/BdsManager/MainForm.AdapterUse.cs`, `InstanceNetwork.cs` | What that choice does: the check before a start, the addresses for the router, and the network settings in backups |
+| `src/BdsManager/IpChange.cs`, `IpSettingsDialog.cs` | Sets a static IP address or DHCP, and puts the earlier settings back if they aren't kept |
+| `src/BdsManager/ConnectionTest.cs`, `ConnectionWindow.cs` | Tests the connection of an adapter |
+| `src/BdsManager/MainForm.Router.cs` | The router section of the Network Settings page: what to forward, the steps, help and the warning |
 | `src/BdsManager/MainForm.About.cs` | The About page: overview of BDS Manager, the server, the world, the network and this PC |
 | `src/BdsManager/LiveScroll.cs` | Scrolling areas that move while the scroll bar is dragged, also over Remote Desktop |
 | `src/BdsManager/AboutInfo.cs` | Opens a file in a text editor, and reads facts about this PC for the About page |

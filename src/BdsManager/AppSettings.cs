@@ -3,12 +3,60 @@ namespace BdsManager;
 /// <summary>Settings remembered between runs, stored in settings.json in the Data folder next to BDS-Manager.exe.</summary>
 public sealed class AppSettings
 {
+    /// <summary>The settings of BDS Manager itself: one set, shared by the settings of every instance that runs.</summary>
+    private sealed class AppWideValues
+    {
+        public List<Instance>? Instances;
+        public List<string> HiddenInstances = [];
+        public List<string> BackupsLeft = [];
+        public string Language = "";
+        public List<string> PreviewServers = [];
+        public int LogDays = 30;
+        public bool PlayerHistoryFromLogs;
+        public bool CheckForAppUpdates = true;
+        public DateTime? LastAppUpdateCheck;
+        public List<string> OpenSections = [];
+        public List<string> ClosedSections = [];
+        public List<string> PausedMetrics = [MetricsPanel.Storage];
+        public bool DarkConsole = true;
+        public int? FirewallTcpPort;
+        public string? FirewallUdpPorts;
+        public string? FirewallProgram;
+        public DateTime? FirewallUpdated;
+        public List<string> StartAfterUpdate = [];
+        public bool AutoStartChosen;
+        public bool MetricsOn;
+        public bool? UseWindowsFirewall;
+        public bool ToldFirewallOff;
+        public bool PublicIpsKept;
+        public DateTime? LastPublicIpCheck;
+        public bool ShowPortsAtStart = true;
+        public bool BackupNetworkSettings;
+        public bool? SeveralAdapters;
+        public List<BackupStrategy>? BackupStrategies;
+        public string? BackupsFolder;
+        public DiscordSettings SharedDiscord = new();
+    }
+
+    private AppWideValues _wide = new();
+    private AppSettings? _main;
+
+    /// <summary>
+    /// For an instance that isn't open: makes these the settings of that instance, next to those of the open one in
+    /// <paramref name="main"/>. What is app-wide is the same for both.
+    /// </summary>
+    public AppSettings For(Instance instance, AppSettings main)
+    {
+        (_main, _wide, ServerDirectory) = (main, main._wide, instance.Folder);
+        return this;
+    }
+
     [AppWide]
     public string? ServerDirectory { get; set; }
 
     /// <summary>Every instance BDS Manager knows. Null in settings from before there were instances.</summary>
     [AppWide]
-    public List<Instance>? Instances { get; set; }
+    public List<Instance>? Instances { get => _wide.Instances; set => _wide.Instances = value; }
 
     /// <summary>The loaded instance.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
@@ -16,22 +64,22 @@ public sealed class AppSettings
 
     /// <summary>Servers in the Instances folder that the user took off the list: they aren't listed again until they are opened or added.</summary>
     [AppWide]
-    public List<string> HiddenInstances { get; set; } = [];
+    public List<string> HiddenInstances { get => _wide.HiddenInstances; set => _wide.HiddenInstances = value; }
 
     /// <summary>World folders in "world_backups" that the user chose to leave where they are, instead of giving them to an instance.</summary>
     [AppWide]
-    public List<string> BackupsLeft { get; set; } = [];
+    public List<string> BackupsLeft { get => _wide.BackupsLeft; set => _wide.BackupsLeft = value; }
 
     /// <summary>The language: the name of a file in Data\languages without .json. Empty: the language of Windows.</summary>
     [AppWide]
-    public string Language { get; set; } = "";
+    public string Language { get => _wide.Language; set => _wide.Language = value; }
 
     /// <summary>Version last installed into <see cref="ServerDirectory"/> by this utility (or detected).</summary>
     public string? InstalledVersion { get; set; }
 
     /// <summary>The server folders with the Preview version of the server (see <see cref="BdsManager.PreviewServers"/>).</summary>
     [AppWide]
-    public List<string> PreviewServers { get; set; } = [];
+    public List<string> PreviewServers { get => _wide.PreviewServers; set => _wide.PreviewServers = value; }
 
     /// <summary>
     /// "Check for updates automatically" on the Server page: when on, minecraft.net is checked each time BDS Manager
@@ -70,7 +118,10 @@ public sealed class AppSettings
         set => _autoInstallQuietTime = DurationSetting.Normalize(value, DefaultAutoInstallQuietTime, MinQuietMinutes);
     }
 
-    /// <summary>Start the server again when it stops unexpectedly. Off by default.</summary>
+    /// <summary>
+    /// "Auto start": start the server again when it stops unexpectedly, and when BDS Manager starts with Windows. Off by
+    /// default. (The name is from before it was also about Windows, so the choice carries over.)
+    /// </summary>
     public bool RestartAfterCrash { get; set; }
 
     /// <summary>Restart the server every day at <see cref="DailyRestartMinute"/>. Off by default.</summary>
@@ -105,22 +156,22 @@ public sealed class AppSettings
 
     /// <summary>For how many days the daily log files are kept; 0 for no limit.</summary>
     [AppWide]
-    public int LogDays { get; set; } = 30;
+    public int LogDays { get => _wide.LogDays; set => _wide.LogDays = value; }
 
     /// <summary>The histories were filled from the log files, which is done once.</summary>
     [AppWide]
-    public bool PlayerHistoryFromLogs { get; set; }
+    public bool PlayerHistoryFromLogs { get => _wide.PlayerHistoryFromLogs; set => _wide.PlayerHistoryFromLogs = value; }
 
     /// <summary>When minecraft.net was last checked successfully (automatically or by Check for Updates).</summary>
     public DateTime? LastUpdateCheck { get; set; }
 
     /// <summary>"Automatic updates" on the About page: look for a new BDS Manager on GitHub at start-up and every 24 hours. On by default.</summary>
     [AppWide]
-    public bool CheckForAppUpdates { get; set; } = true;
+    public bool CheckForAppUpdates { get => _wide.CheckForAppUpdates; set => _wide.CheckForAppUpdates = value; }
 
     /// <summary>When GitHub was last checked successfully for a new BDS Manager.</summary>
     [AppWide]
-    public DateTime? LastAppUpdateCheck { get; set; }
+    public DateTime? LastAppUpdateCheck { get => _wide.LastAppUpdateCheck; set => _wide.LastAppUpdateCheck = value; }
 
     /// <summary>Folder chosen for backups; a "world_backups" folder is created inside it. Null means BDS Manager's Data folder (before 2.1 it meant the server folder; existing backups there are kept by setting this to the server folder).</summary>
     public string? BackupLocation { get; set; }
@@ -140,22 +191,40 @@ public sealed class AppSettings
 
     /// <summary>The sections of the Server and About pages that the user folded out (see MainForm.Sections.cs).</summary>
     [AppWide]
-    public List<string> OpenSections { get; set; } = [];
+    public List<string> OpenSections { get => _wide.OpenSections; set => _wide.OpenSections = value; }
 
     /// <summary>Those that are open at first, and that the user folded in.</summary>
     [AppWide]
-    public List<string> ClosedSections { get; set; } = [];
+    public List<string> ClosedSections { get => _wide.ClosedSections; set => _wide.ClosedSections = value; }
 
-    /// <summary>The cards of Server Metrics that are paused (see MetricCard).</summary>
+    /// <summary>BDS Manager makes and checks rules in the Windows Firewall. Null until the user chose: then it does if that is the firewall of this PC.</summary>
     [AppWide]
-    public List<string> PausedMetrics { get; set; } = [];
+    public bool? UseWindowsFirewall { get => _wide.UseWindowsFirewall; set => _wide.UseWindowsFirewall = value; }
+
+    /// <summary>The user was told that the Windows Firewall is off; told again only after it was on in between.</summary>
+    [AppWide]
+    public bool ToldFirewallOff { get => _wide.ToldFirewallOff; set => _wide.ToldFirewallOff = value; }
+
+    /// <summary>Server Metrics is on. Off by default: then nothing is measured at all.</summary>
+    [AppWide]
+    public bool MetricsOn { get => _wide.MetricsOn; set => _wide.MetricsOn = value; }
+
+    /// <summary>The cards of this instance on the Server Metrics page that the user resumed. They begin paused, so they take nothing.</summary>
+    public List<string> FollowedMetrics { get; set; } = [];
+
+    /// <summary>The section of this instance on the Server Metrics page is folded in.</summary>
+    public bool MetricsFolded { get; set; }
+
+    /// <summary>The cards for all instances together that are paused. The storage at first: that reads the size of every file.</summary>
+    [AppWide]
+    public List<string> PausedMetrics { get => _wide.PausedMetrics; set => _wide.PausedMetrics = value; }
 
     /// <summary>
     /// The activity and server console colours: true (the default) for white text on black, false for the usual
     /// black text on white. Set with the Dark console box under the console.
     /// </summary>
     [AppWide]
-    public bool DarkConsole { get; set; } = true;
+    public bool DarkConsole { get => _wide.DarkConsole; set => _wide.DarkConsole = value; }
 
     public DateTime? LastBackup { get; set; }
     /// <summary>The same for the worlds of a Preview server, from before there were instances. Read only, to bring it across.</summary>
@@ -168,30 +237,79 @@ public sealed class AppSettings
     public string? LocalUdpPorts { get; set; }
 
     /// <summary>
-    /// "Keep the public IP up to date automatically" on the Public Access page: when on, the public IP is looked up each
+    /// "Keep the public IP up to date automatically" on the Network Settings page: when on, the public IP is looked up each
     /// time BDS Manager starts and every 24 hours, and server-public-ip is updated silently if it changed.
-    /// Off by default; when off, server-public-ip is never changed automatically (the About page still looks the IP up to show it).
+    /// On by default; when off, server-public-ip is never changed automatically (the About page still looks the IP up to show it).
     /// </summary>
-    public bool AutoUpdatePublicIp { get; set; }
+    public bool AutoUpdatePublicIp { get; set; } = true;
 
-    /// <summary>Whether the public IP on the Public Access page is IPv6 rather than IPv4 (the default). server-public-ip holds one address.</summary>
+    /// <summary>Whether the public IP on the Network Settings page is IPv6 rather than IPv4 (the default). server-public-ip holds one address.</summary>
     public bool PublicIpV6 { get; set; }
 
-    /// <summary>When the public IP was last looked up automatically.</summary>
-    public DateTime? LastPublicIpCheck { get; set; }
+    /// <summary>The network adapter chosen for this instance (its GUID): the only one players can join through. Null for the one Windows uses, and players can join through all of them.</summary>
+    public string? NetworkAdapter { get; set; }
 
-    /// <summary>Ports in the firewall rules BDS Manager last created, and when. This PC has one set of them, for the program they name.</summary>
+    /// <summary>What that adapter was called, for when it isn't in the PC any more.</summary>
+    public string? NetworkAdapterName { get; set; }
+
+    /// <summary>The address that adapter last had: if it gets another one, the router needs to know.</summary>
+    public string? NetworkAdapterIp { get; set; }
+
+    /// <summary>When the public IP was last looked up automatically: once for all instances.</summary>
     [AppWide]
-    public int? FirewallTcpPort { get; set; }
+    public DateTime? LastPublicIpCheck { get => _wide.LastPublicIpCheck; set => _wide.LastPublicIpCheck = value; }
+
+    /// <summary>False until <see cref="AutoUpdatePublicIp"/> was turned on for the instances from before 4.1, where it was off at first.</summary>
+    [AppWide]
+    public bool PublicIpsKept { get => _wide.PublicIpsKept; set => _wide.PublicIpsKept = value; }
+
+    /// <summary>The instances whose servers ran when BDS Manager closed to update itself: they are started again.</summary>
+    [AppWide]
+    public List<string> StartAfterUpdate { get => _wide.StartAfterUpdate; set => _wide.StartAfterUpdate = value; }
+
+    /// <summary>False until it was settled which servers start with Windows: before 4.1 that was always the default instance.</summary>
+    [AppWide]
+    public bool AutoStartChosen { get => _wide.AutoStartChosen; set => _wide.AutoStartChosen = value; }
+
+    /// <summary>Show the ports of a server each time the user starts it.</summary>
+    [AppWide]
+    public bool ShowPortsAtStart { get => _wide.ShowPortsAtStart; set => _wide.ShowPortsAtStart = value; }
+
+    /// <summary>World backups also have the network settings of their instance (see <see cref="InstanceNetwork"/>), and a restore offers to bring them back. Off by default.</summary>
+    [AppWide]
+    public bool BackupNetworkSettings { get => _wide.BackupNetworkSettings; set => _wide.BackupNetworkSettings = value; }
+
+    /// <summary>Instances can have a network interface of their own. If not, all use the default one. Null until BDS Manager has settled it.</summary>
+    [AppWide]
+    public bool? SeveralAdapters { get => _wide.SeveralAdapters; set => _wide.SeveralAdapters = value; }
+
+    /// <summary>How worlds are backed up: the first is the default one. Null until version 4 has made it from the settings before it.</summary>
+    [AppWide]
+    public List<BackupStrategy>? BackupStrategies { get => _wide.BackupStrategies; set => _wide.BackupStrategies = value; }
+
+    /// <summary>The folder that holds "world_backups" with the backups of all instances. Null for the Data folder.</summary>
+    [AppWide]
+    public string? BackupsFolder { get => _wide.BackupsFolder; set => _wide.BackupsFolder = value; }
+
+    /// <summary>The Discord webhook and the choice of messages that every instance can use.</summary>
+    [AppWide]
+    public DiscordSettings SharedDiscord { get => _wide.SharedDiscord; set => _wide.SharedDiscord = value ?? new(); }
+
+    /// <summary>The firewall rules BDS Manager last made for this instance.</summary>
+    public FirewallSet? Firewall { get; set; }
+
+    /// <summary>From before version 4, when this PC had one set of firewall rules. Kept for going back to such a version.</summary>
+    [AppWide]
+    public int? FirewallTcpPort { get => _wide.FirewallTcpPort; set => _wide.FirewallTcpPort = value; }
 
     [AppWide]
-    public string? FirewallUdpPorts { get; set; }
+    public string? FirewallUdpPorts { get => _wide.FirewallUdpPorts; set => _wide.FirewallUdpPorts = value; }
 
     [AppWide]
-    public string? FirewallProgram { get; set; }
+    public string? FirewallProgram { get => _wide.FirewallProgram; set => _wide.FirewallProgram = value; }
 
     [AppWide]
-    public DateTime? FirewallUpdated { get; set; }
+    public DateTime? FirewallUpdated { get => _wide.FirewallUpdated; set => _wide.FirewallUpdated = value; }
 
     /// <summary>
     /// Players seen joining the server while BDS Manager ran it (or found in allowlist.json), XUID → gamertag.
@@ -299,7 +417,11 @@ public sealed class AppSettings
 
     public static AppSettings Load() => Store.Load();
 
-    public void Save() => Store.Save(this);
+    public void Save()
+    {
+        if (_main == null) Store.Save(this);
+        else Store.SaveBeside(this, _main);
+    }
 }
 
 public static class DataMigration

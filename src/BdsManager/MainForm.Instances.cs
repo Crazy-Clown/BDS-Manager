@@ -1,17 +1,15 @@
 namespace BdsManager;
 
 // BDS Instance Manager, at the top of the Server page: creating, opening and managing instances. One instance is open
-// at a time; every page shows that one.
+// at a time, which is the one the pages show. The servers of the others keep running (see MainForm.Running.cs).
 public sealed partial class MainForm
 {
     private readonly OreButton _newInstanceButton = new() { Text = T("New Instance"), AutoSize = true, Kind = ButtonKind.Primary };
-    private readonly OreButton _openInstanceButton = new() { Text = T("Open Instance"), AutoSize = true, Kind = ButtonKind.Caution };
     private readonly OreButton _manageInstancesButton = new() { Text = T("Manage Instances"), AutoSize = true };
     private bool _showingInstance;  // the controls are being filled with the settings of another instance
-    private bool _backupsToSort;    // some old backups wait for an answer about whose they are
 
     private static SettingsStore Store => AppSettings.Store;
-    private List<Instance> AllInstances => _settings.Instances ??= [];
+    private List<Instance> AllInstances => _main.Instances ??= [];
 
     /// <summary>At start-up, before any settings are used: brings settings from before there were instances across, and looks for new instances.</summary>
     private List<string> LoadInstances()
@@ -19,21 +17,36 @@ public sealed partial class MainForm
         var log = new List<string>();
         try
         {
-            log.AddRange(Store.Upgrade(_settings));
-            log.AddRange(Store.FollowMoved(_settings)); // before looking for new ones, or a moved one would be listed twice
-            if (Instances.Discover(AllInstances, AppSettings.InstancesDirectory, _settings.HiddenInstances)) _settings.Save();
+            log.AddRange(Store.Upgrade(_main));
+            log.AddRange(Store.UpgradeToSeveral(_main));
+            log.AddRange(Store.FollowMoved(_main)); // before looking for new ones, or a moved one would be listed twice
+            if (Instances.Discover(AllInstances, AppSettings.InstancesDirectory, _main.HiddenInstances))
+            {
+                InstanceColours.Assign(AllInstances);
+                _main.Save();
+            }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { log.Add($"The list of instances could not be saved: {ex.Message}"); }
+        if (_main.BackupStrategies is not { Count: > 0 }) _main.BackupStrategies = [BackupStrategies.From(_main, T("Normal"))];
         return log;
     }
 
     private void FindNewInstances()
     {
-        var before = ServerDirectory;
-        try { foreach (var line in Store.FollowMoved(_settings)) Log(line); }
+        var before = _main.ServerDirectory;
+        IReadOnlyList<string> moved = [];
+        try
+        {
+            moved = Store.FollowMoved(_main);
+            foreach (var line in moved) Log(line);
+        }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Log($"A moved instance could not be updated: {ex.Message}"); }
-        if (ServerDirectory != before) ShowInstance();
-        if (Instances.Discover(AllInstances, AppSettings.InstancesDirectory, _settings.HiddenInstances)) SaveSettings();
+        if (moved.Count > 0) TidyRuns();
+        if (_main.ServerDirectory != before) ShowInstance();
+        if (!Instances.Discover(AllInstances, AppSettings.InstancesDirectory, _main.HiddenInstances)) return;
+        InstanceColours.Assign(AllInstances);
+        SaveSettings();
+        ShowInstanceList();
     }
 
     // ───────────────────────────── Moved instances ─────────────────────────────
@@ -92,23 +105,19 @@ public sealed partial class MainForm
     {
         if (_busy || _startChecking) return;
         var from = instance.Folder;
-        var otherOpen = instance != _settings.CurrentInstance && Instances.Find(AllInstances, folder) is { } other && other == _settings.CurrentInstance;
+        var other = Instances.Find(AllInstances, folder) is { } found && found != instance ? found : null;
+        var otherOpen = other != null && other == _main.CurrentInstance;
         try
         {
-            if (otherOpen)
-            {
-                if (!ConfirmPlayerChanges() || !await ConfirmNetworkChangesAsync()) return;
-                if (_server.IsRunning)
-                {
-                    SetBusy(true);
-                    try { if (!await StopServerAsync(T($"Opening the instance \"{instance.Name}\""))) return; }
-                    finally { SetBusy(false); }
-                }
-            }
-            Store.Relocate(_settings, instance, folder);
+            if (otherOpen && !ConfirmPlayerChanges()) return;
+            // The other one is taken off the list, so its server can't go on under that name.
+            if (other != null && RunOf(other).Server.IsRunning && !await ForAsync(RunOf(other), () => StopServerAsync(T($"Opening the instance \"{instance.Name}\"")))) return;
+            Store.Relocate(_main, instance, folder);
+            TidyRuns();
             Log($"The instance \"{instance.Name}\" is in {folder} now (it was in {from}).");
             if (otherOpen) UseServerFolder(folder); // it was open under its other name
-            else if (instance == _settings.CurrentInstance) ShowInstance();
+            else if (instance == _main.CurrentInstance) ShowInstance();
+            else ShowInstanceList();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -122,28 +131,54 @@ public sealed partial class MainForm
     /// <summary>Opens the instance in <paramref name="folder"/> (added to the list if it's new) and shows it on every page. Null: none is open.</summary>
     private void UseServerFolder(string? folder, string? name = null)
     {
-        Store.Open(_settings, folder, name);
-        ShowInstance();
-        if (folder != null) Log($"Opened the instance \"{_settings.CurrentInstance?.Name}\" in {folder}");
+        // What goes on in the window goes on with the instance that is opened for it.
+        var (before, moveBusy) = (Open, AtHand.Value == null && Open.Busy && Open.Backup == null);
+        For(null, () =>
+        {
+            LogDurationChange();
+            Store.Open(_main, folder, name);
+            foreach (var run in _runs.Values) run.Settings = null; // those of the one open before are in its file now
+            if (InstanceColours.Assign(AllInstances)) SaveSettings();
+            if (moveBusy && Open != before) (before.Busy, Open.Busy) = (false, true);
+            ShowInstance();
+            if (folder != null) Log($"Opened the instance \"{_main.CurrentInstance?.Name}\" in {folder}");
+        });
     }
 
-    /// <summary>After another instance was opened: nothing of the last one may stay behind.</summary>
-    private void ShowInstance()
+    private Instance? _shownEverywhere, _backupsFor, _networkFor;
+
+    /// <summary>The pages with a choice or a list of instances go along with the one that was opened: Discord, Backups and Network Settings.</summary>
+    private void FollowOpenInstance()
+    {
+        if (_main.CurrentInstance is not { } open || open == _shownEverywhere) return;
+        _shownEverywhere = open;
+        if (AllInstances.Count < 2) return;
+        _discordAll = false;
+        _backupsFor = _networkFor = open; // once their list is read, or their page is opened
+    }
+
+    /// <summary>An instance was chosen in a list on one of the pages: the other pages show it too, if it can be opened now.</summary>
+    private void FollowChoice(Instance chosen)
+    {
+        if (chosen == _main.CurrentInstance || OpenBlocked || !Instances.HasServer(chosen.Folder)) return;
+        BeginInvoke(async () => await ForAsync(null, () => ShowInstanceAsync(chosen))); // once the list has closed
+    }
+
+    /// <summary>After another instance was opened: every page shows that one. What goes on with its server is in its InstanceRun already.</summary>
+    private void ShowInstance() => For(null, ShowOpenInstance);
+
+    private void ShowOpenInstance()
     {
         if (ServerDirectory is { } folder && DetectInstalledVersion(folder) is { } version) _settings.InstalledVersion = version;
         // Preview servers and full releases have their own updates.
         if (_latest?.Preview != ServerIsPreview) _latest = null;
-        _autoInstallTarget = null;
-        _autoInstallNotBefore = default;
-        _externalServerNoted = false;
-        _updateOfferWaiting = _firewallRepairWaiting = false;
-        _lastOffer = null;
-        _lastAutoCheckAttempt = null;
-        _loadedWorld = null;
-        _pending = null;
-        FindPendingDownload();
+        if (_pending?.Release.Preview != ServerIsPreview) _pending = null;
+        if (_pending == null) FindPendingDownload();
+        if (_latest == null && _releases.TryGetValue(ServerIsPreview, out var known)) _latest = known.Release;
         SaveSettings();
-        LogDurationChange();
+        _updateButton.Enabled = _trayUpdate.Enabled = _installPendingButton.Enabled = _trayInstallPending.Enabled = !_busy; // a backup of it may be running
+        ShowConsole();
+        FollowOpenInstance();
 
         // The settings are loaded already, so a control that gets the same value saves nothing.
         _showingInstance = true;
@@ -155,43 +190,39 @@ public sealed partial class MainForm
             ShowDuration(_quietTimeValue, _quietTimeUnit, _settings.AutoInstallQuietTime, AppSettings.MinQuietMinutes);
             EnableUpdateSettings();
             ShowKeepRunning();
+            _discordInstance = _main.CurrentInstance;
             ShowDiscord();
-            ResetPerformance();
-            _autoBackupBox.Checked = _settings.AutoBackupEnabled;
-            _autoBackupMinutes.Value = Math.Clamp(_settings.AutoBackupMinutes, 5, 1440);
-            _keepBackups.Value = Math.Clamp(_settings.BackupsToKeep, 1, 999);
-            (_settings.IncrementalBackups ? _incrementalRadio : _fullRadio).Checked = true;
-            (_settings.PublicIpV6 ? _ipv6Radio : _ipv4Radio).Checked = true;
-            _autoPublicIpBox.Checked = _settings.AutoUpdatePublicIp;
             _playersPerWorldBox.Checked = _settings.PlayersPerWorld;
         }
         finally { _showingInstance = false; }
         OpenHistory();
         _aboutPublicIp = null; // it may be of the other kind
-        ShowIpPlaceholder();
-        ApplyBackupSchedule();
+        if (Here.NextBackup == null) ApplyBackupSchedule();
+        BuildNetworkSections();
+        SetStatus(T("Idle"));
         RefreshAll();
-        RefreshInternet(reset: true);
+        ShowInstanceList();
     }
 
-    /// <summary>Opens another instance, after stopping the server that runs. False if the user changed their mind or it didn't stop.</summary>
+    /// <summary>Opens another instance. Servers that run keep running. False if the user changed their mind or it can't be opened now.</summary>
     private async Task<bool> SwitchInstanceAsync(string folder)
     {
-        if (_busy || _startChecking) return false;
-        var name = Instances.Find(AllInstances, folder)?.Name ?? Path.GetFileName(Instances.Full(folder));
-        if (!ConfirmPlayerChanges() || !await ConfirmNetworkChangesAsync()) return false;
-        if (_server.IsRunning)
+        if (!SwitchInstance(folder)) return false;
+        await OfferFirewallForInstanceAsync(); // one without a server gets its rules when it is set up
+        return true;
+    }
+
+    /// <summary>True while something goes on in the window that another instance can't be opened for. A backup goes on by itself.</summary>
+    private bool OpenBlocked => Open.Busy && Open.Backup == null || Open.StartChecking || _none.Busy;
+
+    private bool SwitchInstance(string folder)
+    {
+        if (OpenBlocked)
         {
-            // With players online, stopping the server asks about them instead.
-            if (_players.OnlineNames.Count == 0 &&
-                Ask(T($"\"{_settings.CurrentInstance?.Name}\" is running. BDS Manager runs one server at a time.\n\nStop it safely and open \"{name}\"?")) != DialogResult.Yes) return false;
-            SetBusy(true);
-            try
-            {
-                if (!await StopServerAsync(T($"Opening the instance \"{name}\""))) return false;
-            }
-            finally { SetBusy(false); }
+            Info(T("Please wait for the current task to finish."));
+            return false;
         }
+        if (!ConfirmPlayerChanges()) return false;
         try { UseServerFolder(folder); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -199,8 +230,6 @@ public sealed partial class MainForm
             Error(T($"The instance could not be opened.\n\n{ex.Message}"));
             return false;
         }
-        SortBackups(ask: true);
-        await OfferFirewallForInstanceAsync(); // one without a server gets its rules when it is set up
         return true;
     }
 
@@ -211,23 +240,25 @@ public sealed partial class MainForm
     {
         if (_busy || _startChecking) return false;
         FindNewInstances();
-        using var dialog = new NewInstanceDialog(AllInstances, AppSettings.InstancesDirectory, _appIcon, _settings.CurrentInstance?.Name);
+        await ReadAdaptersNowAsync();
+        using var dialog = new NewInstanceDialog(AllInstances, AppSettings.InstancesDirectory, _appIcon, _settings.CurrentInstance?.Name, interfaces: InterfaceChoices());
         if (dialog.ShowDialog(this) != DialogResult.OK) return false;
         if (dialog.OpenExisting) await OpenInstanceAsync();
-        else await SetUpInstanceAsync(dialog.Folder, dialog.InstanceName, dialog.Preview);
+        else await SetUpInstanceAsync(dialog.Folder, dialog.InstanceName, dialog.Preview, dialog.Adapter);
         return true;
     }
 
     /// <summary>
-    /// Downloads a server, installs it in a new folder and opens it. It is downloaded before anything is stopped or
-    /// changed, and if installing it fails, BDS Manager goes back to the instance it had. True if it is ready.
+    /// Downloads a server, installs it in a new folder and opens it. It is downloaded before anything is changed, and if
+    /// installing it fails, BDS Manager goes back to the instance it had. Servers that run keep running. True if it is ready.
     /// </summary>
+    /// <param name="adapter">The network interface chosen for it; null for the default one.</param>
     /// <param name="forImport">A world is imported into it next, so there is no message about what to do with it.</param>
-    private async Task<bool> SetUpInstanceAsync(string folder, string name, bool preview, bool forImport = false)
+    private async Task<bool> SetUpInstanceAsync(string folder, string name, bool preview, NetworkAdapter? adapter, bool forImport = false)
     {
-        if (_busy || !ConfirmPlayerChanges() || !await ConfirmNetworkChangesAsync()) return false;
+        if (_busy || !ConfirmPlayerChanges()) return false;
         var old = ServerDirectory;
-        bool switched = false, wasRunning = false, started = false;
+        bool switched = false, started = false;
         ServerRelease? installed = null;
         string? problem = null;
         await RunUpdateOperationAsync(async () =>
@@ -235,17 +266,9 @@ public sealed partial class MainForm
             try
             {
                 SetStatus(T("Checking minecraft.net for the latest version…"), marquee: true);
-                var release = await UpdateChecker.GetLatestAsync(Http, preview);
+                var release = await LookUpReleaseAsync(preview, SharedAnswer);
                 var zipPath = await DownloadReleaseAsync(release);
-                Directory.CreateDirectory(folder); // fails here if it can't be written to, before the server is stopped
-
-                wasRunning = _server.IsRunning;
-                if (old != null && !await EnsureServerStoppedAsync(old, T($"Opening the instance \"{name}\"")))
-                {
-                    Log($"Creating the instance \"{name}\" cancelled: the server is still running.");
-                    SetStatus(T("Idle"));
-                    return;
-                }
+                Directory.CreateDirectory(folder); // fails here if it can't be written to, before anything is changed
                 switched = true;
                 SetPreviewServer(folder, preview);
                 UseServerFolder(folder, name);
@@ -253,6 +276,11 @@ public sealed partial class MainForm
                 _latest = release;
                 await InstallPackageAsync(release, zipPath, folder);
                 installed = release;
+                if (_main.CurrentInstance is { } made)
+                {
+                    For(RunOf(made), () => UseAdapter(adapter)); // before its ports, public IP and firewall rules, which depend on it
+                    await SetUpNetworkAsync(made);
+                }
                 RefreshAll();
                 // Set before its first run, so Windows doesn't ask about it.
                 await SetFirewallForNewServerAsync();
@@ -279,13 +307,14 @@ public sealed partial class MainForm
         {
             SetPreviewServer(folder, false);
             UseServerFolder(old);
-            if (Instances.Find(AllInstances, folder) is { } failed) Store.Remove(_settings, [failed]);
+            if (Instances.Find(AllInstances, folder) is { } failed) Store.Remove(_main, [failed]);
+            TidyRuns();
+            ShowInstanceList();
         }
         DeleteIfEmpty(folder);
         if (problem != null)
             Error(T($"The instance \"{name}\" could not be set up.\n\n{problem}") +
-                  (switched && _settings.CurrentInstance is { } back ? "\n\n" + T($"\"{back.Name}\" is open again.") : ""));
-        if (wasRunning && !_server.IsRunning) StartServer(interactive: false);
+                  (switched && _main.CurrentInstance is { } back ? "\n\n" + T($"\"{back.Name}\" is open again.") : ""));
         return false;
     }
 
@@ -300,20 +329,43 @@ public sealed partial class MainForm
 
     // ───────────────────────────── Open Instance ─────────────────────────────
 
-    private InstanceRow Describe(Instance instance) => new(instance.Name, instance.Folder, PreviewServers.Contains(_settings.PreviewServers, instance.Folder),
-        DetectInstalledVersion(instance.Folder) ?? (instance == _settings.CurrentInstance ? _settings : Store.ReadInstance(instance)).InstalledVersion,
-        instance.Created, instance == _settings.CurrentInstance);
+    private InstanceRow Describe(Instance instance)
+    {
+        var info = InfoOf(instance);
+        return new InstanceRow(instance.Name, instance.Folder, PreviewServers.Contains(_main.PreviewServers, instance.Folder),
+            DetectInstalledVersion(instance.Folder) ?? For(RunOf(instance), () => _settings.InstalledVersion), instance.Created, info.IsOpen)
+        {
+            Colour = info.Colour, ColourNumber = instance.Colour ?? -1, Tags = [.. instance.Tags], Running = info.Running, State = info.State, StateColour = info.StateColour,
+            Tcp = info.Tcp, Udp = info.Udp, Process = info.Process, Update = info.Update != null,
+        };
+    }
 
     /// <summary>Shown at once when the window opens again, until they are measured again.</summary>
     private readonly Dictionary<string, long> _instanceSizes = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>The window with the instances: the open one first, then the ones opened last.</summary>
+    /// <summary>The instances for the windows: the open one first, then the ones opened last.</summary>
+    private List<InstanceRow> DescribeAll() =>
+        [.. AllInstances.OrderByDescending(i => i == _main.CurrentInstance).ThenByDescending(i => i.LastOpened ?? DateTime.MinValue)
+            .ThenBy(i => i.Name, StringComparer.CurrentCultureIgnoreCase).Select(Describe)];
+
     private InstancesDialog InstancesWindow(bool manage, string? select)
     {
         FindNewInstances();
-        var rows = AllInstances.OrderByDescending(i => i == _settings.CurrentInstance).ThenByDescending(i => i.LastOpened ?? DateTime.MinValue)
-            .ThenBy(i => i.Name, StringComparer.CurrentCultureIgnoreCase).Select(Describe).ToList();
-        return new InstancesDialog(rows, manage, AppSettings.InstancesDirectory, _appIcon, select, _instanceSizes, ConfirmDeleteInstance);
+        foreach (var instance in AllInstances) For(RunOf(instance), FindExternal); // servers started outside BDS Manager
+        return new InstancesDialog(DescribeAll(), manage, AppSettings.InstancesDirectory, _appIcon, select, _instanceSizes, ConfirmDeleteInstance)
+        {
+            Refreshed = DescribeAll,
+            SetColour = (row, colour) => { if (Instances.Find(AllInstances, row.Folder) is { } instance) SetInstanceColour(instance, colour); },
+            SetTags = (row, tags) => { if (Instances.Find(AllInstances, row.Folder) is { } instance) SetInstanceTags(instance, tags); },
+        };
+    }
+
+    private void SetInstanceTags(Instance instance, List<string> tags)
+    {
+        if (instance.Tags.SequenceEqual(tags)) return;
+        instance.Tags = tags;
+        SaveSettings();
+        ShowInstanceList();
     }
 
     /// <summary>Shows Open Instance or Manage Instances until an instance is chosen to open, which is returned, or the window is closed.</summary>
@@ -346,17 +398,15 @@ public sealed partial class MainForm
                     }
                     break;
                 case InstancesDialog.Choice.Rename:
-                    if (Instances.Find(AllInstances, folder) is { } named) RenameInstance(named);
+                    if (Instances.Find(AllInstances, folder) is { } named) await RenameInstanceAsync(named);
                     select = folder;
                     break;
                 case InstancesDialog.Choice.Duplicate:
                     select = Instances.Find(AllInstances, folder) is { } source && await DuplicateInstanceAsync(source) is { } copied ? copied : folder;
                     break;
-                case InstancesDialog.Choice.Add:
-                    try { Store.Add(_settings, folder); }
-                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Error(T($"The list of instances could not be changed.\n\n{ex.Message}")); }
-                    select = folder;
-                    break;
+                case InstancesDialog.Choice.Network:
+                    if (Instances.Find(AllInstances, folder) is { } networked) ShowNetworkOf(networked);
+                    return null;
                 default:
                     if (Instances.Find(AllInstances, folder) is { } instance && !await DeleteInstanceAsync(instance, files: action == InstancesDialog.Choice.DeleteFiles)) select = folder;
                     break;
@@ -366,7 +416,7 @@ public sealed partial class MainForm
 
     private async Task OpenInstanceAsync()
     {
-        if (_busy || _startChecking) return;
+        if (OpenBlocked) return;
         if (await ChooseInstanceAsync(manage: false) is { } folder) await OpenInstanceAsync(folder);
     }
 
@@ -403,7 +453,7 @@ public sealed partial class MainForm
             SetStatus(T("Checking minecraft.net for the latest version…"), marquee: true);
             for (var asked = false; ; asked = true)
             {
-                var latest = await UpdateChecker.GetLatestAsync(Http, ServerIsPreview);
+                var latest = await LookUpReleaseAsync(ServerIsPreview, SharedAnswer);
                 if (_busy || ServerDirectory != folder) return; // another one was opened, or something was started meanwhile
                 _latest = latest;
                 _settings.LastUpdateCheck = DateTime.Now;
@@ -437,9 +487,10 @@ public sealed partial class MainForm
     // ───────────────────────────── Renaming and duplicating ─────────────────────────────
 
     /// <summary>Asks for another name for an instance until it can be used, or the question is cancelled.</summary>
-    private void RenameInstance(Instance instance)
+    private async Task RenameInstanceAsync(Instance instance)
     {
-        if (_busy || _startChecking) return;
+        var run = RunOf(instance);
+        if (run.Busy || run.StartChecking) return;
         var old = instance.Name;
         var input = new PromptInput(T("New name:"), 80) { Text = old };
         for (string? problem = null; ;)
@@ -448,7 +499,7 @@ public sealed partial class MainForm
             if (Prompt.Show(this, new TaskDialogPage
             {
                 Heading = T($"Rename the instance \"{old}\""),
-                Text = problem ?? T("Its settings, player history and backups stay with it. The server's folder on the drive keeps its name."),
+                Text = problem ?? T("Its settings, player history and backups stay with it, and the folder with its backups gets the new name too. The server's folder on the drive keeps its name."),
                 Icon = problem == null ? TaskDialogIcon.Information : TaskDialogIcon.Warning,
                 Buttons = { rename, TaskDialogButton.Cancel },
                 DefaultButton = rename,
@@ -459,13 +510,21 @@ public sealed partial class MainForm
             if ((problem = Instances.NameProblem(AllInstances, name, instance)) != null) continue;
             try
             {
-                Store.Rename(_settings, instance, name);
-                if (instance == _settings.CurrentInstance)
-                {
-                    _history?.MovedTo(Store.FolderOf(instance));
-                    RefreshAll();
-                }
+                Store.Rename(_main, instance, name);
+                run.History?.MovedTo(Store.FolderOf(instance));
                 Log($"The instance \"{old}\" is called \"{name}\" now.");
+                try
+                {
+                    InstanceBackups.FollowName(BackupLocation, instance, AllInstances);
+                    SaveSettings();
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    Log($"The folder with the backups of \"{name}\" keeps its old name \"{instance.BackupFolder}\": {ex.Message}");
+                }
+                For(null, RefreshAll);
+                ShowInstanceList();
+                await OfferFirewallRenameAsync(instance);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
@@ -480,7 +539,9 @@ public sealed partial class MainForm
     /// Copies an instance with its server, worlds and settings to a new one, which isn't opened. If it is running, it is
     /// stopped for the copy and started again. Returns the folder of the copy; null if there is none.
     /// </summary>
-    private async Task<string?> DuplicateInstanceAsync(Instance source)
+    private Task<string?> DuplicateInstanceAsync(Instance source) => ForAsync(RunOf(source), () => DuplicateThisInstanceAsync(source));
+
+    private async Task<string?> DuplicateThisInstanceAsync(Instance source)
     {
         if (_busy || _startChecking) return null;
         var (name, from) = (source.Name, source.Folder);
@@ -490,8 +551,8 @@ public sealed partial class MainForm
             return null;
         }
         string target, copyName;
-        using (var dialog = new NewInstanceDialog(AllInstances, AppSettings.InstancesDirectory, _appIcon, null,
-                   copy: new CopySource(name, source == _settings.CurrentInstance && _server.IsRunning, stop => InstanceCopy.PlanFor(from, parts, stop).Size)))
+        using (var dialog = InstanceMark.OnTopOf(new NewInstanceDialog(AllInstances, AppSettings.InstancesDirectory, _appIcon, null,
+                   copy: new CopySource(name, _server.IsRunning, stop => InstanceCopy.PlanFor(from, parts, stop).Size)), (name, InstanceColours.Of(source))))
         {
             if (dialog.ShowDialog(this) != DialogResult.OK) return null;
             (target, copyName) = (dialog.Folder, dialog.InstanceName);
@@ -508,18 +569,21 @@ public sealed partial class MainForm
             // Looked at before the server is stopped, or it would be stopped for nothing.
             var size = await Task.Run(() => InstanceCopy.PlanFor(from, parts).Size);
             BackupTransfer.CheckSpace(target, size);
-            if (source == _settings.CurrentInstance && _server.IsRunning)
+            if (_server.IsRunning)
             {
                 if (!await StopServerAsync(T($"Duplicating the instance \"{name}\""))) return null;
                 restart = true;
             }
             if (!await StopExternalServersAsync(from)) return null;
 
-            window = new BackupProgressForm(T($"Duplicating \"{name}\""), T("Preparing the copy…"), T($"The copy is called \"{copyName}\"."), _appIcon, cancel.Cancel);
+            window = new BackupProgressForm(T($"Duplicating \"{name}\""), T("Preparing the copy…"), T($"The copy is called \"{copyName}\"."), _appIcon, cancel.Cancel, instance: (name, InstanceColours.Of(source)));
             window.Show(this);
             await Task.Run(() => InstanceCopy.Copy(InstanceCopy.PlanFor(from, parts, cancel.Token), target, window, cancel.Token));
-            Store.Duplicate(_settings, source, target, copyName);
+            var copy = Store.Duplicate(_main, source, target, copyName);
+            if (InstanceColours.Assign(AllInstances)) SaveSettings();
             Log($"Duplicated the instance \"{name}\" as \"{copyName}\" in {target} ({SystemSummary.FormatBytes(size)}).");
+            await SetUpNetworkAsync(copy);
+            ShowInstanceList();
             return target;
         }
         catch (OperationCanceledException)
@@ -545,16 +609,13 @@ public sealed partial class MainForm
 
     // ───────────────────────────── Deleting ─────────────────────────────
 
-    private string BackupLocationOf(Instance instance) =>
-        (instance == _settings.CurrentInstance ? _settings : Store.ReadInstance(instance)).BackupLocation ?? AppSettings.AppDataDirectory;
-
     /// <summary>What to delete to delete the server of an instance: never BDS Manager itself, other instances or backups. Null if it can't be deleted.</summary>
     private IReadOnlyList<string>? FilesToDelete(string folder)
     {
         string[] backups = [WorldBackup.FolderName, WorldBackup.PreviewFolderName];
         var keep = new List<string> { Environment.ProcessPath!, AppSettings.AppDataDirectory, AppSettings.InstancesDirectory };
         keep.AddRange(AllInstances.Select(i => i.Folder).Where(f => !Instances.Same(f, folder)));
-        keep.AddRange(AllInstances.Select(BackupLocationOf).Append(folder).SelectMany(place => backups.Select(b => Path.Combine(place, b))));
+        keep.AddRange(new[] { BackupLocation, folder }.SelectMany(place => backups.Select(b => Path.Combine(place, b))));
         try { return Instances.ToDelete(folder, keep); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
     }
@@ -570,7 +631,8 @@ public sealed partial class MainForm
     {
         var (name, folder) = (row.Name, row.Folder);
         var remove = new TaskDialogButton(T("Remove from List"));
-        var opened = row.Loaded ? "\n\n" + (_server.IsRunning ? T("It is running. BDS Manager stops it safely first.") : T("It is open now. Afterwards, no instance is open.")) : "";
+        var opened = Instances.Find(AllInstances, folder) is { } listedAs && RunOf(listedAs).Server.IsRunning ? "\n\n" + T("It is running. BDS Manager stops it safely first.")
+            : row.Loaded ? "\n\n" + T("It is open now. Afterwards, no instance is open.") : "";
         if (!Instances.HasServer(folder))
         {
             return Prompt.Show(owner, new TaskDialogPage
@@ -636,24 +698,35 @@ public sealed partial class MainForm
     /// </summary>
     private async Task<bool> DeleteInstanceAsync(Instance instance, bool files)
     {
+        var (name, program) = (instance.Name, Path.Combine(instance.Folder, ServerInstaller.ServerExe));
+        var rules = For(RunOf(instance), () => _settings.Firewall) != null;
+        var gone = await ForAsync(RunOf(instance), () => DeleteThisInstanceAsync(instance, files));
+        TidyRuns();
+        ShowInstance();
+        if (gone && files && rules) await OfferFirewallRemovalAsync(name, program);
+        return gone;
+    }
+
+    private async Task<bool> DeleteThisInstanceAsync(Instance instance, bool files)
+    {
         if (_busy || _startChecking) return false;
-        var (name, folder, open) = (instance.Name, instance.Folder, instance == _settings.CurrentInstance);
-        if (open && !files && (!ConfirmPlayerChanges() || !await ConfirmNetworkChangesAsync())) return false;
+        var run = Here;
+        var (name, folder, open) = (instance.Name, instance.Folder, instance == _main.CurrentInstance);
+        if (open && !files && !ConfirmPlayerChanges()) return false;
         SetBusy(true);
         try
         {
-            if (open && _server.IsRunning && !await StopServerAsync(T($"Deleting the instance \"{name}\""))) return false;
+            if (_server.IsRunning && !await StopServerAsync(T($"Deleting the instance \"{name}\""))) return false;
             if (files && !await StopExternalServersAsync(folder)) return false;
             if (files)
             {
-                SetStatus(T($"Deleting the instance \"{name}\""), marquee: true);
+                For(null, () => SetStatus(T($"Deleting the instance \"{name}\""), marquee: true));
                 if (open) UseServerFolder(null); // nothing of it is in use any more
                 foreach (var path in FilesToDelete(folder) ?? throw new IOException(T("Its files can't be deleted here, because the folder isn't only a server folder. You can delete them in File Explorer.")))
                     await Task.Run(() => RecycleBin.Delete(path, isFolder: Directory.Exists(path)));
                 Log($"Deleted the server of the instance \"{name}\" in {folder}" + (HasRecycleBin(folder) ? " (moved to the Recycle Bin)." : "."));
             }
-            Store.Remove(_settings, [instance]);
-            if (open) ShowInstance();
+            Store.Remove(_main, [instance]);
             if (!files) Log($"Taken off the list of instances (no files were deleted): \"{name}\" ({folder})");
             else
             {
@@ -666,103 +739,14 @@ public sealed partial class MainForm
         {
             Log($"Deleting the instance \"{name}\" failed: {ex.Message}");
             var listed = AllInstances.Contains(instance);
-            if (listed && open && _settings.CurrentInstance == null && Instances.HasServer(folder)) UseServerFolder(folder);
+            if (listed && open && _main.CurrentInstance == null && Instances.HasServer(folder)) UseServerFolder(folder);
             Error(T($"The instance \"{name}\" could not be deleted completely.\n\n{ex.Message}"));
             return !listed;
         }
         finally
         {
-            SetStatus(T("Idle"));
-            SetBusy(false);
+            run.Busy = false;
+            For(null, () => SetStatus(T("Idle")));
         }
-    }
-
-    // ───────────────────────────── Backups from before there were instances ─────────────────────────────
-
-    /// <summary>
-    /// Moves backups that are directly in "world_backups" into the folder of the instance they belong to. Where that isn't
-    /// clear, asks; without <paramref name="ask"/> or while the window is hidden, that waits for the next time.
-    /// </summary>
-    private void SortBackups(bool ask)
-    {
-        if (_busy) return;
-        var moved = false;
-        var unclear = new List<(UnsortedBackups Backups, List<Instance> Instances)>();
-        void Move(UnsortedBackups backups, Instance instance)
-        {
-            try
-            {
-                Log($"Backups of \"{backups.World}\" moved to the instance \"{instance.Name}\": {InstanceBackups.Move(backups, instance)}");
-                moved = true;
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                Log($"The backups of \"{backups.World}\" could not be moved to the instance \"{instance.Name}\" (they stay in {backups.Folder}): {ex.Message}");
-            }
-        }
-
-        foreach (var place in AllInstances.GroupBy(i => Instances.Full(BackupLocationOf(i)), StringComparer.OrdinalIgnoreCase))
-        {
-            IReadOnlyList<UnsortedBackups> found;
-            try { found = InstanceBackups.Find(place.Key); }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Log($"The backups in {place.Key} could not be read: {ex.Message}"); continue; }
-            // A world with the name of an instance first: the instance's own folder has to take its place.
-            foreach (var backups in found.OrderByDescending(b => place.Any(i => i.BackupFolder.Equals(b.World, StringComparison.OrdinalIgnoreCase))))
-            {
-                if (_settings.BackupsLeft.Contains(backups.Folder, StringComparer.OrdinalIgnoreCase)) continue;
-                var owners = place.Where(i => PreviewServers.Contains(_settings.PreviewServers, i.Folder) == backups.Preview).ToList();
-                if (owners.Count == 0) continue;
-                if (InstanceBackups.OwnerOf(backups, owners) is { } owner) Move(backups, owner);
-                else unclear.Add((backups, owners));
-            }
-        }
-
-        _backupsToSort = unclear.Count > 0;
-        if (_backupsToSort && ask && Visible) _backupsToSort = !AskAboutBackups(unclear, Move);
-        if (!moved) return;
-        RefreshBackupList();
-        RefreshBackupUi();
-    }
-
-    /// <summary>Asks about each world's backups in turn. False if the user put it off: then they are asked again next time.</summary>
-    private bool AskAboutBackups(List<(UnsortedBackups Backups, List<Instance> Instances)> unclear, Action<UnsortedBackups, Instance> move)
-    {
-        (Instance? Instance, bool All)? last = null;
-        for (var n = 0; n < unclear.Count; n++)
-        {
-            var (backups, owners) = unclear[n];
-            var sameAgain = last is { All: true } && (last.Value.Instance is not { } same || owners.Contains(same));
-            if (!sameAgain && (last = AskBackupOwner(backups, owners, unclear.Count - n - 1)) == null) return false;
-            if (last!.Value.Instance is { } instance) move(backups, instance);
-            else _settings.BackupsLeft.Add(backups.Folder);
-            SaveSettings();
-        }
-        return true;
-    }
-
-    /// <summary>Asks which instance gets a world's backups. A null instance: they stay where they are. Null: not decided now.</summary>
-    private (Instance? Instance, bool All)? AskBackupOwner(UnsortedBackups backups, List<Instance> owners, int others)
-    {
-        var having = owners.Where(i => InstanceBackups.HasWorld(i, backups.World)).ToList();
-        var choices = owners.OrderByDescending(having.Contains).Select(i => (Instance: i, Button: new TaskDialogRadioButton($"{i.Name}   ({i.Folder})"))).ToList();
-        choices[0].Button.Checked = true;
-        var move = new TaskDialogButton(T("Move Backups"));
-        var leave = new TaskDialogButton(T("Leave Them There"));
-        var page = new TaskDialogPage
-        {
-            Heading = T($"Which instance do the backups of \"{backups.World}\" belong to?"),
-            Text = T($"Each instance has its own backups folder now. These were made before that:\n{backups.Folder}") + "\n\n" +
-                   (having.Count == 0 ? T("None of your instances has a world with this name.") : T("More than one of your instances has a world with this name.")) + "\n\n" +
-                   T("They are listed on the Backups page of the instance you choose. Nothing is deleted."),
-            Icon = TaskDialogIcon.Information,
-            Buttons = { move, leave },
-            DefaultButton = move,
-            AllowCancel = true,
-        };
-        foreach (var choice in choices) page.RadioButtons.Add(choice.Button);
-        if (others > 0) page.Verification = new TaskDialogVerificationCheckBox(T($"Do the same for the other {others} world(s)"));
-        var answer = Prompt.Show(this, page);
-        var all = page.Verification?.Checked == true;
-        return answer == move ? (choices.First(c => c.Button.Checked).Instance, all) : answer == leave ? (null, all) : null;
     }
 }

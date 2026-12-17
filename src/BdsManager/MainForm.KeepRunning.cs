@@ -8,17 +8,13 @@ public sealed partial class MainForm
 {
     private const int RestartTimeStep = 30; // minutes between the times in the drop-down
 
-    private readonly OreCheckBox _crashRestartBox = KeepRunningSwitch(T("Start the server again if it stops unexpectedly"));
+    private readonly OreCheckBox _crashRestartBox = KeepRunningSwitch(T("Auto start: start the server after a crash, and when BDS Manager starts with Windows"));
     private readonly OreCheckBox _dailyRestartBox = KeepRunningSwitch(T("Restart the server every day at"));
-    private readonly OreCheckBox _windowsStartBox = KeepRunningSwitch(T("Start BDS Manager and the server when you sign in to Windows"));
+    private readonly OreCheckBox _windowsStartBox = KeepRunningSwitch(T("Start BDS Manager when you sign in to Windows"));
     private readonly OreComboBox _restartTimeBox = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 130, AccessibleName = T("Time of the daily restart") };
     private readonly OreComboBox _restartPlayersBox = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 400, AccessibleName = T("If players are online") };
     private readonly System.Windows.Forms.Timer _keepRunningTimer = new() { Interval = 2000 };
-    private readonly CrashRestarts _crashRestarts = new();
     private readonly WindowsStart _windowsStart = new(Environment.ProcessPath ?? Application.ExecutablePath);
-    private DateTime? _crashRestartAt;          // the server stopped unexpectedly and is started again then
-    private RestartSchedule? _restartSchedule;  // null while the daily restart is off
-    private bool _runningOnce;                  // the server runs only to create its files (RunServerOnceAsync)
 
     private static OreCheckBox KeepRunningSwitch(string text) => new() { Text = text, AutoSize = true, Switch = true };
 
@@ -46,7 +42,7 @@ public sealed partial class MainForm
         _restartTimeBox.SelectedIndexChanged += (_, _) => SetDailyRestart();
         _restartPlayersBox.SelectedIndexChanged += (_, _) => SetDailyRestart();
         _windowsStartBox.CheckedChanged += (_, _) => SetWindowsStart(_windowsStartBox.Checked);
-        _keepRunningTimer.Tick += async (_, _) => await KeepRunningAsync();
+        _keepRunningTimer.Tick += (_, _) => ForActive(KeepRunningAsync);
         _keepRunningTimer.Start();
         return Group(T("Uptime Settings"), grid);
     }
@@ -69,14 +65,13 @@ public sealed partial class MainForm
         }
         finally { _showingInstance = showing; }
         ShowWindowsStart();
-        _crashRestartAt = null;
-        _crashRestarts.Reset();
-        ApplyDailyRestart();
+        _restartTimeBox.Enabled = _restartPlayersBox.Enabled = _settings.DailyRestart;
+        if (_restartSchedule == null) ApplyDailyRestart(); // one that runs keeps its plan
     }
 
     private void ApplyDailyRestart()
     {
-        _restartTimeBox.Enabled = _restartPlayersBox.Enabled = _settings.DailyRestart;
+        if (!Elsewhere) _restartTimeBox.Enabled = _restartPlayersBox.Enabled = _settings.DailyRestart;
         _restartSchedule = _settings.DailyRestart
             ? new RestartSchedule(_settings.DailyRestartMinute, _settings.DailyRestartWithPlayers, DateTime.Now) : null;
     }
@@ -86,7 +81,8 @@ public sealed partial class MainForm
         if (_showingInstance || _settings.RestartAfterCrash == on) return;
         _settings.RestartAfterCrash = on;
         SaveSettings();
-        Log(on ? "If the server stops unexpectedly, BDS Manager starts it again." : "The server stays stopped if it stops unexpectedly.");
+        Log(on ? "Auto start on: BDS Manager starts the server again if it stops unexpectedly, and when it starts with Windows." : "Auto start off: the server stays stopped if it stops unexpectedly, and when BDS Manager starts with Windows.");
+        RefreshInstances();
         if (on || _crashRestartAt == null) return;
         _crashRestartAt = null;
         RefreshServerState();
@@ -126,7 +122,7 @@ public sealed partial class MainForm
         try
         {
             _windowsStart.Set(on);
-            Log(on ? "BDS Manager starts in the notification area when you sign in to Windows, and starts the server of the instance that was open last."
+            Log(on ? "BDS Manager starts in the notification area when you sign in to Windows, and starts the servers with Auto start."
                 : "BDS Manager no longer starts with Windows.");
         }
         catch (Exception ex) when (IsRegistryProblem(ex))
@@ -163,12 +159,12 @@ public sealed partial class MainForm
         {
             _crashRestartAt = DateTime.Now + wait;
             Log($"BDS Manager starts the server again in {wait.TotalSeconds:N0} seconds.");
-            _tray.ShowBalloonTip(10000, T("The server stopped unexpectedly"), T("BDS Manager is starting it again."), ToolTipIcon.Warning);
+            Notify(10000, T("The server stopped unexpectedly"), T("BDS Manager is starting it again."), ToolTipIcon.Warning);
             return;
         }
         var times = CrashRestarts.MaxPerHour;
-        Log($"The server was already started again {times} times within an hour, so it stays stopped. Look for the cause in the lines above, then click Start Server.");
-        _tray.ShowBalloonTip(10000, T("The server keeps stopping"),
+        Log($"The server was already started again {times} times within an hour, so it stays stopped. Look for the cause in the lines above, then start it with Server Actions.");
+        Notify(10000, T("The server keeps stopping"),
             T($"It was started again {times} times within an hour, so BDS Manager leaves it stopped now. The Console page shows what happened."), ToolTipIcon.Error);
     }
 
@@ -178,6 +174,13 @@ public sealed partial class MainForm
     {
         if (_busy || _startChecking || _exiting) return; // looked at again in a moment
         var now = DateTime.Now;
+        if (_server.IsRunning && Here.NextBackup is { } backup && now >= backup)
+        {
+            ApplyBackupSchedule();
+            await BackUpNowAsync(scheduled: true);
+            foreach (var world in OtherWorldsToBackUp()) await BackUpNowAsync(scheduled: true, world);
+            return;
+        }
         if (_crashRestartAt is { } at)
         {
             if (now < at) return;

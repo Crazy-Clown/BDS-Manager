@@ -25,14 +25,9 @@ public sealed class BackupProgressForm : OreForm, IProgress<BackupProgress>
     private BackupProgress? _latest;
     private bool _allowClose;
 
-    /// <param name="cancel">Called when the user clicks Cancel.</param>
-    public BackupProgressForm(string world, string note, Icon icon, Action cancel, Action<BackupProgress>? mirror = null)
-        : this(T($"Backing up \"{world}\""), T("Starting the backup…"), note, icon, cancel, mirror)
-    {
-    }
-
     /// <summary>A progress window for other work (such as importing add-ons). Without <paramref name="cancel"/> there is no Cancel button.</summary>
-    public BackupProgressForm(string title, string firstStep, string note, Icon icon, Action? cancel, Action<BackupProgress>? mirror = null)
+    public BackupProgressForm(string title, string firstStep, string note, Icon icon, Action? cancel, Action<BackupProgress>? mirror = null,
+        (string Name, Color Colour)? instance = null)
     {
         _mirror = mirror;
         SuspendLayout();
@@ -52,6 +47,7 @@ public sealed class BackupProgressForm : OreForm, IProgress<BackupProgress>
         var layout = new TableLayoutPanel { AutoSize = true, ColumnCount = 1, Padding = new Padding(16, 14, 16, 12) };
         _note.Text = note;
         _step.Text = firstStep;
+        if (instance is { } about) layout.Controls.Add(new InstanceMark(about.Name, about.Colour) { Size = new Size(480, InstanceMark.MarkHeight), Margin = new Padding(3, 0, 3, 10) });
         layout.Controls.Add(_step);
         layout.Controls.Add(_note);
         layout.Controls.Add(_bar);

@@ -18,9 +18,7 @@ public sealed partial class MainForm
     private readonly OreCheckBox _historySwitch = new() { Text = T("Keep a history of players for"), AutoSize = true, Switch = true };
     private readonly OreComboBox _historyDaysBox = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 140, AccessibleName = T("How long visits are kept") };
     private readonly System.Windows.Forms.Timer _historyTimer = new() { Interval = 60_000 };
-    private PlayerHistory? _history; // of the open instance
     private bool _fillingHistory;
-    private bool _historyProblemLogged;
 
     private sealed record HistoryPlayer(string? Xuid, string Name) { public override string ToString() => Name; }
     private sealed record HistoryWorld(string? World, string Name) { public override string ToString() => Name; }
@@ -48,20 +46,21 @@ public sealed partial class MainForm
         _historyClearButton.Click += (_, _) => ClearHistory();
         _historySwitch.CheckedChanged += (_, _) => SetKeepHistory(_historySwitch.Checked);
         _historyDaysBox.SelectedIndexChanged += (_, _) => SetHistoryDays();
-        _historyTimer.Tick += (_, _) =>
+        _historyTimer.Tick += (_, _) => For(null, () =>
         {
-            _history?.StillOnline(DateTime.UtcNow);
+            foreach (var run in _runs.Values) run.History?.StillOnline(DateTime.UtcNow);
             ReportHistoryProblem();
             if (_historyList.SelectedItems.Count == 0) RefreshHistoryIfShown(); // the time of those online
-        };
+        });
         _historyTimer.Start();
-        var group = Group(T("Player history"), grid);
+        var group = WithPicture(Group(T("Player history"), grid), OreIcons.Players);
         group.AutoSize = false; // fills the page
         return group;
     }
 
     private void ShowHistorySettings()
     {
+        if (Elsewhere) return;
         var showing = _showingInstance;
         _showingInstance = true;
         _historySwitch.Checked = _settings.KeepPlayerHistory;
@@ -75,9 +74,11 @@ public sealed partial class MainForm
     /// <summary>Reads the history of the instance that is open now.</summary>
     private void OpenHistory()
     {
-        _history?.EveryoneLeft(DateTime.UtcNow);
-        _history = _settings.CurrentInstance == null ? null : new PlayerHistory(ServerDataDirectory, DateTime.UtcNow, _settings.PlayerHistoryDays);
-        _historyProblemLogged = false;
+        if (_history == null && _settings.CurrentInstance != null)
+        {
+            _history = new PlayerHistory(ServerDataDirectory, DateTime.UtcNow, _settings.PlayerHistoryDays);
+            _historyProblemLogged = false;
+        }
         ReportHistoryProblem();
         ShowHistorySettings();
         RefreshHistoryIfShown();
@@ -144,14 +145,14 @@ public sealed partial class MainForm
 
     private void RefreshHistoryIfShown()
     {
-        if (_tabs.SelectedTab == _logsTab && _logsChoice.SelectedIndex == 0) RefreshHistory();
+        if (!Elsewhere && _tabs.SelectedTab == _logsTab && _logsChoice.SelectedIndex == 0) RefreshHistory();
     }
 
     private void HistoryChanged()
     {
         ReportHistoryProblem();
         RefreshHistoryIfShown();
-        _playersPanel?.Reload(); // it shows when they were last on
+        ReloadPlayersPanel(); // it shows when they were last on
     }
 
     private void RefreshHistory()

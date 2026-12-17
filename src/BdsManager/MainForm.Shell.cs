@@ -9,6 +9,10 @@ public sealed partial class MainForm
     private readonly OreHeader _header = new();
     private readonly OreScene _scene = new() { Dock = DockStyle.Fill, Margin = new Padding(14, 14, 14, 2) };
     private readonly List<OreNavButton> _navigation = [];
+    private readonly InstanceBar _instanceBar = new() { Visible = false };
+
+    /// <summary>The pages about one instance, with the bar that says which one.</summary>
+    private static readonly string[][] InstancePages = [OreIcons.Console, OreIcons.Worlds, OreIcons.GameRules, OreIcons.Permissions, OreIcons.Addons, OreIcons.Logs];
 
     private static OreButton HeroButton(string text, string accessibleName, ButtonKind kind) => new()
     {
@@ -16,13 +20,14 @@ public sealed partial class MainForm
         AccessibleName = accessibleName,
         Kind = kind,
         Hero = true,
-        Font = Ore.Hero,
+        Font = Ore.HeroLong,
         Dock = DockStyle.Fill,
         Margin = Padding.Empty,
     };
 
-    /// <summary>Shows the language in use under its own name, so it can be found in any language.</summary>
-    private readonly OreButton _languageButton = new() { Picture = OreIcons.Language, Dock = DockStyle.Fill, Margin = new Padding(14, 4, 14, 4) };
+    /// <summary>A globe, which can be found in any language. Its tip says which one is in use.</summary>
+    private readonly OreButton _languageButton = new() { Picture = OreIcons.PublicAccess, Size = new Size(36, 36) };
+    private readonly ToolTip _languageTip = Ore.NewToolTip();
 
     private void BuildShell()
     {
@@ -30,16 +35,33 @@ public sealed partial class MainForm
         _languageButton.Click += (_, _) => ChooseLanguage();
 
         Controls.Add(_tabs);
+        Controls.Add(_instanceBar); // above the pages
         Controls.Add(BuildSidebar());
         Controls.Add(_header);
+        _instanceBar.Chosen += i => BeginInvoke(async () => await ForAsync(null, () => ShowInstanceAsync(i))); // once the list has closed
 
-        // The notice about a new BDS Manager sits at the right of the header.
+        // Backups that are running are shown at the left of the header.
+        _header.Controls.Add(_backupNotice);
+        _header.Layout += (_, _) => _backupNotice.Location = new Point(LogicalToDeviceUnits(14), (_header.Height - LogicalToDeviceUnits(6) - _backupNotice.Height) / 2);
+
+        // The language is at the right of the header, and the notice about a new BDS Manager before it.
+        _header.Controls.Add(_languageButton);
+        _header.Layout += (_, _) => _languageButton.Location = new Point(
+            _header.Width - _languageButton.Width - LogicalToDeviceUnits(14),
+            (_header.Height - LogicalToDeviceUnits(6) - _languageButton.Height) / 2);
         _header.Controls.Add(_appUpdateNotice);
         _header.Layout += (_, _) => _appUpdateNotice.Location = new Point(
-            _header.Width - _appUpdateNotice.Width - LogicalToDeviceUnits(14),
+            _header.Width - _languageButton.Width - _appUpdateNotice.Width - LogicalToDeviceUnits(24),
             (_header.Height - LogicalToDeviceUnits(6) - _appUpdateNotice.Height) / 2);
 
-        _tabs.SelectedIndexChanged += (_, _) => ShowPage();
+        _tabs.SelectedIndexChanged += (_, _) =>
+        {
+            ShowPage();
+            // Another instance was chosen since the last visit: its settings are unfolded.
+            if (_tabs.SelectedTab != _networkTab || _networkFor is not { } opened) return;
+            _networkFor = null;
+            if (AllInstances.Contains(opened)) ShowNetworkOf(opened);
+        };
         _tabs.MayLeave = page => (_playersPanel?.ConfirmLeave() ?? true) && (page != _networkTab || LeaveNetworkSettings());
         _tabs.LeaveRefused += (_, _) => BeginInvoke(() =>
         {
@@ -52,6 +74,8 @@ public sealed partial class MainForm
     private void ShowPage()
     {
         _header.Text = _tabs.SelectedTab?.Text ?? "";
+        _header.Picture = _tabs.SelectedTab?.Icon;
+        _instanceBar.Visible = _tabs.SelectedTab is { } shown && InstancePages.Contains(shown.Icon) && AllInstances.Count > 0;
         for (var i = 0; i < _navigation.Count; i++) _navigation[i].Checked = _tabs.Pages[i] == _tabs.SelectedTab;
     }
 
@@ -59,8 +83,8 @@ public sealed partial class MainForm
 
     private void ShowLanguage()
     {
-        _languageButton.Text = Lang.CurrentName;
         _languageButton.AccessibleName = T($"Language: {Lang.CurrentName}");
+        _languageTip.SetToolTip(_languageButton, _languageButton.AccessibleName);
     }
 
     private void ChooseLanguage()
@@ -86,7 +110,7 @@ public sealed partial class MainForm
                 AllowCancel = true,
             };
             foreach (var button in buttons) page.RadioButtons.Add(button);
-            var answer = Prompt.Show(this, page);
+            var answer = Prompt.Show(this, page, general: true);
             if (answer == folder)
             {
                 try
@@ -113,7 +137,7 @@ public sealed partial class MainForm
         _settings.Language = file.Length == 0 ? "" : Lang.Current;
         SaveSettings();
 
-        LangForms.Switch(to, this, [_tray.ContextMenuStrip!, _worldMenu, _worldListMenu]);
+        LangForms.Switch(to, this, [_tray.ContextMenuStrip!, _worldMenu, _worldListMenu, _adapterMenu]);
         ShowDiscord();
         if (_warningsForm != null) LangForms.Switch(to, _warningsForm);
         ShowLanguage();
@@ -122,6 +146,7 @@ public sealed partial class MainForm
         // What the pages put together themselves is put together again.
         RefreshAll();
         RefreshExeStatus();
+        ShowAdapters();
         RefreshPlayers();
         RefreshAddons();
         RefreshAppUpdate();
@@ -135,7 +160,7 @@ public sealed partial class MainForm
     private Control BuildSidebar()
     {
         var hero = new Panel { Dock = DockStyle.Fill, Margin = new Padding(14, 2, 14, 12) };
-        hero.Controls.AddRange([_startButton, _stopButton]);
+        hero.Controls.Add(_actionsButton);
         var state = BuildServerState();
         state.Margin = new Padding(12, 6, 12, 4);
 
@@ -154,30 +179,29 @@ public sealed partial class MainForm
         }
 
         _stopAndQuitButton.Margin = new Padding(14, 4, 14, 14);
-        var sidebar = new TableLayoutPanel { Dock = DockStyle.Left, Width = SidebarWidth, ColumnCount = 1, RowCount = 7, BackColor = Ore.Page };
+        var sidebar = new TableLayoutPanel { Dock = DockStyle.Left, Width = SidebarWidth, ColumnCount = 1, RowCount = 6, BackColor = Ore.Page };
         sidebar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         var picture = new RowStyle(SizeType.Absolute, PictureHeight);
         sidebar.RowStyles.Add(picture);
-        sidebar.RowStyles.Add(new RowStyle(SizeType.Absolute, 52)); // the state, up to two lines
-        sidebar.RowStyles.Add(new RowStyle(SizeType.Absolute, 66)); // Start or Stop
+        sidebar.RowStyles.Add(new RowStyle(SizeType.Absolute, 70)); // the instance, its world and its state
+        sidebar.RowStyles.Add(new RowStyle(SizeType.Absolute, 66)); // Server Actions
         sidebar.RowStyles.Add(new RowStyle(SizeType.AutoSize));     // pages
         sidebar.RowStyles.Add(new RowStyle(SizeType.Percent, 100)); // spare room
-        sidebar.RowStyles.Add(new RowStyle(SizeType.Absolute, 48)); // language
-        sidebar.RowStyles.Add(new RowStyle(SizeType.Absolute, 58)); // Stop Server and Quit
+        sidebar.RowStyles.Add(new RowStyle(SizeType.Absolute, 58)); // Stop Servers and Quit
         sidebar.Controls.Add(_scene, 0, 0);
         sidebar.Controls.Add(state, 0, 1);
         sidebar.Controls.Add(hero, 0, 2);
         sidebar.Controls.Add(pages, 0, 3);
-        sidebar.Controls.Add(_languageButton, 0, 5);
-        sidebar.Controls.Add(_stopAndQuitButton, 0, 6);
+        sidebar.Controls.Add(_stopAndQuitButton, 0, 5);
 
         // In a short window the picture makes way for the pages, whose buttons get lower too.
         var shown = true; // _scene.Visible is false for as long as the window itself isn't shown
         sidebar.SizeChanged += (_, _) =>
         {
-            var show = sidebar.Height >= LogicalToDeviceUnits(774);
-            // The rows have 232 units beside the pages: they share what is left.
-            var row = show ? LogicalToDeviceUnits(42) : Math.Clamp((sidebar.Height - LogicalToDeviceUnits(234)) / _navigation.Count, LogicalToDeviceUnits(30), LogicalToDeviceUnits(38));
+            var show = sidebar.Height >= LogicalToDeviceUnits(764);
+            // The pages share what the other rows leave: 194 units and the picture.
+            var left = (sidebar.Height - LogicalToDeviceUnits(196 + (show ? PictureHeight : 8))) / _navigation.Count;
+            var row = Math.Clamp(left, LogicalToDeviceUnits(30), LogicalToDeviceUnits(show ? 42 : 38));
             foreach (var button in _navigation) button.Height = row;
             if (shown == show) return;
             _scene.Visible = shown = show;
@@ -192,16 +216,6 @@ public sealed partial class MainForm
     }
 
     private const int PictureHeight = 126;
-
-    /// <summary>Start while the server is stopped, Stop while it is running.</summary>
-    private void ShowHeroButton(bool running)
-    {
-        var (shown, hidden) = running ? (_stopButton, _startButton) : (_startButton, _stopButton);
-        var focused = hidden.Focused;
-        shown.Visible = true;
-        hidden.Visible = false;
-        if (focused && shown.Enabled) shown.Focus();
-    }
 
     /// <summary>Ctrl+Tab and Ctrl+Shift+Tab go to the next and previous page.</summary>
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData)

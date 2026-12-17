@@ -13,7 +13,7 @@ public sealed class NewWorld
     /// <summary>Settings shared by all worlds (server name, ports and so on) that were changed in the form.</summary>
     public Dictionary<string, string> Shared { get; set; } = [];
 
-    /// <summary>The port boxes of the form, if they were changed: the Public Access page follows when the world is loaded.</summary>
+    /// <summary>The port boxes of the form, if they were changed: the Network Settings page follows when the world is loaded.</summary>
     public string? UdpPorts { get; set; }
 
     public string? LocalPorts { get; set; }

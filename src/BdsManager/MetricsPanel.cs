@@ -1,8 +1,8 @@
 namespace BdsManager;
 
 /// <summary>
-/// The cards of the Server Metrics section: the server's processor use, memory and players with a graph of the last
-/// minutes, and the disk space it takes. Each card also shows the whole PC (or the limit) as a bar underneath.
+/// The cards of a section of the Server Metrics page, for one server or all together: processor use, memory and players with
+/// a graph of the last minutes, and the disk space. Above them is a line with a button to pause or resume them all. Each card also shows the whole PC (or the limit) as a bar underneath.
 /// </summary>
 internal sealed class MetricsPanel : Control
 {
@@ -14,7 +14,7 @@ internal sealed class MetricsPanel : Control
     private static readonly Color BackupsColour = Color.FromArgb(0xE2, 0x4D, 0x8B);
     public static readonly Color ServerColour = Color.FromArgb(0x98, 0x87, 0xEF);
 
-    private const int CardHeight = 166, Gap = 8, LeastCard = 168, ButtonSize = 24; // at 100% scaling
+    private const int CardHeight = 166, Gap = 8, LeastCard = 168, ButtonSize = 24, BarHeight = 44; // at 100% scaling
     private const double Full = 0.9;                              // a bar this full gets a warning
     private const TextFormatFlags Line = TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis | TextFormatFlags.VerticalCenter;
 
@@ -25,7 +25,7 @@ internal sealed class MetricsPanel : Control
 
     // The cards, in order; also how the paused ones are saved.
     public const string Cpu = "cpu", Memory = "memory", Players = "players", Storage = "storage";
-    private static readonly string[] Cards = [Cpu, Memory, Players, Storage];
+    public static readonly IReadOnlyList<string> Cards = [Cpu, Memory, Players, Storage];
     private readonly PauseButton[] _buttons;
     private readonly ToolTip _tips = Ore.NewToolTip();
     private readonly HashSet<string> _paused;
@@ -39,18 +39,44 @@ internal sealed class MetricsPanel : Control
 
     public IEnumerable<string> Paused => Cards.Where(_paused.Contains);
 
-    public bool IsPaused(string card) => _paused.Contains(card);
+    /// <summary>Paused by the user, or because the server is stopped.</summary>
+    public bool IsPaused(string card) => !_running || _paused.Contains(card);
 
-    public MetricsPanel(MetricHistory history, TimeSpan between, IEnumerable<string>? paused = null)
+    private readonly OreButton _all = new() { AutoSize = true, Visible = false, TabIndex = 0 };
+    private string _note = "";
+
+    /// <summary>The button above the cards was clicked.</summary>
+    public event Action? AllClicked;
+
+    /// <summary>Whose cards these are, for screen readers: several of these are on one page.</summary>
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public string About { get; set { if (field == value) return; field = value; NameButtons(); } } = "";
+
+    /// <summary>The line above the cards: the text of the button (null: none), and what is beside it.</summary>
+    public void SetBar(string? button, string note)
     {
+        if (_all.Visible == (button != null) && (button == null || _all.Text == button) && _note == note) return;
+        _all.Text = button ?? "";
+        _all.AccessibleName = About.Length == 0 ? button : $"{button}: {About}";
+        _all.Visible = button != null;
+        _note = note;
+        PerformLayout();
+        Invalidate();
+    }
+
+    public MetricsPanel(MetricHistory history, TimeSpan between, IEnumerable<string>? paused = null, string about = "")
+    {
+        _all.Click += (_, _) => AllClicked?.Invoke();
         _paused = [.. (paused ?? []).Where(Cards.Contains)];
         _buttons = [.. Cards.Select((card, i) =>
         {
-            var button = new PauseButton { TabIndex = i };
-            button.Click += (_, _) => SetPaused(card, !IsPaused(card));
+            var button = new PauseButton { TabIndex = i + 1 };
+            button.Click += (_, _) => { SetPaused(card, !IsPaused(card)); Changed(); };
             return button;
         })];
         Controls.AddRange(_buttons); // laid out as soon as they are added, so all of them have to be there
+        Controls.Add(_all);
+        About = about;
         NameButtons();
         (_history, _between) = (history, between);
         SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
@@ -66,23 +92,33 @@ internal sealed class MetricsPanel : Control
             _paused.Remove(card);
             _snapshots.Remove(card);
         }
-        else if (_paused.Add(card)) _snapshots[card] = new Snapshot(_history.Copy(), DateTime.Now, MemoryNow());
+        else if (_paused.Add(card)) Keep(card);
+    }
+
+    private void Keep(string card) => _snapshots.TryAdd(card, new Snapshot(_history.Copy(), DateTime.Now, MemoryNow()));
+
+    private void Changed()
+    {
         NameButtons();
         Invalidate();
         PauseChanged?.Invoke(this, EventArgs.Empty);
     }
 
-    /// <summary>Another instance was opened: paused cards stay paused, but no longer show the last one.</summary>
-    public void Forget() => _snapshots.Clear();
+    public void SetAllPaused(bool paused)
+    {
+        foreach (var card in Cards) SetPaused(card, paused);
+        Changed();
+    }
 
     private static (long Total, long Available)? MemoryNow() => SystemSummary.Memory() is var (total, available) && total > 0 ? (total, available) : null;
 
     private void NameButtons()
     {
         string[] names = [T("Processor"), T("Memory"), T("Players"), T("Storage")];
-        for (var i = 0; i < Cards.Length; i++)
+        for (var i = 0; i < _buttons.Length; i++)
         {
-            var (button, name, paused) = (_buttons[i], names[i], IsPaused(Cards[i]));
+            var (button, name, paused) = (_buttons[i], About.Length == 0 ? names[i] : $"{names[i]}, {About}", IsPaused(Cards[i]));
+            button.Visible = _running; // a stopped server has nothing to resume
             button.Paused = paused;
             button.AccessibleName = paused ? T($"Resume monitoring: {name}") : T($"Pause monitoring: {name}");
             _tips.SetToolTip(button, paused ? T("Resume monitoring") : T("Pause monitoring"));
@@ -104,12 +140,14 @@ internal sealed class MetricsPanel : Control
         var columns = CardsPerRow(Width);
         var left = U(2);
         var width = (Width - 2 * left - (columns - 1) * U(Gap)) / columns;
-        return new(left + i % columns * (width + U(Gap)), U(4) + i / columns * (U(CardHeight) + U(Gap)), width, U(CardHeight));
+        return new(left + i % columns * (width + U(Gap)), U(4 + BarHeight) + i / columns * (U(CardHeight) + U(Gap)), width, U(CardHeight));
     }
 
     protected override void OnLayout(LayoutEventArgs e)
     {
         base.OnLayout(e);
+        var size = _all.PreferredSize;
+        _all.SetBounds(U(2), U(2), size.Width, size.Height);
         for (var i = 0; i < _buttons.Length; i++)
         {
             var card = CardAt(i);
@@ -119,11 +157,20 @@ internal sealed class MetricsPanel : Control
 
     private int? _maxPlayers;
     private StorageUse? _storage;
-    private bool _running;
+    private bool _running = true;
 
     public void Show(bool running, int? maxPlayers, StorageUse? storage)
     {
-        (_running, _maxPlayers, _storage) = (running, maxPlayers, storage);
+        (_maxPlayers, _storage) = (maxPlayers, storage);
+        if (_running != running)
+        {
+            // While the server is stopped the cards keep what they showed last, and then go on by themselves.
+            foreach (var card in Cards.Where(c => !_paused.Contains(c)))
+                if (running) _snapshots.Remove(card);
+                else Keep(card);
+            _running = running;
+            NameButtons();
+        }
         Invalidate();
     }
 
@@ -134,7 +181,7 @@ internal sealed class MetricsPanel : Control
     public override Size GetPreferredSize(Size proposedSize)
     {
         var rows = 4 / CardsPerRow(proposedSize.Width > 0 ? proposedSize.Width : Width);
-        return new Size(2 * U(LeastCard), rows * U(CardHeight) + (rows - 1) * U(Gap) + U(6));
+        return new Size(2 * U(LeastCard), rows * U(CardHeight) + (rows - 1) * U(Gap) + U(6 + BarHeight));
     }
 
     protected override void OnMouseMove(MouseEventArgs e) { _mouse = e.Location; Invalidate(); base.OnMouseMove(e); }
@@ -145,6 +192,8 @@ internal sealed class MetricsPanel : Control
         var g = e.Graphics;
         g.Clear(Parent?.BackColor ?? Ore.Panel);
         _graphs.Clear();
+        var start = _all.Visible ? _all.Right + U(12) : U(4);
+        Ore.DrawText(g, _note, Ore.Body, new Rectangle(start, U(2), Math.Max(0, Width - start), _all.Visible ? _all.Height : U(36)), Ore.Muted, Line);
         Rectangle Card(int i) => CardAt(i);
         Snapshot Seen(string card) => !IsPaused(card) ? new Snapshot(_history, DateTime.Now, MemoryNow())
             : _snapshots.TryGetValue(card, out var then) ? then : new Snapshot(new MetricHistory(), DateTime.Now, null);
@@ -174,7 +223,7 @@ internal sealed class MetricsPanel : Control
 
         DrawStorage(g, Card(3));
         Hover(g);
-        for (var i = 0; i < Cards.Length; i++)
+        for (var i = 0; i < Cards.Count; i++)
             if (IsPaused(Cards[i])) Overlay(g, Card(i));
         latest = _history.Latest;
         AccessibleName = $"{T("Processor")}: {(latest?.ServerCpu is { } c ? Percent(c) : None(Cpu))}. {T("Memory")}: {(latest?.ServerMemory is { } m ? SystemSummary.FormatBytes((long)m) : None(Memory))}. " +

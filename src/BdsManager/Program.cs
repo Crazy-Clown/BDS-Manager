@@ -36,6 +36,8 @@ internal static class Program
         using var singleInstance = new Mutex(initiallyOwned: true, @"Local\BDS-Manager-SingleInstance", out var isFirst);
         if (!isFirst)
         {
+            // Started by Windows at sign-in: the running one can stay where it is.
+            if (args.Any(a => a.Equals("--minimized", StringComparison.OrdinalIgnoreCase)) || RunningCopy.Show()) return;
             Lang.Use(AppSettings.Load().Language);
             MessageBox.Show(T("BDS Manager is already running. Look for its icon in the notification area of the taskbar."),
                 "BDS Manager", MessageBoxButtons.OK, MessageBoxIcon.Information);

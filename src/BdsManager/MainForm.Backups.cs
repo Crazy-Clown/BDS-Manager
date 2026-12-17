@@ -2,7 +2,8 @@ using System.Diagnostics;
 
 namespace BdsManager;
 
-// Backups page: backup settings, the list of saved backups, and restoring one.
+// Backups page: backup settings, the list of the saved backups of every instance, and restoring one. Which instance is
+// backed up how is in MainForm.Strategies.cs.
 public sealed partial class MainForm
 {
     private static readonly TimeSpan BackupPrepareTimeout = TimeSpan.FromMinutes(2);
@@ -10,19 +11,16 @@ public sealed partial class MainForm
     private readonly OreTextBox _backupFolderBox = new() { ReadOnly = true, TabStop = false };
     private readonly OreButton _changeBackupFolderButton = new() { Text = T("Change…"), AutoSize = true };
     private readonly OreButton _openBackupFolderButton = new() { Text = T("Open"), AutoSize = true };
-    private readonly OreButton _backupNowButton = new() { Text = T("Back Up Now"), AutoSize = true, Kind = ButtonKind.Primary };
-    private readonly Label _lastBackupLabel = ValueLabel();
-    private readonly OreCheckBox _autoBackupBox = new() { Text = T("Back up automatically every"), AutoSize = true, Switch = true };
-    private readonly OreNumberBox _autoBackupMinutes = new() { Minimum = 5, Maximum = 1440, Increment = 5, Width = 120 };
-    private readonly OreNumberBox _keepBackups = new() { Minimum = 1, Maximum = 999, Width = 120 };
-    private readonly OreRadioButton _incrementalRadio = new() { Text = T("Incremental: only files that changed"), AutoSize = true };
-    private readonly OreRadioButton _fullRadio = new() { Text = T("Full backup every time"), AutoSize = true };
-    private readonly System.Windows.Forms.Timer _backupTimer = new();
 
-    private readonly OreComboBox _backupWorldFilter = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 220 };
+    /// <summary>A backup in the list, with the instance its world is from.</summary>
+    private sealed record SavedBackup(Instance Instance, WorldBackupInfo Info);
+
+    private readonly OreComboBox _backupInstanceFilter = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 200, AccessibleName = T("Instance") };
+    private readonly OreComboBox _backupWorldFilter = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 220, AccessibleName = T("World") };
     private readonly OreButton _refreshBackupsButton = new() { Text = T("Refresh"), AutoSize = true };
     private readonly OreListView _backupList = new()
     {
+        ColourOf = item => InstanceColours.Of(((SavedBackup)item.Tag!).Instance),
         MultiSelect = true, // Ctrl+click and Shift+click select several backups, to delete them together
         Dock = DockStyle.Fill,
         MinimumSize = new Size(0, 90),
@@ -39,10 +37,15 @@ public sealed partial class MainForm
     private readonly OreButton _restoreBackupButton = new() { Text = T("Restore World…"), AutoSize = true };
     private readonly OreButton _showBackupButton = new() { Text = T("Show in Folder"), AutoSize = true };
     private readonly OreButton _deleteBackupButton = new() { Text = T("Delete Backup…"), AutoSize = true, Kind = ButtonKind.Destructive };
-    private IReadOnlyList<WorldBackupInfo> _backups = [];
+    private IReadOnlyList<SavedBackup> _backups = [];
     private OreSection? _backupListGroup;
     private Control? _backupFilterRow;
     private Control? _backupBottomRow;
+
+    private readonly OreCheckBox _backupNetworkBox = KeepRunningSwitch(T("Include network settings (ports, public IP, network interface)"));
+
+    /// <summary>What goes into a backup of the instance at hand, if the user wants that.</summary>
+    private string? NetworkForBackup => _main.BackupNetworkSettings ? InstanceNetwork.Of(_settings).ToText() : null;
 
     // ───────────────────────────── Layout ─────────────────────────────
 
@@ -66,10 +69,16 @@ public sealed partial class MainForm
         folderRow.Controls.Add(_openBackupFolderButton, 3, 0);
         grid.Controls.Add(folderRow);
 
-        grid.Controls.Add(Row(_backupNowButton, _lastBackupLabel));
-        grid.Controls.Add(Row(_autoBackupBox, _autoBackupMinutes, NameLabel(T("minutes while the server is running"))));
-        grid.Controls.Add(Row(NameLabel(T("Keep the newest")), _keepBackups, NameLabel(T("backups of each world"))));
-        grid.Controls.Add(Row(NameLabel(T("Backup type:")), _incrementalRadio, _fullRadio));
+        grid.Controls.Add(BuildDefaultStrategyRow());
+        grid.Controls.Add(_defaultStrategyNote);
+        grid.Controls.Add(Row(_backupNetworkBox));
+        _backupNetworkBox.Checked = _main.BackupNetworkSettings;
+        _backupNetworkBox.CheckedChanged += (_, _) => For(null, () =>
+        {
+            _main.BackupNetworkSettings = _backupNetworkBox.Checked;
+            SaveSettings();
+            Log(_backupNetworkBox.Checked ? "New world backups include the network settings of their instance, and restoring one offers to bring them back." : "World backups don't include the network settings of the instances any more.");
+        });
         grid.Controls.Add(new Label
         {
             AutoSize = true,
@@ -80,43 +89,25 @@ public sealed partial class MainForm
                      "changed. Backups include the server's settings files, and are taken live while BDS Manager runs the server."),
         });
 
-        _autoBackupMinutes.Value = Math.Clamp(_settings.AutoBackupMinutes, 5, 1440);
-        _keepBackups.Value = Math.Clamp(_settings.BackupsToKeep, 1, 999);
-        _autoBackupBox.Checked = _settings.AutoBackupEnabled;
-        _incrementalRadio.Checked = _settings.IncrementalBackups;
-        _fullRadio.Checked = !_settings.IncrementalBackups;
-        _incrementalRadio.CheckedChanged += (_, _) =>
-        {
-            if (_settings.IncrementalBackups == _incrementalRadio.Checked) return;
-            _settings.IncrementalBackups = _incrementalRadio.Checked;
-            SaveSettings();
-        };
-
         _changeBackupFolderButton.Click += (_, _) => ChooseBackupFolder();
         _openBackupFolderButton.Click += (_, _) => OpenBackupFolder();
-        _backupNowButton.Click += async (_, _) => await BackUpNowAsync(scheduled: false);
-        _autoBackupBox.CheckedChanged += (_, _) => SaveBackupSchedule();
-        _autoBackupMinutes.ValueChanged += (_, _) => SaveBackupSchedule();
-        _keepBackups.ValueChanged += (_, _) =>
-        {
-            _settings.BackupsToKeep = (int)_keepBackups.Value;
-            SaveSettings();
-        };
-        _backupTimer.Tick += async (_, _) => await BackUpNowAsync(scheduled: true);
-        return Group(T("Backup settings"), grid);
+        return WithPicture(Group(T("Backup settings"), grid), OreIcons.Settings);
     }
 
     /// <summary>The Backups page: settings at the top, and the backup list filling the rest of the page.</summary>
     private OrePage BuildBackupsTab()
     {
         var page = new OrePage(T("Backups"), OreIcons.Backups);
-        var stack = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2 };
+        var stack = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3 };
         stack.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        stack.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         stack.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         stack.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         var settings = BuildBackupGroup();
         stack.Controls.Add(settings, 0, 0);
-        stack.Controls.Add(BuildBackupListGroup(), 0, 1);
+        var strategies = BuildStrategiesGroup();
+        stack.Controls.Add(strategies, 0, 1);
+        stack.Controls.Add(BuildBackupListGroup(), 0, 2);
         page.Controls.Add(stack);
 
         // The saved backups keep room for the list at its minimum height and the rows above and below it: in a short
@@ -129,6 +120,7 @@ public sealed partial class MainForm
             var caption = listGroup.Height - listGroup.DisplayRectangle.Height; // the group's title and padding
             var wanted = page.Padding.Vertical +
                          settings.Height + settings.Margin.Vertical +
+                         strategies.Height + strategies.Margin.Vertical +
                          listGroup.Margin.Vertical + caption +
                          top.Height + top.Margin.Vertical +
                          _backupList.Parent!.MinimumSize.Height + _backupList.Parent.Margin.Vertical +
@@ -137,6 +129,7 @@ public sealed partial class MainForm
             if (page.AutoScrollMinSize.Height != wanted) page.AutoScrollMinSize = new Size(0, wanted);
         }
         settings.SizeChanged += (_, _) => KeepRoomForList();
+        strategies.SizeChanged += (_, _) => KeepRoomForList();
         _backupBottomRow!.SizeChanged += (_, _) => KeepRoomForList();
         page.HandleCreated += (_, _) => KeepRoomForList();
         page.DpiChangedAfterParent += (_, _) => KeepRoomForList();
@@ -158,22 +151,23 @@ public sealed partial class MainForm
         var top = new TableLayoutPanel { ColumnCount = 2, RowCount = 1, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Dock = DockStyle.Fill, Margin = Padding.Empty };
         top.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         top.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        var left = Row(show, _backupWorldFilter, _restoreBackupButton, _refreshBackupsButton);
+        var left = Row(show, _backupInstanceFilter, _backupWorldFilter, _restoreBackupButton, _refreshBackupsButton);
         var right = Row(_importBackupsButton, _exportBackupsButton);
         top.Controls.Add(left, 0, 0);
         top.Controls.Add(right, 1, 0);
         // Where the buttons need the room (longer words, a narrow window), the world filter gives way.
         void FitFilter()
         {
-            var others = left.PreferredSize.Width + left.Margin.Horizontal - _backupWorldFilter.Width + right.PreferredSize.Width + right.Margin.Horizontal;
-            var width = Math.Clamp(top.ClientSize.Width - others, top.LogicalToDeviceUnits(90), top.LogicalToDeviceUnits(220));
-            if (_backupWorldFilter.Width != width) _backupWorldFilter.Width = width;
+            var others = left.PreferredSize.Width + left.Margin.Horizontal - _backupWorldFilter.Width - _backupInstanceFilter.Width + right.PreferredSize.Width + right.Margin.Horizontal;
+            var width = Math.Clamp((top.ClientSize.Width - others) / 2, top.LogicalToDeviceUnits(90), top.LogicalToDeviceUnits(220));
+            if (_backupWorldFilter.Width != width) _backupWorldFilter.Width = _backupInstanceFilter.Width = width;
         }
         top.SizeChanged += (_, _) => FitFilter();
         right.SizeChanged += (_, _) => FitFilter();
         grid.Controls.Add(top);
         _backupFilterRow = top;
 
+        _backupList.Columns.Add(T("Instance"), 150);
         _backupList.Columns.Add(T("World"), 150);
         _backupList.Columns.Add(T("Backed up"), 200);
         _backupList.Columns.Add(T("Type"), 150);
@@ -193,10 +187,11 @@ public sealed partial class MainForm
         grid.Controls.Add(bottom);
         _backupBottomRow = bottom;
 
-        _backupWorldFilter.SelectedIndexChanged += (_, _) => FillBackupList();
+        _backupInstanceFilter.SelectedIndexChanged += (_, _) => { if (_fillingFilters) return; FillWorldFilter(); if (ShownInstance is { } chosen) FollowChoice(chosen); };
+        _backupWorldFilter.SelectedIndexChanged += (_, _) => { if (!_fillingFilters) FillBackupList(); };
         _refreshBackupsButton.Click += (_, _) => RefreshBackupList();
-        _importBackupsButton.Click += async (_, _) => await ImportBackupsAsync();
-        _exportBackupsButton.Click += async (_, _) => await ExportBackupsAsync();
+        _importBackupsButton.Click += async (_, _) => await ForBackupsOfAsync(_importBackupsButton, import: true);
+        _exportBackupsButton.Click += async (_, _) => await ForBackupsOfAsync(_exportBackupsButton, import: false);
         _backupList.SelectedIndexChanged += (_, _) => UpdateBackupButtons();
         _backupList.DoubleClick += async (_, _) => await RestoreSelectedBackupAsync();
         _restoreBackupButton.Click += async (_, _) => await RestoreSelectedBackupAsync();
@@ -211,7 +206,7 @@ public sealed partial class MainForm
             }
         };
         _deleteBackupButton.Click += (_, _) => DeleteSelectedBackups();
-        var group = Group(T("Saved backups"), grid);
+        var group = WithPicture(Group(T("World backups"), grid), OreIcons.Backups);
         group.AutoSize = false; // fills the rest of the page
         _backupListGroup = group;
         return group;
@@ -220,22 +215,16 @@ public sealed partial class MainForm
     // ───────────────────────────── Settings ─────────────────────────────
 
     /// <summary>The folder that holds "world_backups": the chosen folder, or BDS Manager's Data folder by default.</summary>
-    private string BackupLocation => _settings.BackupLocation ?? AppSettings.AppDataDirectory;
+    private string BackupLocation => _main.BackupsFolder ?? AppSettings.AppDataDirectory;
 
-    /// <summary>"&lt;chosen folder or Data folder&gt;\world_backups\&lt;instance&gt;", or world_backups_preview. Null if no instance is open.</summary>
-    private string? BackupRoot => _settings.CurrentInstance is { } instance ? InstanceBackups.RootOf(BackupLocation, instance, ServerIsPreview) : null;
-
-    /// <summary>The worlds of a Preview server have a backups folder of their own.</summary>
-    private string BackupFolderName => ServerIsPreview ? WorldBackup.PreviewFolderName : WorldBackup.FolderName;
+    /// <summary>"&lt;chosen folder or Data folder&gt;\world_backups\&lt;instance&gt;". Null if no instance is open.</summary>
+    private string? BackupRoot => _settings.CurrentInstance is { } instance ? InstanceBackups.RootOf(BackupLocation, instance) : null;
 
     private void RefreshBackupUi()
     {
-        _backupFolderBox.Text = BackupRoot ?? "";
-        if (_backupListGroup != null) _backupListGroup.Text = ServerIsPreview ? T("Saved backups (Preview worlds)") : T("Saved backups");
-        _lastBackupLabel.Text = _settings.LastBackup is { } last ? T($"Last backup: {last:g}") : T("No backups yet");
-        _backupNowButton.Enabled = _changeBackupFolderButton.Enabled = !_busy && ServerDirectory != null;
-        _openBackupFolderButton.Enabled = BackupRoot != null;
-        _refreshBackupsButton.Enabled = BackupRoot != null;
+        _backupFolderBox.Text = Path.Combine(BackupLocation, WorldBackup.FolderName);
+        _changeBackupFolderButton.Enabled = !AnyBusy;
+        ShowStrategies();
         UpdateBackupButtons();
     }
 
@@ -243,7 +232,7 @@ public sealed partial class MainForm
     {
         using var dialog = new FolderBrowserDialog
         {
-            Description = T($"Choose where to keep backups. A \"{BackupFolderName}\" folder is created inside it."),
+            Description = T($"Choose where to keep the backups of all instances. A \"{WorldBackup.FolderName}\" folder is created inside it, with a folder for each instance."),
             UseDescriptionForTitle = true,
             ShowNewFolderButton = true,
             SelectedPath = BackupLocation,
@@ -253,22 +242,19 @@ public sealed partial class MainForm
         var chosen = dialog.SelectedPath;
         chosen = InstanceBackups.LocationFrom(chosen);
 
-        _settings.BackupLocation = chosen;
+        _main.BackupsFolder = Instances.Same(chosen, AppSettings.AppDataDirectory) ? null : chosen;
         SaveSettings();
-        Log($"Backups will be saved in {BackupRoot}");
+        Log($"Backups will be saved in {Path.Combine(BackupLocation, WorldBackup.FolderName)}, in a folder for each instance. The ones made before stay where they are.");
         MigrateBackupFolder();
         RefreshBackupUi();
         RefreshBackupList();
-        SortBackups(ask: true);
     }
 
     /// <summary>
-    /// Keeps backups where they already are (before 2.1 the default was the server folder), then moves backups
-    /// from the old "world backups" folder name to "world_backups".
+    /// Moves backups from the old "world backups" folder name to "world_backups".
     /// </summary>
     private void MigrateBackupFolder()
     {
-        KeepExistingServerFolderBackups();
         var location = BackupLocation;
         if (!Directory.Exists(location)) return;
         try
@@ -282,49 +268,11 @@ public sealed partial class MainForm
         }
     }
 
-    /// <summary>
-    /// If no backup folder was ever chosen and the server folder already holds backups (the default before 2.1),
-    /// remembers the server folder as the chosen one so those backups stay listed and new ones join them.
-    /// </summary>
-    private void KeepExistingServerFolderBackups()
-    {
-        if (_settings.BackupLocation != null || ServerIsPreview || ServerDirectory is not { } dir) return;
-        if (!HasFiles(Path.Combine(dir, WorldBackup.FolderName)) && !HasFiles(Path.Combine(dir, WorldBackup.LegacyFolderName))) return;
-
-        _settings.BackupLocation = dir;
-        SaveSettings();
-        Log($"Found existing backups in the server folder, so backups stay in {Path.Combine(dir, WorldBackup.FolderName)}. " +
-            "Use Change… on the Backups page to keep them somewhere else.");
-
-        static bool HasFiles(string folder)
-        {
-            try { return Directory.Exists(folder) && Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories).Any(); }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return true; }
-        }
-    }
-
     private void OpenBackupFolder()
     {
-        if (BackupRoot is not { } root) return;
+        var root = Path.Combine(BackupLocation, WorldBackup.FolderName);
         Directory.CreateDirectory(root);
         Process.Start(new ProcessStartInfo("explorer.exe", $"\"{root}\"") { UseShellExecute = true });
-    }
-
-    private void SaveBackupSchedule()
-    {
-        if (_showingInstance) return; // only one of the two has its new value yet
-        _settings.AutoBackupEnabled = _autoBackupBox.Checked;
-        _settings.AutoBackupMinutes = (int)_autoBackupMinutes.Value;
-        SaveSettings();
-        ApplyBackupSchedule();
-    }
-
-    private void ApplyBackupSchedule()
-    {
-        _backupTimer.Stop();
-        if (!_settings.AutoBackupEnabled) return;
-        _backupTimer.Interval = (int)TimeSpan.FromMinutes(_settings.AutoBackupMinutes).TotalMilliseconds;
-        _backupTimer.Start();
     }
 
     // ───────────────────────────── Backing up ─────────────────────────────
@@ -333,7 +281,9 @@ public sealed partial class MainForm
     /// The world to back up (Back Up World on the Worlds page); null for the active world. A world that isn't active
     /// isn't in use by the server, so its files are copied directly, even while the server runs.
     /// </param>
-    private async Task BackUpNowAsync(bool scheduled, string? worldName = null)
+    private Task BackUpNowAsync(bool scheduled, string? worldName = null) => ForAsync(Here, () => BackUpAsync(scheduled, worldName)); // it stays with its instance when another one is opened
+
+    private async Task BackUpAsync(bool scheduled, string? worldName)
     {
         // Scheduled backups only run while BDS Manager is running the server; otherwise the world isn't changing.
         if (scheduled && !_server.IsRunning) return;
@@ -368,8 +318,8 @@ public sealed partial class MainForm
             return;
         }
 
-        // Scheduled backups follow the setting; Back Up Now asks for a note, and full or incremental once a full backup exists.
-        var incremental = _settings.IncrementalBackups;
+        // Scheduled backups follow the strategy; Back Up Now asks for a note, and full or incremental once a full backup exists.
+        var incremental = StrategyHere.Incremental;
         var hasFull = HasFullBackup(root, world);
         var typed = new PromptInput(T("Note (optional, shown in the list of backups):"), WorldBackup.MaxNoteLength);
         if (!scheduled)
@@ -381,12 +331,12 @@ public sealed partial class MainForm
             var page = new TaskDialogPage
             {
                 Heading = T($"Back up \"{world}\""),
-                Text = !hasFull
+                Text = InstanceLine() + (!hasFull
                     ? T("This is the world's first backup, so it is a full backup: the locked master that later incremental backups build on.") +
                       "\n\n" + T("The server's settings files are saved with every backup.")
                     : T("A full backup of this world already exists. An incremental backup is quicker and smaller, and can " +
                          "still be restored on its own: BDS Manager rebuilds it from the full backup and checks every file.\n\n" +
-                         "The server's settings files are saved with every backup."),
+                         "The server's settings files are saved with every backup.")),
                 Icon = TaskDialogIcon.Information,
                 Buttons = { backUp, TaskDialogButton.Cancel },
                 DefaultButton = backUp,
@@ -403,27 +353,13 @@ public sealed partial class MainForm
 
         var job = new BackupJob
         {
-            WorldsDirectory = worldsDir, WorldName = world, BackupsRoot = root, Keep = (int)_keepBackups.Value,
-            Incremental = incremental, ConfigDirectory = ServerDirectory, Note = WorldBackup.CleanNote(typed.Text),
+            WorldsDirectory = worldsDir, WorldName = world, BackupsRoot = root, Keep = StrategyHere.Keep,
+            Incremental = incremental, ConfigDirectory = ServerDirectory, NetworkSettings = NetworkForBackup, Note = WorldBackup.CleanNote(typed.Text),
         };
         using var cancel = new CancellationTokenSource();
-        BackupProgressForm? window = null;
-        IProgress<BackupProgress> progress;
-        if (scheduled)
-        {
-            progress = new Progress<BackupProgress>(_ => { }); // scheduled backups report in the activity log when done
-        }
-        else
-        {
-            var note = !hasFull ? T("This is the world's first backup, so it is a full backup: the locked master that later incremental backups build on.")
-                : incremental ? T("Incremental backup: only the files that changed since the last backup are saved.")
-                : T("Full backup: the whole world is saved as a new locked master.");
-            if (running) note += T(" Saving is paused only while the world files are copied; players stay online.");
-            window = new BackupProgressForm(world, note, _appIcon, cancel.Cancel, mirror: null);
-            window.Show(this);
-            progress = window;
-        }
-
+        string? saved = null;
+        var kind = (hasFull && incremental ? T("Incremental backup") : T("Full backup")) + (scheduled ? "  ·  " + T("scheduled") : "") + (running ? "  ·  " + T("while the server runs") : "");
+        var progress = AddActiveBackup(world, kind, scheduled, cancel.Cancel);
         SetBusy(true);
         Log(running ? $"Backing up \"{world}\" live…" : $"Backing up \"{world}\"…");
         try
@@ -455,6 +391,7 @@ public sealed partial class MainForm
                 _settings.LastBackup = DateTime.Now;
                 SaveSettings();
             }
+            saved = T($"Saved ({FormatSize(result.ArchiveSize)})");
             var what = result.Type == BackupType.Full
                 ? T("Full backup (locked master)")
                 : T($"Incremental backup ({result.ChangedFiles} changed file(s), {FormatSize(result.ChangedBytes)})");
@@ -466,25 +403,33 @@ public sealed partial class MainForm
         }
         catch (OperationCanceledException)
         {
+            EndActiveBackup(progress, null);
             Log($"Backup of \"{world}\" cancelled. Nothing was saved.");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException
                                        or InvalidOperationException or TimeoutException)
         {
+            EndActiveBackup(progress, null); // before the message
             Log($"Backup failed: {ex.Message}");
             DiscordBackupFailed(world);
             if (scheduled)
-                _tray.ShowBalloonTip(5000, T("World backup failed"), ex.Message, ToolTipIcon.Warning);
+                Notify(5000, T("World backup failed"), ex.Message, ToolTipIcon.Warning);
             else
                 Error(T($"The backup did not complete.\n\n" + $"{ex.Message}"));
         }
         finally
         {
-            window?.Finish();
-            window?.Dispose();
+            EndActiveBackup(progress, saved);
             SetBusy(false);
             RefreshBackupList();
         }
+    }
+
+    /// <summary>"Instance: …" above a question, if there are several.</summary>
+    private string InstanceLine()
+    {
+        var name = HereName;
+        return AllInstances.Count > 1 ? T($"Instance: {name}") + "\n\n" : "";
     }
 
     /// <summary>True if the world has a full or incremental backup (so an incremental one can be added).</summary>
@@ -511,48 +456,81 @@ public sealed partial class MainForm
 
     // ───────────────────────────── Backup list ─────────────────────────────
 
-    private void RefreshBackupList()
+    /// <summary>The backups of the worlds of the instance at hand, newest first.</summary>
+    private IEnumerable<WorldBackupInfo> BackupsHere => _backups.Where(b => b.Instance == Here.Instance).Select(b => b.Info);
+
+    private bool _fillingFilters;
+    private List<Instance> _filterInstances = [];
+
+    /// <summary>The instance chosen above the list; null for all of them.</summary>
+    private Instance? ShownInstance => _backupInstanceFilter.SelectedIndex is > 0 and var index && index <= _filterInstances.Count ? _filterInstances[index - 1] : null;
+
+    private void RefreshBackupList() => For(null, ReadBackupList);
+
+    private void ReadBackupList()
     {
         _backupsSeen = BackupsStamp();
-        try
+        var found = new List<SavedBackup>();
+        foreach (var instance in AllInstances)
         {
-            _backups = BackupRoot is { } root ? WorldBackup.ListAllBackups(root) : [];
+            try
+            {
+                if (For(RunOf(instance), () => BackupRoot) is { } root) found.AddRange(WorldBackup.ListAllBackups(root).Select(b => new SavedBackup(instance, b)));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Log($"Couldn't read the backups folder of \"{instance.Name}\": {ex.Message}"); }
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            _backups = [];
-            Log($"Couldn't read the backups folder: {ex.Message}");
-        }
+        _backups = [.. found.OrderByDescending(b => b.Info.Created)];
 
+        var shown = _backupsFor ?? ShownInstance;
+        _backupsFor = null;
+        _fillingFilters = true;
+        _filterInstances = [.. AllInstances];
+        _backupInstanceFilter.BeginUpdate();
+        _backupInstanceFilter.Items.Clear();
+        _backupInstanceFilter.Items.Add(T("All instances"));
+        foreach (var instance in _filterInstances) _backupInstanceFilter.Items.Add(instance.Name);
+        _backupInstanceFilter.EndUpdate();
+        _backupInstanceFilter.SelectedIndex = shown == null ? 0 : _filterInstances.IndexOf(shown) + 1;
+        _fillingFilters = false;
+        FillWorldFilter();
+        ShowStrategies();
+        RefreshWorldList(); // its "Last backup" column
+    }
+
+    /// <summary>The worlds to choose from are those of the chosen instance.</summary>
+    private void FillWorldFilter()
+    {
         var selected = _backupWorldFilter.SelectedIndex <= 0 ? null : _backupWorldFilter.SelectedItem as string;
+        _fillingFilters = true;
         _backupWorldFilter.BeginUpdate();
         _backupWorldFilter.Items.Clear();
         _backupWorldFilter.Items.Add(T("All worlds"));
-        foreach (var world in _backups.Select(b => b.World).Distinct(StringComparer.OrdinalIgnoreCase)
+        foreach (var world in _backups.Where(b => ShownInstance is not { } only || b.Instance == only).Select(b => b.Info.World).Distinct(StringComparer.OrdinalIgnoreCase)
                      .Order(StringComparer.CurrentCultureIgnoreCase))
             _backupWorldFilter.Items.Add(world);
         _backupWorldFilter.EndUpdate();
         var index = selected == null ? 0 : _backupWorldFilter.Items.IndexOf(selected);
-        _backupWorldFilter.SelectedIndex = index >= 0 ? index : 0; // fills the list
-        if (_backupWorldFilter.Items.Count == 1) FillBackupList();
-        RefreshWorldList(); // its "Last backup" column
+        _backupWorldFilter.SelectedIndex = index >= 0 ? index : 0;
+        _fillingFilters = false;
+        FillBackupList();
     }
 
     private void FillBackupList()
     {
-        var keepPaths = SelectedBackups.Select(b => b.Path).ToHashSet(StringComparer.OrdinalIgnoreCase); // keep the selection
+        var keepPaths = SelectedBackups.Select(b => b.Info.Path).ToHashSet(StringComparer.OrdinalIgnoreCase); // keep the selection
         var filter = _backupWorldFilter.SelectedIndex <= 0 ? null : _backupWorldFilter.SelectedItem as string; // the first is "All worlds"
-        var shown = _backups.Where(b => filter is null || b.World.Equals(filter, StringComparison.OrdinalIgnoreCase));
+        var shown = _backups.Where(b => (ShownInstance is not { } only || b.Instance == only) && (filter is null || b.Info.World.Equals(filter, StringComparison.OrdinalIgnoreCase)));
 
         _backupList.BeginUpdate();
         _backupList.Items.Clear();
-        foreach (var backup in shown)
+        foreach (var saved in shown)
         {
+            var backup = saved.Info;
             var note = backup.Note == WorldBackup.BeforeRestoreNote ? T("Saved automatically before a restore") : backup.UserNote ?? "";
-            var item = new ListViewItem([backup.World, backup.Created.ToString("yyyy-MM-dd  h:mm:ss tt"), TypeText(backup),
+            var item = new ListViewItem([saved.Instance.Name, backup.World, backup.Created.ToString("yyyy-MM-dd  h:mm:ss tt"), TypeText(backup),
                 FormatSize(backup.Size), note])
             {
-                Tag = backup,
+                Tag = saved,
             };
             _backupList.Items.Add(item);
             if (keepPaths.Contains(backup.Path)) item.Selected = true;
@@ -576,8 +554,8 @@ public sealed partial class MainForm
         };
         var show = new ToolStripMenuItem(T("Show in Folder"), null, (_, _) => ShowSelectedBackup());
         var delete = new ToolStripMenuItem(T("Delete Backup…"), null, (_, _) => DeleteSelectedBackups());
-        var export = new ToolStripMenuItem(T("Export Backups…"), null, async (_, _) => await ExportBackupsAsync());
-        var import = new ToolStripMenuItem(T("Import Backups…"), null, async (_, _) => await ImportBackupsAsync());
+        var export = new ToolStripMenuItem(T("Export Backups…"), null, async (_, _) => await ForBackupsOfAsync(_exportBackupsButton, import: false));
+        var import = new ToolStripMenuItem(T("Import Backups…"), null, async (_, _) => await ForBackupsOfAsync(_importBackupsButton, import: true));
         var line = new ToolStripSeparator();
         menu.Items.AddRange([restore, show, export, import, line, delete]);
         menu.Opening += (_, e) =>
@@ -604,27 +582,27 @@ public sealed partial class MainForm
     }
 
     /// <summary>Every selected backup, in list order (newest first).</summary>
-    private List<WorldBackupInfo> SelectedBackups =>
-        _backupList.SelectedItems.Cast<ListViewItem>().Select(i => i.Tag).OfType<WorldBackupInfo>().ToList();
+    private List<SavedBackup> SelectedBackups =>
+        _backupList.SelectedItems.Cast<ListViewItem>().Select(i => i.Tag).OfType<SavedBackup>().ToList();
 
     /// <summary>The selected backup when exactly one is selected (restore and Show in Folder act on one).</summary>
-    private WorldBackupInfo? SelectedBackup => SelectedBackups is [var only] ? only : null;
+    private SavedBackup? SelectedBackup => SelectedBackups is [var only] ? only : null;
 
     private void UpdateBackupButtons()
     {
-        var count = _backupList.SelectedItems.Count;
-        _restoreBackupButton.Enabled = count == 1 && !_busy && ServerDirectory != null;
+        var selected = SelectedBackups;
+        var (count, busy) = (selected.Count, selected.Any(b => RunOf(b.Instance).Busy));
+        _restoreBackupButton.Enabled = count == 1 && !busy && Directory.Exists(selected[0].Instance.Folder);
         _showBackupButton.Enabled = count == 1;
-        _deleteBackupButton.Enabled = count > 0 && !_busy;
+        _deleteBackupButton.Enabled = count > 0 && !busy;
         _deleteBackupButton.Text = count > 1 ? T($"Delete {count} Backups…") : T("Delete Backup…");
-        _backupWorldFilter.Enabled = !_busy;
-        _importBackupsButton.Enabled = !_busy && BackupRoot != null;
-        _exportBackupsButton.Enabled = !_busy && _backups.Count > 0;
+        _importBackupsButton.Enabled = !AnyBusy && AllInstances.Count > 0;
+        _exportBackupsButton.Enabled = !AnyBusy && _backups.Count > 0;
     }
 
     private void ShowSelectedBackup()
     {
-        if (SelectedBackup is not { } backup) return;
+        if (SelectedBackup is not { Info: var backup }) return;
         Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{backup.Path}\"") { UseShellExecute = true });
     }
 
@@ -640,7 +618,12 @@ public sealed partial class MainForm
 
     private async Task RestoreSelectedBackupAsync()
     {
-        if (_busy || SelectedBackup is not { } backup) return;
+        if (SelectedBackup is { } saved) await ForAsync(RunOf(saved.Instance), () => RestoreBackupAsync(saved.Info));
+    }
+
+    private async Task RestoreBackupAsync(WorldBackupInfo backup)
+    {
+        if (_busy) return;
         if (ServerDirectory is not { } dir || WorldsDirectory is not { } worldsDir || BackupRoot is not { } root) return;
         if (!(backup.IsZip ? File.Exists(backup.Path) : Directory.Exists(backup.Path)))
         {
@@ -661,7 +644,14 @@ public sealed partial class MainForm
         var (chainBase, chainCount) = WorldBackup.ChainOf(backup);
 
         IReadOnlyList<string> configFiles;
-        try { configFiles = WorldBackup.ConfigFilesIn(backup); }
+        InstanceNetwork? savedNetwork = null;
+        var savedPorts = new Dictionary<string, string>();
+        try
+        {
+            configFiles = [.. WorldBackup.ConfigFilesIn(backup).Where(f => f != InstanceNetwork.FileName)];
+            if (_main.BackupNetworkSettings) savedNetwork = InstanceNetwork.Parse(WorldBackup.ReadConfigFile(backup, InstanceNetwork.FileName));
+            if (savedNetwork != null && WorldBackup.ReadConfigFile(backup, ServerProperties.FileName) is { } text) savedPorts = InstanceNetwork.PortsIn(text);
+        }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
         {
             Error(T($"That backup can't be read.\n\n{ex.Message}"));
@@ -669,8 +659,8 @@ public sealed partial class MainForm
         }
 
         // Step 1: if the backup has the server's settings files, ask whether to bring them back too.
-        var replaceConfig = false;
-        if (configFiles.Count > 0)
+        var (replaceConfig, replaceNetwork) = (false, false);
+        if (configFiles.Count > 0 || savedNetwork != null)
         {
             var keep = new TaskDialogRadioButton(T("Keep the settings files that are in the server folder now")) { Checked = true };
             var replace = new TaskDialogRadioButton(T("Replace them with the ones saved in this backup"));
@@ -688,18 +678,21 @@ public sealed partial class MainForm
                 Buttons = { next, TaskDialogButton.Cancel },
                 DefaultButton = next,
             };
+            TaskDialogVerificationCheckBox? network = null;
+            if (savedNetwork != null) choice.Verification = network = new TaskDialogVerificationCheckBox(T("Also restore the network settings of the instance: ports, public IP and network interface"));
             if (Prompt.Show(this, choice) != next) return;
             replaceConfig = replace.Checked;
+            replaceNetwork = network?.Checked == true;
         }
 
         var isActive = string.Equals(ActiveWorldName(), backup.World, StringComparison.OrdinalIgnoreCase);
         var serverRunning = _server.IsRunning || HasExternalServer();
-        var mustStop = serverRunning && (isActive || replaceConfig);
+        var mustStop = serverRunning && (isActive || replaceConfig || replaceNetwork);
         var worldExists = Directory.Exists(Path.Combine(worldsDir, backup.World));
         var restoredLevel = replaceConfig ? LevelNameIn(backup) : null;
 
         // Step 2: confirm exactly what will happen before anything changes.
-        var details =
+        var details = InstanceLine() +
             T($"World: {backup.World}\n" +
               $"Backup from: {Lang.LongDate(backup.Created)}\n" +
               $"Type: {TypeText(backup)}\n" +
@@ -721,6 +714,9 @@ public sealed partial class MainForm
                       (restoredLevel != null && !restoredLevel.Equals(ActiveWorldName(), StringComparison.OrdinalIgnoreCase)
                           ? T($" The restored server.properties makes \"{restoredLevel}\" the active world.") : "")
                     : T("\n\nSettings files: the ones in the server folder now are kept.")) +
+            (replaceNetwork
+                ? T("\n\nNetwork settings of the instance: replaced with the ones from the backup.") + "\n" + string.Join("\n", savedPorts.Select(p => $"    {p.Key}={p.Value}").Append("    " + T("Network interface:") + " " + (savedNetwork!.AdapterName ?? T("Default interface"))))
+                : "") +
             (mustStop ? T("\n\nThe server is running and has to be stopped first. You'll be asked before it is stopped.") : "");
 
         var restoreButton = new TaskDialogButton(T("Restore"));
@@ -785,7 +781,8 @@ public sealed partial class MainForm
                     catch (InvalidDataException ex) { Log($"The lists of \"{activeBefore}\" aren't noted: {ex.Message}"); } // a damaged file may be why they restore
                 }
             }
-            result = await Task.Run(() => WorldBackup.Restore(backup, worldsDir, root, replaceConfig, configBackup));
+            result = await Task.Run(() => WorldBackup.Restore(backup, worldsDir, root, replaceConfig, configBackup, NetworkForBackup));
+            if (replaceNetwork) await RestoreNetworkAsync(savedNetwork!, replaceConfig ? [] : savedPorts, configBackup);
             if (replaceConfig)
             {
                 RememberWorldSettings();
@@ -805,6 +802,7 @@ public sealed partial class MainForm
             Log($"Restore failed: {ex.Message}");
             SetBusy(false);
             RefreshAll();
+            RefreshBackupList();
             // The server was stopped for nothing: offer it back, since the world is as it was.
             if (stopped)
             {
@@ -825,6 +823,7 @@ public sealed partial class MainForm
             {
                 SetBusy(false);
                 RefreshAll(); // the settings files may have changed: ports, allowlist, active world
+                RefreshBackupList();
             }
         }
 
@@ -832,9 +831,9 @@ public sealed partial class MainForm
         var activeNow = string.Equals(ActiveWorldName(), backup.World, StringComparison.OrdinalIgnoreCase);
         var restoredText = T($"\"{backup.World}\" has been restored") +
                            (result.ConfigFilesRestored.Count > 0 ? T(", with its settings files") : "") +
-                           ".";
+                           "." + (replaceNetwork ? " " + T("The network settings of the instance were restored too.") : "");
         var canStart = !_server.IsRunning && !HasExternalServer() && File.Exists(Path.Combine(dir, ServerInstaller.ServerExe));
-        if (canStart && (stopped || activeNow || result.ConfigFilesRestored.Count > 0))
+        if (canStart && (stopped || activeNow || replaceNetwork || result.ConfigFilesRestored.Count > 0))
         {
             if (Ask(restoredText + (stopped ? T("\n\nStart the server again now?") : T("\n\nStart the server now?"))) == DialogResult.Yes)
                 StartServer();
@@ -844,6 +843,21 @@ public sealed partial class MainForm
             Info(restoredText +
                  (activeNow ? "" : T("\n\nIt isn't the active world. To play it, select it on the Worlds page and click Load World.")));
         }
+    }
+
+    /// <param name="ports">What to put into server.properties; nothing if the whole file came back already.</param>
+    private async Task RestoreNetworkAsync(InstanceNetwork network, Dictionary<string, string> ports, string backupDirectory)
+    {
+        if (ports.Count > 0 && PropertiesPath is { } path && File.Exists(path)) ServerProperties.Update(path, ports, backupDirectory);
+        await ReadAdaptersNowAsync();
+        if (!network.ApplyTo(_settings, _adapters)) LogNetwork($"The network interface of the backup ({network.AdapterName}) isn't in this PC, so \"{HereName}\" keeps the one it has.");
+        SaveSettings();
+        if (Here.Net is { } net)
+        {
+            (net.Ipv4Radio.Checked, net.Ipv6Radio.Checked, net.AutoPublicIpBox.Checked) = (!_settings.PublicIpV6, _settings.PublicIpV6, _settings.AutoUpdatePublicIp);
+            ShowAdapterHere();
+        }
+        LogNetwork($"The network settings of \"{HereName}\" were restored. The firewall rules are checked when the server starts.");
     }
 
     /// <summary>level-name in a backup's saved server.properties, or null.</summary>
@@ -868,8 +882,13 @@ public sealed partial class MainForm
     /// <summary>Deletes the selected backups (Ctrl+click and Shift+click select several) after one confirmation.</summary>
     private void DeleteSelectedBackups()
     {
-        var selected = SelectedBackups;
-        if (_busy || selected.Count == 0) return;
+        var chosen = SelectedBackups;
+        if (chosen.Count == 0 || chosen.Any(b => RunOf(b.Instance).Busy)) return;
+        var several = AllInstances.Count > 1;
+        // The ones deleted along with them are in the same folders, so each is of the same instance.
+        var instances = chosen.GroupBy(b => Path.GetDirectoryName(b.Info.Path)!, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First().Instance.Name, StringComparer.OrdinalIgnoreCase);
+        string From(WorldBackupInfo b) => several && instances.TryGetValue(Path.GetDirectoryName(b.Path)!, out var name) ? $"{name}: " : "";
+        var selected = chosen.Select(b => b.Info).ToList();
 
         DeletionPlan plan;
         try { plan = WorldBackup.PlanDeletion(selected); }
@@ -880,14 +899,15 @@ public sealed partial class MainForm
         }
         var all = plan.All;
 
-        static string Line(WorldBackupInfo b) => $"    {b.World}, {b.Created:g}, {TypeText(b)}, {FormatSize(b.Size)}";
-        static string List(IReadOnlyList<WorldBackupInfo> items, int max = 8) =>
+        string Line(WorldBackupInfo b) => $"    {From(b)}{b.World}, {b.Created:g}, {TypeText(b)}, {FormatSize(b.Size)}";
+        string List(IReadOnlyList<WorldBackupInfo> items, int max = 8) =>
             string.Join("\n", items.Take(max).Select(Line)) + (items.Count > max ? T($"\n    …and {items.Count - max} more") : "");
 
         var text = new System.Text.StringBuilder();
         if (selected.Count == 1)
         {
             var only = selected[0];
+            if (several) text.Append(T($"Instance: {chosen[0].Instance.Name}") + "\n");
             text.Append(T($"World: {only.World}\nBackup from: {Lang.LongDate(only.Created)}\n" +
                           $"Type: {TypeText(only)}\nSize: {FormatSize(only.Size)}\n\n"));
         }

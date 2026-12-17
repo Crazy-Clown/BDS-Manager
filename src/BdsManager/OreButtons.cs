@@ -90,13 +90,13 @@ internal sealed class OreButton : Button
         {
             var dot = Math.Max(1, (int)Math.Round(U(OreIcons.Size) / (double)OreIcons.Size));
             var size = OreIcons.Size * dot;
-            Ore.Pixels(g, Picture, OreIcons.Colour, new Point(face.X + U(8), face.Y + (face.Height - size) / 2), dot);
+            Ore.Pixels(g, Picture, OreIcons.Colour, new Point(Text.Length == 0 ? face.X + (face.Width - size) / 2 : face.X + U(8), face.Y + (face.Height - size) / 2), dot);
             // The text is centred on the whole button if there is room beside the picture, or else in what is left.
             var taken = U(8) + size + U(4);
             if (TextRenderer.MeasureText(Text, TextFont, Size.Empty, flags).Width > face.Width - 2 * taken)
                 face = new Rectangle(face.X + taken, face.Y, face.Width - taken, face.Height);
         }
-        if (Hero && Enabled)
+        if (Hero && Enabled && Kind != ButtonKind.Caution) // dark text has no use for a shadow
             Ore.DrawText(g, Text, Font, face with { X = face.X + U(2), Y = face.Y + U(2) }, skin.Lip, flags);
         Ore.DrawText(g, Text, TextFont, face, skin.Ink, flags);
     }

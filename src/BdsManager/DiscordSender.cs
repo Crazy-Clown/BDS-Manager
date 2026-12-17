@@ -37,7 +37,7 @@ public sealed class DiscordSender : IDisposable
     private readonly HttpClient _http;
     private readonly Action<string> _log;
     private readonly Func<TimeSpan, Task> _wait;
-    private readonly LinkedList<(string Address, string Text)> _waiting = [];
+    private readonly LinkedList<(string Address, string Text, DiscordMark? About)> _waiting = [];
     private readonly HashSet<string> _gone = [];
     private bool _working;
     private Task _work = Task.CompletedTask;
@@ -53,13 +53,13 @@ public sealed class DiscordSender : IDisposable
     }
 
     /// <summary>Sends a message in the background.</summary>
-    public void Post(string address, string text)
+    public void Post(string address, string text, DiscordMark? about = null)
     {
         lock (_waiting)
         {
             if (_gone.Contains(address)) return;
             if (_waiting.Count >= MostWaiting) _waiting.RemoveFirst(); // Discord has been out of reach for long: the newest matter most
-            _waiting.AddLast((address, text));
+            _waiting.AddLast((address, text, about));
             if (_working) return;
             _working = true;
             _work = Task.Run(WorkAsync);
@@ -70,9 +70,9 @@ public sealed class DiscordSender : IDisposable
     public bool IsGone(string address) { lock (_waiting) return _gone.Contains(address); }
 
     /// <summary>Sends a message now, once, and says how it went.</summary>
-    public async Task<DiscordResult> TestAsync(string address, string text)
+    public async Task<DiscordResult> TestAsync(string address, string text, DiscordMark? about = null)
     {
-        var result = await SendAsync(address, text).ConfigureAwait(false);
+        var result = await SendAsync(address, text, about).ConfigureAwait(false);
         if (result.Answer == DiscordAnswer.Sent)
             lock (_waiting) _gone.Remove(address);
         return result;
@@ -90,7 +90,7 @@ public sealed class DiscordSender : IDisposable
     {
         while (Next() is { } next)
         {
-            var result = await DeliverAsync(next.Address, next.Text).ConfigureAwait(false);
+            var result = await DeliverAsync(next.Address, next.Text, next.About).ConfigureAwait(false);
             if (result.Answer == DiscordAnswer.Sent) continue;
             if (result.Answer == DiscordAnswer.Gone)
             {
@@ -110,8 +110,8 @@ public sealed class DiscordSender : IDisposable
         }
     }
 
-    /// <summary>The first message, with those after it for the same channel.</summary>
-    private (string Address, string Text)? Next()
+    /// <summary>The first message, with those after it for the same channel and about the same instance.</summary>
+    private (string Address, string Text, DiscordMark? About)? Next()
     {
         lock (_waiting)
         {
@@ -121,33 +121,33 @@ public sealed class DiscordSender : IDisposable
                 return null;
             }
             _waiting.RemoveFirst();
-            var (address, text) = first.Value;
-            while (_waiting.First is { } more && more.Value.Address == address && text.Length + more.Value.Text.Length < MostTogether)
+            var (address, text, about) = first.Value;
+            while (_waiting.First is { } more && more.Value.Address == address && more.Value.About == about && text.Length + more.Value.Text.Length < MostTogether)
             {
                 text += "\n" + more.Value.Text;
                 _waiting.RemoveFirst();
             }
-            return (address, text);
+            return (address, text, about);
         }
     }
 
-    private async Task<DiscordResult> DeliverAsync(string address, string text)
+    private async Task<DiscordResult> DeliverAsync(string address, string text, DiscordMark? about)
     {
         var (waits, retries) = (0, 0);
         while (true)
         {
-            var result = await SendAsync(address, text).ConfigureAwait(false);
+            var result = await SendAsync(address, text, about).ConfigureAwait(false);
             if (result.Answer == DiscordAnswer.Wait && waits++ < MostWaits) await _wait(result.RetryAfter).ConfigureAwait(false);
             else if (result.Answer == DiscordAnswer.Unreachable && retries < Retries.Length) await _wait(Retries[retries++]).ConfigureAwait(false);
             else return result;
         }
     }
 
-    private async Task<DiscordResult> SendAsync(string address, string text)
+    private async Task<DiscordResult> SendAsync(string address, string text, DiscordMark? about)
     {
         try
         {
-            using var content = new StringContent(DiscordWebhook.Payload(text), Encoding.UTF8, "application/json");
+            using var content = new StringContent(DiscordWebhook.Payload(text, about), Encoding.UTF8, "application/json");
             using var response = await _http.PostAsync(address, content).ConfigureAwait(false);
             if (response.IsSuccessStatusCode) return new(DiscordAnswer.Sent);
             var status = (int)response.StatusCode;

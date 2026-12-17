@@ -3,41 +3,35 @@ using System.Net.Sockets;
 
 namespace BdsManager;
 
-// Public Access page: making the server reachable by players outside your home network.
+// Network Settings page: making the server reachable by players outside your home network.
 public sealed partial class MainForm
 {
     private const int DefaultServerPort = 19132;
 
-    private readonly OreTextBox _serverPortBox = new() { Width = 200, Text = DefaultServerPort.ToString() };
-    private readonly OreButton _applyPortButton = new() { Text = T("Apply Port"), AutoSize = true };
-    private readonly Label _firewallStatus = ValueLabel();
-    private readonly OreButton _firewallButton = new() { Text = T("Update Firewall Rules"), AutoSize = true };
-    private readonly OreTextBox _publicIpBox = new() { Width = 300 }; // fits a full IPv6 address
-    private readonly OreRadioButton _ipv4Radio = new() { Text = "IPv4", AutoSize = true, Anchor = AnchorStyles.Left };
-    private readonly OreRadioButton _ipv6Radio = new() { Text = "IPv6", AutoSize = true, Anchor = AnchorStyles.Left };
-    private readonly OreButton _detectIpButton = new() { Text = T("Detect Public IP"), AutoSize = true };
-    private readonly OreCheckBox _autoPublicIpBox = new()
-    {
-        Text = T("Keep the public IP up to date automatically"),
-        AutoSize = true,
-        Switch = true,
-        Margin = new Padding(3, 2, 3, 3),
-    };
-    private readonly OreTextBox _udpPortsBox = new() { Width = 200, PlaceholderText = "e.g. 19135-19155" };
-    private readonly OreTextBox _localPortsBox = new() { Width = 200, PlaceholderText = T("Same as UDP ports") };
-    private readonly OreButton _applyUdpPortsButton = new() { Text = T("Apply Ports"), AutoSize = true };
-    private readonly OreButton _applyInternetButton = new()
-    {
-        Text = T("Apply Settings"),
-        AutoSize = true,
-        Kind = ButtonKind.Primary,
-    };
-    private readonly OreButton _resetNetworkButton = new() { Text = T("Reset to Current"), AutoSize = true, Enabled = false, Kind = ButtonKind.Caution };
     private OrePage _networkTab = null!;
-    private readonly Label _internetCurrent = ValueLabel();
 
-    private OreSection BuildInternetGroup()
+    // The boxes of the instance at hand: each has a section of its own on the page.
+    private NetworkFields Net => Here.Net ??= new NetworkFields();
+    private OreTextBox _serverPortBox => Net.ServerPortBox;
+    private OreButton _applyPortButton => Net.ApplyPortButton;
+    private Label _firewallStatus => Net.FirewallStatus;
+    private OreButton _firewallButton => Net.FirewallButton;
+    private OreTextBox _publicIpBox => Net.PublicIpBox;
+    private OreRadioButton _ipv4Radio => Net.Ipv4Radio;
+    private OreRadioButton _ipv6Radio => Net.Ipv6Radio;
+    private OreButton _detectIpButton => Net.DetectIpButton;
+    private OreCheckBox _autoPublicIpBox => Net.AutoPublicIpBox;
+    private OreTextBox _udpPortsBox => Net.UdpPortsBox;
+    private OreTextBox _localPortsBox => Net.LocalPortsBox;
+    private OreButton _applyUdpPortsButton => Net.ApplyUdpPortsButton;
+    private OreButton _applyInternetButton => Net.ApplyInternetButton;
+    private OreButton _resetNetworkButton => Net.ResetNetworkButton;
+    private Label _internetCurrent => Net.InternetCurrent;
+
+    private Control BuildNetworkFields(InstanceRun run)
     {
+        EventHandler On(Func<Task> action) => async (_, _) => await ForAsync(run, action); // for this instance, whichever is open
+        EventHandler Do(Action action) => (_, _) => For(run, action);
         var grid = Grid(2);
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -64,6 +58,8 @@ public sealed partial class MainForm
         AddRow(T("Address type:"), Row(_ipv4Radio, _ipv6Radio));
         grid.Controls.Add(Row(_autoPublicIpBox, Hint(T("Checked daily"))), 1, row++);
 
+        AddAdapterRows(AddRow, control => grid.Controls.Add(control, 1, row++), run);
+
         AddRow(T("UDP ports:"), Row(_udpPortsBox, _applyUdpPortsButton, Hint(T("Public range players connect to"))));
 
         AddRow(T("Local ports:"), Row(_localPortsBox, Hint(T("Optional: only if your router maps to other ports"))));
@@ -74,7 +70,10 @@ public sealed partial class MainForm
 
         grid.Controls.Add(NameLabel(T("In server.properties:")), 0, row);
         grid.Controls.Add(_internetCurrent, 1, row++);
-        AddRow(T("Windows Firewall:"), Row(_firewallStatus, _firewallButton));
+        AddRow(T("Update Rules:"), Row(_firewallStatus, _firewallButton, Net.OtherFirewallButton));
+        AddRow(T("Rules of this instance:"), Row(Net.TcpRuleButton, Net.UdpRuleButton));
+        Net.RulesLabel = grid.GetControlFromPosition(0, row - 1);
+        AddRow(T("Native OS Management:"), Row(Net.AdaptersButton, Net.WindowsFirewallButton));
 
         _udpPortsBox.Text = _settings.UdpPorts ?? "";
         _localPortsBox.Text = _settings.LocalUdpPorts ?? "";
@@ -82,28 +81,31 @@ public sealed partial class MainForm
         _ipv6Radio.Checked = _settings.PublicIpV6;
         _ipv4Radio.Checked = !_settings.PublicIpV6;
         ShowIpPlaceholder();
-        _ipv6Radio.CheckedChanged += (_, _) => SetIpVersion(_ipv6Radio.Checked);
-        _detectIpButton.Click += async (_, _) => await DetectPublicIpAsync();
+        _ipv6Radio.CheckedChanged += Do(() => SetIpVersion(_ipv6Radio.Checked));
+        _detectIpButton.Click += On(DetectPublicIpAsync);
         _autoPublicIpBox.Checked = _settings.AutoUpdatePublicIp;
-        _autoPublicIpBox.CheckedChanged += async (_, _) => await SetAutoPublicIpAsync(_autoPublicIpBox.Checked);
-        _applyInternetButton.Click += async (_, _) => await ApplyInternetSettingsAsync();
-        _applyUdpPortsButton.Click += async (_, _) => await ApplyUdpPortsAsync();
-        _applyPortButton.Click += async (_, _) => await ApplyServerPortAsync();
-        _firewallButton.Click += async (_, _) => await UpdateFirewallAsync();
+        _autoPublicIpBox.CheckedChanged += On(() => SetAutoPublicIpAsync(_autoPublicIpBox.Checked));
+        _applyInternetButton.Click += On(ApplyInternetSettingsAsync);
+        _applyUdpPortsButton.Click += On(ApplyUdpPortsAsync);
+        _applyPortButton.Click += On(ApplyServerPortAsync);
+        _firewallButton.Click += On(() => UpdateFirewallAsync());
+        Net.OtherFirewallButton.Click += Do(OpenOtherFirewall);
+        ShowFirewallButtons();
+        Net.TcpRuleButton.Click += On(() => ShowFirewallRuleAsync("TCP"));
+        Net.UdpRuleButton.Click += On(() => ShowFirewallRuleAsync("UDP"));
+        Net.AdaptersButton.Click += Do(() => OpenInWindows("ncpa.cpl", asAdministrator: true));
+        Net.WindowsFirewallButton.Click += Do(() => OpenInWindows("wf.msc", asAdministrator: true));
         // The firewall's UDP rule follows these boxes, so show "out of date" as soon as they change.
-        _udpPortsBox.TextChanged += (_, _) => RefreshFirewallStatus();
-        _localPortsBox.TextChanged += (_, _) => RefreshFirewallStatus();
-        foreach (var box in new[] { _serverPortBox, _publicIpBox, _udpPortsBox, _localPortsBox }) box.TextChanged += (_, _) => UpdateNetworkReset();
-        _resetNetworkButton.Click += (_, _) => ResetNetworkBoxes();
-        return Group(T("Public access"), grid);
+        _udpPortsBox.TextChanged += Do(RefreshFirewallStatus);
+        _localPortsBox.TextChanged += Do(RefreshFirewallStatus);
+        foreach (var box in new[] { _serverPortBox, _publicIpBox, _udpPortsBox, _localPortsBox }) box.TextChanged += Do(UpdateNetworkReset);
+        _resetNetworkButton.Click += Do(ResetNetworkBoxes);
+        return grid;
     }
 
     // ───────────────────────────── Changes not saved yet ─────────────────────────────
 
-    /// <summary>The settings in use, as the boxes on this page show them until they are edited. Local is blank if it is the same as Udp.</summary>
-    private sealed record NetworkValues(string Port, string Udp, string Local, string Ip);
-
-    private NetworkValues _network = new("", "", "", "");
+    private NetworkValues _network { get => Net.Values; set => Net.Values = value; }
 
     private bool PortEdited => _serverPortBox.Text.Trim() != _network.Port;
 
@@ -137,6 +139,30 @@ public sealed partial class MainForm
     /// </summary>
     private bool ConfirmNetworkChanges(out Func<bool, Task>? finish)
     {
+        var finishing = new List<(InstanceRun Run, Func<bool, Task> Finish)>();
+        finish = null;
+        foreach (var run in EditedNetworks())
+        {
+            var (stays, left) = For(run, () => (ConfirmNetworkChangesHere(out var rest), rest));
+            if (left != null) finishing.Add((run, left));
+            if (stays) continue;
+            if (finishing.Count > 0) BeginInvoke(async () => await FinishAsync(true)); // those that were saved already
+            return false;
+        }
+        if (finishing.Count > 0) finish = FinishAsync;
+        return true;
+
+        async Task FinishAsync(bool offerRestart)
+        {
+            foreach (var (run, rest) in finishing) await ForAsync(run, () => rest(offerRestart));
+        }
+    }
+
+    /// <summary>The instances with edits on this page that aren't saved yet.</summary>
+    private List<InstanceRun> EditedNetworks() => [.. _runs.Values.Where(r => r.Net != null && For(r, () => NetworkEdited)).ToList()];
+
+    private bool ConfirmNetworkChangesHere(out Func<bool, Task>? finish)
+    {
         finish = null;
         if (_busy || !NetworkEdited) return true; // while busy nothing can be applied: asked the next time
         string Line(string label, string from, string to) =>
@@ -147,8 +173,9 @@ public sealed partial class MainForm
         if (!SamePorts(_udpPortsBox.Text, _network.Udp)) lines.Add(Line(T("UDP ports:"), _network.Udp, _udpPortsBox.Text));
         if (!SamePorts(_localPortsBox.Text, _network.Local)) lines.Add(Line(T("Local ports:"), _network.Local, _localPortsBox.Text));
         var ports = PortEdited || UdpEdited;
-        switch (Prompt.ApplyChanges(this, T("Apply your changes to the network settings?"), lines,
-                    ports ? T("The Windows Firewall rules are updated too.") + (FirewallRules.IsAdministrator() ? "" : " " + FirewallPermissionText) : ""))
+        var name = HereName;
+        switch (Prompt.ApplyChanges(this, T($"Apply your changes to the network settings of \"{name}\"?"), lines,
+                    ports && UsesFirewall ? T("The Windows Firewall rules are updated too.") + (FirewallRules.IsAdministrator() ? "" : " " + FirewallPermissionText) : ""))
         {
             case null: return false;
             case false:
@@ -156,7 +183,7 @@ public sealed partial class MainForm
                 return true;
         }
         if (ReadPropertiesToChange() is not { } current || CollectNetworkChanges(current, editedOnly: true) is not { } changes ||
-            !SaveNetworkSettings(changes, "internet")) return false;
+            !ConfirmPortsFree(current, changes) || !SaveNetworkSettings(changes, "internet")) return false;
         finish = async offerRestart =>
         {
             if (ports) await UpdateFirewallAsync(ask: false);
@@ -176,7 +203,7 @@ public sealed partial class MainForm
     /// <summary>Before quitting. False to keep BDS Manager open.</summary>
     private async Task<bool> ConfirmNetworkChangesAsync()
     {
-        if (NetworkEdited) ShowMainWindow();
+        if (EditedNetworks().Count > 0) ShowMainWindow();
         if (!ConfirmNetworkChanges(out var finish)) return false;
         if (finish != null) await finish(false);
         return true;
@@ -213,6 +240,7 @@ public sealed partial class MainForm
             _serverPortBox.Focus();
             return;
         }
+        if (!ConfirmPortsFree(KnownProperties(), new() { [ServerProperties.ServerPort] = $"{port}" })) return;
 
         var current = ServerPortInFile();
         if (port == current)
@@ -220,7 +248,9 @@ public sealed partial class MainForm
             Info(T($"{ServerProperties.ServerPort} is already {port}."));
             return;
         }
-        if (Ask(T($"Change the server port?\n\n    {ServerProperties.ServerPort}={port}   (currently {current})\n\n" +
+        if (Ask(!UsesFirewall
+                ? T($"Change the server port?\n\n    {ServerProperties.ServerPort}={port}   (currently {current})\n\nA backup of {ServerProperties.FileName} is kept. Allow the new port in the firewall of this PC yourself.")
+                : T($"Change the server port?\n\n    {ServerProperties.ServerPort}={port}   (currently {current})\n\n" +
                   $"A backup of {ServerProperties.FileName} is kept, and the Windows Firewall rules are updated afterwards.")) != DialogResult.Yes)
             return;
 
@@ -268,6 +298,13 @@ public sealed partial class MainForm
     /// <param name="ask">False if the user has just agreed to it: then only Windows asks for permission.</param>
     private async Task UpdateFirewallAsync(bool ask = true)
     {
+        if (!await UsesFirewallAsync())
+        {
+            Log("BDS Manager doesn't use the Windows Firewall, so its rules stay as they are. Allow the ports in the firewall of this PC yourself.");
+            RefreshInternet();
+            AskToAllowPorts();
+            return;
+        }
         if (ServerExePath is not { } program)
         {
             Info(T("Create or open an instance first (on the Server page)."));
@@ -275,18 +312,20 @@ public sealed partial class MainForm
         }
         if (!TryGetFirewallUdpPorts(out var udp, out var udpError))
         {
-            Info(T($"The firewall rules were not updated: the UDP ports on the Public Access page are not valid.\n\n{udpError}"));
+            Info(T($"The firewall rules were not updated: the UDP ports on the Network Settings page are not valid.\n\n{udpError}"));
             return;
         }
         var tcp = ServerPortInFile();
         var admin = FirewallRules.IsAdministrator();
+        var (tcpRule, udpRule) = (FirewallRules.TcpRuleName(HereName), FirewallRules.UdpRuleName(HereName));
 
         var notice =
             T($"BDS Manager will set these Windows Firewall rules so players can reach your server:\n\n" +
-              $"    \"{FirewallRules.TcpRuleName}\": allow incoming TCP port {tcp}   (server-port)\n") +
-            (udp is { } u ? T($"    \"{FirewallRules.UdpRuleName}\": allow incoming UDP ports {u}   (from the UDP ports on this page)\n") : "") +
+              $"    \"{tcpRule}\": allow incoming TCP port {tcp}   (server-port)\n") +
+            (udp is { } u ? T($"    \"{udpRule}\": allow incoming UDP ports {u}   (from the UDP ports on this page)\n") : "") +
             T($"\nThe rules apply to all network profiles (Domain, Private and Public), and only to:\n{program}\n\n" +
-              $"Any existing rules with these names are replaced.\n\n") +
+              $"Earlier rules of this instance are replaced. Those of other instances stay.\n\n") +
+            (ChosenAdapterName is { } only ? T($"They let players in through the network interface {only} only. Other rules that let players in to this server through every adapter are turned off.") + "\n\n" : "") +
             (admin
                 ? T("BDS Manager is running as administrator, so no permission prompt is needed.")
                 : FirewallPermissionText);
@@ -303,7 +342,7 @@ public sealed partial class MainForm
         };
         if (ask && Prompt.Show(this, page) != update)
         {
-            Log("Windows Firewall rules were not updated.");
+            LogNetwork("Windows Firewall rules were not updated.");
             RefreshInternet();
             return;
         }
@@ -311,25 +350,21 @@ public sealed partial class MainForm
         _firewallButton.Enabled = _applyPortButton.Enabled = _applyUdpPortsButton.Enabled = _applyInternetButton.Enabled = false;
         try
         {
-            Log(admin ? "Updating Windows Firewall rules…" : "Updating Windows Firewall rules… (approve the Windows permission prompt)");
-            var result = await FirewallRules.ApplyAsync(program, tcp, udp);
+            LogNetwork(admin ? "Updating Windows Firewall rules…" : "Updating Windows Firewall rules… (approve the Windows permission prompt)");
+            var result = await FirewallRules.ApplyAsync([FirewallEntryHere(program, tcp, udp)]);
             switch (result.Outcome)
             {
                 case FirewallOutcome.Updated:
-                    _settings.FirewallTcpPort = tcp;
-                    _settings.FirewallUdpPorts = udp?.ToString();
-                    _settings.FirewallProgram = program;
-                    _settings.FirewallUpdated = DateTime.Now;
-                    SaveSettings();
-                    Log($"Windows Firewall rules updated: TCP {tcp}" + (udp is { } r ? $", UDP {r}" : "") + $" for {program}");
+                    RememberFirewall(program, tcp, udp);
+                    LogNetwork($"Windows Firewall rules updated: TCP {tcp}" + (udp is { } r ? $", UDP {r}" : "") + $" for {program}");
                     break;
                 case FirewallOutcome.Cancelled:
-                    Log("Windows Firewall rules were not updated: the permission prompt was cancelled.");
+                    LogNetwork("Windows Firewall rules were not updated: the permission prompt was cancelled.");
                     Info(T("The firewall rules were not updated because the Windows permission prompt was cancelled.\n\n" +
-                           "Click Update Firewall Rules on the Public Access page to try again."));
+                           "Click Update Firewall Rules on the Network Settings page to try again."));
                     break;
                 default:
-                    Log($"Windows Firewall rules could not be updated: {result.Error}");
+                    LogNetwork($"Windows Firewall rules could not be updated: {result.Error}");
                     Error(T($"The Windows Firewall rules could not be updated.\n\n{result.Error}"));
                     break;
             }
@@ -338,6 +373,13 @@ public sealed partial class MainForm
         {
             RefreshInternet();
         }
+    }
+
+    private void RememberFirewall(string program, int tcp, UdpPortRange? udp)
+    {
+        _settings.Firewall = new FirewallSet { Name = HereName, Tcp = tcp, Udp = udp?.ToString(), Program = program, Adapter = AdapterHere, Updated = DateTime.Now };
+        SaveSettings();
+        ShowAdapterHere();
     }
 
     private string IpVersionName => _settings.PublicIpV6 ? "IPv6" : "IPv4";
@@ -358,7 +400,7 @@ public sealed partial class MainForm
         ShowIpPlaceholder();
         _publicIpBox.Text = "";
         RefreshInternet();
-        Log($"Public IP detection now uses {IpVersionName}." +
+        LogNetwork($"Public IP detection now uses {IpVersionName}." +
             (_settings.AutoUpdatePublicIp ? $" The next automatic check writes the {IpVersionName} address to {ServerProperties.ServerPublicIp}." : ""));
     }
 
@@ -371,14 +413,14 @@ public sealed partial class MainForm
         _detectIpButton.Enabled = _ipv4Radio.Enabled = _ipv6Radio.Enabled = false;
         try
         {
-            var ip = await NetworkInfo.GetPublicIpAsync(Http, _settings.PublicIpV6);
+            var ip = await LookUpPublicIpAsync(TimeSpan.Zero);
             _publicIpBox.Text = ip.ToString();
-            Log($"Public IP address: {ip}");
+            LogNetwork($"Public IP address: {ip}");
             return ip;
         }
         catch (InvalidOperationException ex)
         {
-            Log($"Public IP check failed: {IpProblem(ex)}");
+            LogNetwork($"Public IP check failed: {IpProblem(ex)}");
             Error(ex.Message);
             return null;
         }
@@ -390,72 +432,123 @@ public sealed partial class MainForm
 
     // ───────────────────────────── Automatic public IP updates ─────────────────────────────
 
-    private bool _publicIpCheckRunning;
-
     private async Task SetAutoPublicIpAsync(bool enabled)
     {
         if (_settings.AutoUpdatePublicIp == enabled) return;
         _settings.AutoUpdatePublicIp = enabled;
         SaveSettings();
-        Log(enabled
+        LogNetwork(enabled
             ? $"Automatic public IP updates turned on: checked at start-up and every 24 hours. The IP is written to {ServerProperties.ServerPublicIp}."
             : "Automatic public IP updates turned off.");
-        if (enabled) await AutoUpdatePublicIpAsync(force: true);
+        if (enabled) await KeepPublicIpAsync();
     }
 
-    /// <summary>
-    /// With automatic public IP updates on: looks up the public IP and, if it differs from server-public-ip, writes the
-    /// new IP there without asking. The port ranges are kept exactly as written (an IP in front of them, the older format,
-    /// is taken out), and nothing else in server.properties changes. The previous file is copied first into its own folder (never over an existing backup).
-    /// Problems are only logged, so nothing pops up. <paramref name="force"/> checks even if the last check was recent
-    /// (start-up, or just turned on); otherwise it runs only when 24 hours have passed.
-    /// </summary>
-    private async Task AutoUpdatePublicIpAsync(bool force)
-    {
-        if (!_settings.AutoUpdatePublicIp || _publicIpCheckRunning) return;
-        if (!force && _settings.LastPublicIpCheck is { } last && DateTime.Now - last < PublicIpCheckInterval) return;
-        if (_busy) return; // installing, restoring or backing up: the hourly timer tries again
-        if (PropertiesPath is not { } path || !File.Exists(path)) return;
+    private readonly Dictionary<(bool Ipv6, string Adapter), (IPAddress Ip, DateTime At)> _publicIps = []; // see PublicIpKey
+    private readonly Dictionary<(bool Ipv6, string Adapter), Task<IPAddress>> _publicIpLookups = [];
+    private bool _keepingPublicIps;
 
-        _publicIpCheckRunning = true;
+    /// <summary>
+    /// The public IP of the instance at hand, which is the same for all that use the same connection: they share one lookup, and an
+    /// answer that isn't older than <paramref name="maxAge"/>.
+    /// </summary>
+    private async Task<IPAddress> LookUpPublicIpAsync(TimeSpan maxAge)
+    {
+        if (_adapters.Count == 0) await ReadAdaptersNowAsync(); // which connection it is depends on them
+        return await LookUpPublicIpAsync(PublicIpKey, maxAge);
+    }
+
+    private async Task<IPAddress> LookUpPublicIpAsync((bool Ipv6, string Adapter) key, TimeSpan maxAge)
+    {
+        if (_publicIps.TryGetValue(key, out var known) && DateTime.Now - known.At < maxAge) return known.Ip;
+        if (!_publicIpLookups.TryGetValue(key, out var lookup)) _publicIpLookups[key] = lookup = AskPublicIpAsync(key.Ipv6, key.Adapter);
         try
         {
-            IPAddress ip;
-            var ipv6 = _settings.PublicIpV6;
-            try
-            {
-                ip = await NetworkInfo.GetPublicIpAsync(Http, ipv6);
-            }
-            catch (InvalidOperationException ex)
-            {
-                Log($"Automatic public IP check failed (it will be tried again in an hour): {IpProblem(ex)}");
-                return;
-            }
-            if (_busy || ipv6 != _settings.PublicIpV6 || path != PropertiesPath) return; // something started, or the choice changed, meanwhile: try again later
-
-            var changes = UdpPortsSetting.IpChanges(ServerProperties.Read(path), ip);
-            if (changes.Count == 0)
-            {
-                Log($"Automatic public IP check: {ip}, unchanged.");
-            }
-            else
-            {
-                var backupDir = Path.Combine(ServerDataDirectory, "public-ip-backups", DateTime.Now.ToString("yyyyMMdd-HHmmss"));
-                var backup = ServerProperties.Update(path, changes, backupDir);
-                Log($"Automatic public IP update: set {Describe(changes, ", ")} (ports unchanged). Previous file saved to {backup}" +
-                    (_server.IsRunning || HasExternalServer() ? ". Restart the server when convenient so players can use the new address." : ""));
-                RefreshInternet();
-            }
-            _settings.LastPublicIpCheck = DateTime.Now;
-            SaveSettings();
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            Log($"Automatic public IP update could not update {ServerProperties.FileName}: {ex.Message}");
+            var ip = await lookup;
+            _publicIps[key] = (ip, DateTime.Now);
+            return ip;
         }
         finally
         {
-            _publicIpCheckRunning = false;
+            if (_publicIpLookups.TryGetValue(key, out var last) && last == lookup) _publicIpLookups.Remove(key);
+        }
+    }
+
+    /// <summary>
+    /// The automatic check, once for the whole app: looks up the public IP and gives it to every instance, running or not,
+    /// that has automatic public IP updates on. Problems are only logged, so nothing pops up. <paramref name="force"/>
+    /// checks even if the last check was recent (start-up); otherwise it runs only when 24 hours have passed.
+    /// </summary>
+    private async Task KeepPublicIpsAsync(bool force)
+    {
+        if (_keepingPublicIps) return;
+        if (!force && _main.LastPublicIpCheck is { } last && DateTime.Now - last < PublicIpCheckInterval) return;
+        if (_adapters.Count == 0) await ReadAdaptersNowAsync();
+        if (_keepingPublicIps || _exiting) return;
+        var runs = AllInstances.Select(i => RunOf(i)).Where(r => For(r, () => _settings.AutoUpdatePublicIp && PropertiesPath is { } path && File.Exists(path) && HasInternetHere)).ToList();
+        if (runs.Count == 0) return;
+        _keepingPublicIps = true;
+        try
+        {
+            var all = true;
+            foreach (var kind in runs.GroupBy(r => For(r, () => PublicIpKey)).ToList())
+            {
+                try
+                {
+                    var ip = await LookUpPublicIpAsync(kind.Key, TimeSpan.FromMinutes(10));
+                    Log($"Network: automatic public IP check: {ip}, for {string.Join(", ", kind.Select(r => r.Instance!.Name))}.");
+                    foreach (var run in kind) all &= For(run, () => WritePublicIp(ip, kind.Key.Ipv6));
+                }
+                catch (InvalidOperationException ex)
+                {
+                    Log($"Network: automatic public IP check for {string.Join(", ", kind.Select(r => r.Instance!.Name))} failed (it will be tried again in an hour): {IpProblem(ex)}");
+                    all = false;
+                }
+            }
+            if (!all) return; // the hourly timer tries again
+            _main.LastPublicIpCheck = DateTime.Now;
+            SaveSettings();
+        }
+        finally { _keepingPublicIps = false; }
+    }
+
+    /// <summary>The same for the instance at hand only: one that is new, or where it was just turned on.</summary>
+    /// <param name="whileBusy">For an instance that is being set up: what keeps it busy is this.</param>
+    private async Task KeepPublicIpAsync(bool whileBusy = false)
+    {
+        try
+        {
+            var ipv6 = _settings.PublicIpV6;
+            WritePublicIp(await LookUpPublicIpAsync(TimeSpan.FromMinutes(10)), ipv6, whileBusy);
+        }
+        catch (InvalidOperationException ex) { LogNetwork($"Automatic public IP check failed (it will be tried again later): {IpProblem(ex)}"); }
+    }
+
+    /// <summary>
+    /// If the public IP differs from server-public-ip of the instance at hand, writes the new one there without asking. The
+    /// port ranges are kept exactly as written (an IP in front of them, the older format, is taken out), and nothing else
+    /// in server.properties changes. The previous file is copied first into its own folder (never over an existing backup).
+    /// </summary>
+    /// <returns>False if it has to be tried again.</returns>
+    private bool WritePublicIp(IPAddress ip, bool ipv6, bool whileBusy = false)
+    {
+        if (!_settings.AutoUpdatePublicIp) return true;
+        if (_busy && !whileBusy || ipv6 != _settings.PublicIpV6) return false; // installing, restoring or backing up, or the choice changed meanwhile
+        if (PropertiesPath is not { } path || !File.Exists(path)) return true;
+        try
+        {
+            var changes = UdpPortsSetting.IpChanges(ServerProperties.Read(path), ip);
+            if (changes.Count == 0) return true;
+            var backupDir = Path.Combine(ServerDataDirectory, "public-ip-backups", DateTime.Now.ToString("yyyyMMdd-HHmmss"));
+            var backup = ServerProperties.Update(path, changes, backupDir);
+            LogNetwork($"Automatic public IP update: set {Describe(changes, ", ")} (ports unchanged). Previous file saved to {backup}" +
+                (_server.IsRunning || HasExternalServer() ? ". Restart the server when convenient so players can use the new address." : ""));
+            RefreshInternet();
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            LogNetwork($"Automatic public IP update could not update {ServerProperties.FileName}: {ex.Message}");
+            return false;
         }
     }
 
@@ -584,7 +677,7 @@ public sealed partial class MainForm
     {
         if (Ask(T($"{question}\n\n    {Describe(changes, "\n    ")}\n\n{note}A backup of {ServerProperties.FileName} is kept.")) != DialogResult.Yes)
             return;
-        if (!SaveNetworkSettings(changes, backupName)) return;
+        if (!ConfirmPortsFree(KnownProperties(), changes) || !SaveNetworkSettings(changes, backupName)) return;
         await UpdateFirewallAsync();
         await OfferRestartAsync(restartPurpose);
     }
@@ -617,7 +710,12 @@ public sealed partial class MainForm
     {
         if (_server.IsRunning)
         {
-            if (Ask(T($"The server is running. Restart it now to {purpose}?")) != DialogResult.Yes) return;
+            var name = HereName;
+            if (Ask(T($"The server of \"{name}\" is running, and has to be restarted to {purpose}.\n\nRestart it now?")) != DialogResult.Yes)
+            {
+                Log($"The server of \"{name}\" needs a restart to {purpose}.");
+                return;
+            }
             SetBusy(true);
             try
             {
@@ -664,20 +762,26 @@ public sealed partial class MainForm
         var shownIp = publicAddress != null && isIPv6 == _settings.PublicIpV6 ? _network.Ip : "";
         if (address && _publicIpBox.Text != shownIp) _publicIpBox.Text = shownIp;
 
-        var localIp = NetworkInfo.GetLocalIPv4()?.ToString() ?? T("this PC");
-        ShowRouterSteps(isIPv6, serverPort, udpPorts, localPorts, localIp, publicIp);
+        if (!Elsewhere) ShowRouterSteps(isIPv6, serverPort, udpPorts, localPorts, LocalIpHere ?? T("this PC"), publicIp);
+        RefreshInstances(); // the ports on top of the page and in Instance Management
 
         RefreshFirewallStatus();
         var hasProperties = !_busy && PropertiesPath is { } pp && File.Exists(pp);
         _applyInternetButton.Enabled = _applyPortButton.Enabled = _applyUdpPortsButton.Enabled = hasProperties;
-        _firewallButton.Enabled = !_busy && ServerDirectory != null;
+        _firewallButton.Enabled = !_busy && ServerDirectory != null && UsesFirewall;
         UpdateNetworkReset();
     }
 
     /// <summary>Shows the rules BDS Manager last created, and whether they still match the current ports.</summary>
     private void RefreshFirewallStatus()
     {
-        if (_settings.FirewallUpdated is not { } updated || _settings.FirewallTcpPort is not { } tcp)
+        if (!UsesFirewall)
+        {
+            _firewallStatus.Text = OtherFirewall is { Name: var name } ? T($"Not in use: {name} is the firewall of this PC") : T("Not used by BDS Manager");
+            _firewallStatus.ForeColor = Ore.Muted;
+            return;
+        }
+        if (_settings.Firewall is not { Updated: var updated, Tcp: var tcp } set)
         {
             _firewallStatus.Text = T("No rules created yet");
             _firewallStatus.ForeColor = Ore.Text;
@@ -686,10 +790,10 @@ public sealed partial class MainForm
 
         var wantedUdp = TryGetFirewallUdpPorts(out var udp, out _) ? udp?.ToString() : null;
         var upToDate = tcp == ServerPortInFile() &&
-                       string.Equals(_settings.FirewallUdpPorts, wantedUdp, StringComparison.Ordinal) &&
-                       string.Equals(_settings.FirewallProgram, ServerExePath, StringComparison.OrdinalIgnoreCase);
+                       string.Equals(set.Udp, wantedUdp, StringComparison.Ordinal) && set.Name == HereName && set.Adapter == AdapterHere &&
+                       string.Equals(set.Program, ServerExePath, StringComparison.OrdinalIgnoreCase);
         _firewallStatus.Text = T($"TCP {tcp}") +
-                               (_settings.FirewallUdpPorts is { } u ? T($", UDP {u}") : "") +
+                               (set.Udp is { } u ? T($", UDP {u}") : "") +
                                T($" (updated {updated:g})") +
                                (upToDate ? "" : T("\nOut of date: click Update Firewall Rules"));
         _firewallStatus.ForeColor = upToDate ? Ore.Green : Ore.Orange;

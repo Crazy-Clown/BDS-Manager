@@ -32,12 +32,7 @@ public sealed partial class MainForm
     };
     private readonly OreNumberBox _quietTimeValue = DurationValueBox(T("Time without players before installing"));
     private readonly OreComboBox _quietTimeUnit = DurationUnitBox(T("Unit for the time without players"));
-    private readonly PlayerActivity _players = new(DateTime.Now);
     private readonly System.Windows.Forms.Timer _autoInstallTimer = new() { Interval = 60_000 };
-    private ServerRelease? _autoInstallTarget;  // an update waiting for a quiet server
-    private bool _autoInstallRunning;
-    private DateTime _autoInstallNotBefore;     // after a failure or an unanswered "list", wait before trying again
-    private bool _externalServerNoted;
 
     private bool AutoInstallOn => _settings.AutoInstallUpdates && _settings.CheckForUpdatesOnStartup;
 
@@ -49,7 +44,7 @@ public sealed partial class MainForm
         EnableUpdateSettings();
         _durationLogTimer.Tick += (_, _) => LogDurationChange();
         _autoInstallBox.CheckedChanged += (_, _) => SetAutoInstall(_autoInstallBox.Checked);
-        _autoInstallTimer.Tick += async (_, _) => await TryAutoInstallAsync();
+        _autoInstallTimer.Tick += (_, _) => ForActive(TryAutoInstallAsync);
         _autoInstallTimer.Start();
     }
 
@@ -295,7 +290,7 @@ public sealed partial class MainForm
             _autoInstallTarget = null;
             Log($"Automatic update complete: {installedVersion} → {release.DisplayText}." +
                 (stopped ? " Starting the server again." : ""));
-            _tray.ShowBalloonTip(5000, T("Bedrock server updated"),
+            Notify(5000, T("Bedrock server updated"),
                 T($"Updated to {release.DisplayText} automatically while no players were online."), ToolTipIcon.Info);
         }
         catch (Exception ex)

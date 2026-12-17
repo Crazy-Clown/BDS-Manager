@@ -166,7 +166,7 @@ public sealed partial class MainForm
     private async Task InstallAppUpdateAsync()
     {
         if (_appUpdate is not { } release || _appUpdateChecking || Environment.ProcessPath is not { } exe) return;
-        if (_busy)
+        if (AnyBusy)
         {
             Info(T("Please wait for the current download, install or backup to finish first."));
             return;
@@ -178,18 +178,18 @@ public sealed partial class MainForm
             Heading = T($"Update BDS Manager to version {release.Text}?"),
             Text = T($"You have version {AppUpdate.Current}. BDS Manager downloads the new version from GitHub " +
                      $"({SystemSummary.FormatBytes(release.Size)}), replaces {Path.GetFileName(exe)} and restarts.\n\n") +
-                   (_server.IsRunning ? T("The Bedrock server is stopped safely first and started again afterwards. ") : "") +
+                   (RunningRuns.Count > 0 ? T("The Bedrock server is stopped safely first and started again afterwards. ") : "") +
                    T("Your settings, worlds and backups are kept."),
             Icon = TaskDialogIcon.Information,
             Buttons = { update, new TaskDialogButton(T("Not Now")) },
             DefaultButton = update,
         };
-        if (Prompt.Show(this, page) != update || _busy) return;
+        if (Prompt.Show(this, page, general: true) != update || AnyBusy) return;
 
         _appUpdateInstalling = true;
         SetBusy(true);
         RefreshAppUpdate();
-        var serverStopped = false;
+        List<InstanceRun> stopped = [];
         string? problem = null;
         try
         {
@@ -204,18 +204,20 @@ public sealed partial class MainForm
             }
             Log("Downloaded and checked.");
 
-            if (_server.IsRunning)
+            if (RunningRuns is { Count: > 0 } running)
             {
-                if (!await StopServerAsync(T("Updating BDS Manager")))
+                stopped = running;
+                if (!await StopAllAsync(T("Updating BDS Manager")))
                 {
                     Log("The update of BDS Manager was postponed.");
                     return;
                 }
-                serverStopped = true;
+                _main.StartAfterUpdate = [.. running.Select(r => r.Instance!.Name)];
+                SaveSettings();
             }
 
             List<string> arguments = [AppUpdate.UpdatedArgument];
-            if (serverStopped) arguments.Add(AppUpdate.StartServerArgument);
+            if (stopped.Count > 0) arguments.Add(AppUpdate.StartServerArgument);
             if (!Visible) arguments.Add("--minimized");
             Log($"Closing so version {release.Text} can take over…");
             AppUpdate.StartReplacing(exe, arguments);
@@ -240,7 +242,7 @@ public sealed partial class MainForm
                 SetBusy(false);
                 RefreshAppUpdate();
                 _ = AppUpdate.CleanUpAsync(exe);
-                if (serverStopped) StartServer(interactive: false);
+                foreach (var run in stopped.Where(r => !r.Server.IsRunning)) For(run, () => StartServer(interactive: false));
             }
         }
         if (_exiting) Close();

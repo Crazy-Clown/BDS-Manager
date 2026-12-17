@@ -20,6 +20,15 @@ public sealed class Instance
 
     /// <summary>Finds the folder again after it was moved; see <see cref="FolderTracker"/>.</summary>
     public string? FolderId { get; set; }
+
+    /// <summary>The number of its colour in <see cref="InstanceColours"/>, to recognize it by. Null until it gets one.</summary>
+    public int? Colour { get; set; }
+
+    /// <summary>Labels of the user's own, to find and recognize it by.</summary>
+    public List<string> Tags { get; set; } = [];
+
+    /// <summary>The name of its backup strategy; null for the default one. See <see cref="BackupStrategies"/>.</summary>
+    public string? Strategy { get; set; }
 }
 
 /// <summary>The list of instances: names, folders, and what can be one.</summary>

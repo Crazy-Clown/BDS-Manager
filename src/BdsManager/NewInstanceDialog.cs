@@ -4,7 +4,12 @@ namespace BdsManager;
 /// <param name="Size">Measures what is copied; called in the background.</param>
 internal sealed record CopySource(string Name, bool Running, Func<CancellationToken, long> Size);
 
-/// <summary>Asks for the name, version and place of a new instance, or for the name and place of a copy of one.</summary>
+/// <summary>A row of the list with network interfaces.</summary>
+/// <param name="Adapter">Null for the default interface: players can join through every adapter.</param>
+/// <param name="Effect">What choosing it does.</param>
+internal sealed record InterfaceChoice(NetworkAdapter? Adapter, string Name, string Effect, Color Colour);
+
+/// <summary>Asks for the name, version, network interface and place of a new instance, or for the name and place of a copy of one.</summary>
 internal sealed class NewInstanceDialog : OreForm
 {
     private readonly IReadOnlyCollection<Instance> _all;
@@ -16,6 +21,9 @@ internal sealed class NewInstanceDialog : OreForm
     private readonly Label _problem = new() { AutoSize = true, MaximumSize = new Size(600, 0), UseMnemonic = false, ForeColor = Ore.Red, Margin = new Padding(6, 6, 3, 0) };
     private readonly OreButton _create = new() { Text = T("Create Instance"), AutoSize = true, Kind = ButtonKind.Primary };
     private readonly Label _size = new() { AutoSize = true, MaximumSize = new Size(560, 0), UseMnemonic = false, ForeColor = Ore.Muted, Margin = new Padding(3, 6, 3, 2) };
+    private readonly OreComboBox _interface = new() { Width = 560, DropDownStyle = ComboBoxStyle.DropDownList, AccessibleName = T("Network interface") };
+    private readonly Label _effect = new() { AutoSize = true, MaximumSize = new Size(560, 0), UseMnemonic = false, Margin = new Padding(3, 6, 3, 2) };
+    private readonly IReadOnlyList<InterfaceChoice> _interfaces;
     private readonly CancellationTokenSource _closed = new();
     private readonly CopySource? _copy;
     private string _place;
@@ -25,14 +33,20 @@ internal sealed class NewInstanceDialog : OreForm
     public string Folder => Path.Combine(_place, InstanceName);
     public bool Preview => _preview.Checked;
 
+    /// <summary>The network interface for the new instance; null for the default one.</summary>
+    public NetworkAdapter? Adapter => _interface.SelectedIndex < 0 ? null : _interfaces[_interface.SelectedIndex].Adapter;
+
     /// <summary>True if the user would rather open a server there is already.</summary>
     public bool OpenExisting { get; private set; }
 
     /// <param name="current">The name of the instance that is open, if any.</param>
     /// <param name="forWorld">A world of Minecraft Preview that is to be imported into the new instance: then it has to be a Preview server.</param>
     /// <param name="copy">The instance to duplicate, instead of installing a new server.</param>
-    public NewInstanceDialog(IReadOnlyCollection<Instance> all, string instancesFolder, Icon icon, string? current, string? forWorld = null, CopySource? copy = null)
+    /// <param name="interfaces">The network interfaces to choose from, the default one first. A copy keeps the one of its original.</param>
+    public NewInstanceDialog(IReadOnlyCollection<Instance> all, string instancesFolder, Icon icon, string? current, string? forWorld = null, CopySource? copy = null,
+        IReadOnlyList<InterfaceChoice>? interfaces = null)
     {
+        _interfaces = interfaces ?? [];
         _copy = copy;
         _all = all;
         _place = _instancesFolder = instancesFolder;
@@ -59,15 +73,25 @@ internal sealed class NewInstanceDialog : OreForm
             stack.Controls.Add(Note(T($"\"{forWorld}\" needs a Preview server. BDS Manager creates one as a new instance, opens it and then shows the import again."), new Padding(6, 0, 3, 10)));
         stack.Controls.Add(Section(T("Instance name"), _name));
         if (copy == null) stack.Controls.Add(Section(T("Version"), _release, _preview));
+        if (_interfaces.Count > 0)
+        {
+            _interface.Items.AddRange([.. _interfaces.Select(i => i.Name)]);
+            _interface.SelectedIndexChanged += (_, _) =>
+            {
+                if (_interface.SelectedIndex >= 0) (_effect.Text, _effect.ForeColor) = (_interfaces[_interface.SelectedIndex].Effect, _interfaces[_interface.SelectedIndex].Colour);
+            };
+            _interface.SelectedIndex = 0;
+            stack.Controls.Add(Section(T("Network interface"), _interface, _effect));
+        }
         stack.Controls.Add(copy == null ? Section(T("Installed in this folder"), _path, change) : Section(T("Copied to this folder"), _path, change, _size));
         if (copy is { Name: var original })
         {
             _create.Text = T("Duplicate Instance");
-            stack.Controls.Add(Note(T($"\"{original}\" is copied with its server files, worlds, add-ons and settings. Its backups and player history are not copied, and the Discord Webhook Integration is not set up in the copy.") +
+            stack.Controls.Add(Note(T($"\"{original}\" is copied with its server files, worlds, add-ons and settings. Its backups and player history are not copied, and neither is a Discord webhook of its own.") +
                 (copy.Running ? " " + T($"\"{original}\" is running: it is stopped safely first and started again afterwards.") : ""), new Padding(6, 6, 3, 0)));
         }
         else stack.Controls.Add(Note(T("BDS Manager downloads the latest version from minecraft.net, sets it up and opens it. Its worlds, settings, permissions and backups are separate from those of your other instances.") +
-            (current == null ? "" : " " + T($"\"{current}\" stays as it is. It is stopped first if it's running, because BDS Manager runs one server at a time.")), new Padding(6, 6, 3, 0)));
+            (current == null ? "" : " " + T($"\"{current}\" stays as it is, and its server keeps running.")), new Padding(6, 6, 3, 0)));
         if (copy == null) stack.Controls.Add(Note(T("During the set-up, Windows asks whether Windows PowerShell may make changes. That is BDS Manager setting the Windows Firewall rules, so players can connect to the new server."), new Padding(6, 8, 3, 0)));
         stack.Controls.Add(_problem);
 

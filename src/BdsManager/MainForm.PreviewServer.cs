@@ -15,7 +15,7 @@ public sealed partial class MainForm
     private bool LooksLikePreview =>
         !ServerIsPreview && _latest is { Preview: false } latest && Version.TryParse(_settings.InstalledVersion, out var installed) && installed > latest.Version;
 
-    /// <summary>Remembers whether the server in a folder is a Preview server: that decides its updates and where its backups are.</summary>
+    /// <summary>Remembers whether the server in a folder is a Preview server: that decides its updates.</summary>
     private void SetPreviewServer(string folder, bool preview)
     {
         _settings.PreviewServers = PreviewServers.With(_settings.PreviewServers, folder, preview);
@@ -27,21 +27,10 @@ public sealed partial class MainForm
     {
         if (ServerDirectory is not { } dir ||
             !Prompt.YesNo(this, T($"It has version {_settings.InstalledVersion}, which is newer than the latest official release, {_latest?.VersionText}.") + "\n\n" +
-                                T("If it is a Preview server, BDS Manager updates it with Preview versions and keeps its backups apart from those of the official release."),
+                                T("If it is a Preview server, BDS Manager updates it with Preview versions."),
                 TaskDialogIcon.Information, T("Is this a Preview server?"))) return false;
-        var backups = BackupRoot;
         SetPreviewServer(dir, true);
-        try
-        {
-            // Its backups, if it has any, go with it to the folder for Preview worlds.
-            if (BackupRoot is { } target && Directory.Exists(backups) && !Directory.Exists(target))
-            {
-                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-                Directory.Move(backups, target);
-            }
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Log($"The backups stay in {backups}: {ex.Message}"); }
-        UseServerFolder(dir); // its own updates and backups
+        UseServerFolder(dir); // its own updates
         return true;
     }
 
@@ -63,7 +52,7 @@ public sealed partial class MainForm
                    T("Worlds from Minecraft Preview (beta) don't work with the full release of Minecraft or its server.") + "\n\n" +
                    (existing != null
                        ? T($"You already have a Preview instance, \"{existing.Name}\":\n{existing.Folder}") + "\n\n" +
-                         T("BDS Manager can open it and import the world there. Your current server is stopped first if it's running, and stays as it is.")
+                         T("BDS Manager can open it and import the world there. The server you have open now stays as it is.")
                        : T("To load this world, you need the Preview version of the Bedrock Dedicated Server. BDS Manager can download it from minecraft.net, " +
                            "set it up as a new instance and import the world there. Your current server stays as it is.")) + "\n\n" +
                    T("Players need Minecraft Preview to join that server."),
@@ -80,7 +69,8 @@ public sealed partial class MainForm
     {
         if (_busy) return false;
         FindNewInstances();
-        using var dialog = new NewInstanceDialog(AllInstances, AppSettings.InstancesDirectory, _appIcon, _settings.CurrentInstance?.Name, worldName);
-        return dialog.ShowDialog(this) == DialogResult.OK && await SetUpInstanceAsync(dialog.Folder, dialog.InstanceName, dialog.Preview, forImport: true);
+        await ReadAdaptersNowAsync();
+        using var dialog = new NewInstanceDialog(AllInstances, AppSettings.InstancesDirectory, _appIcon, _settings.CurrentInstance?.Name, worldName, interfaces: InterfaceChoices());
+        return dialog.ShowDialog(this) == DialogResult.OK && await SetUpInstanceAsync(dialog.Folder, dialog.InstanceName, dialog.Preview, dialog.Adapter, forImport: true);
     }
 }
