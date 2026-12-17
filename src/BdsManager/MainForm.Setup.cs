@@ -189,40 +189,12 @@ public sealed partial class MainForm
         if (choice == createWorld)
         {
             if (_worldsTab != null) _tabs.SelectedTab = _worldsTab;
-            await CreateNewWorldAsync(afterSetUp: true);
+            CreateNewWorld(afterSetUp: true);
         }
         else if (choice == start)
         {
             StartServer();
         }
-    }
-
-    /// <summary>
-    /// After a new world is set in server.properties from the set-up message: starts the server quietly once so it
-    /// creates the world, then asks whether to start the server.
-    /// </summary>
-    private async Task CreateWorldQuietlyAsync(string name)
-    {
-        SetBusy(true);
-        bool started;
-        try
-        {
-            started = await RunServerOnceAsync(T($"Creating the world \"{name}\""));
-        }
-        finally
-        {
-            SetBusy(false);
-        }
-        RefreshAll();
-
-        var created = ServerDirectory is { } dir && Directory.Exists(Path.Combine(dir, "worlds", name));
-        if (Ask((created
-                    ? T($"The world \"{name}\" has been created with your settings.")
-                    : T($"\"{name}\" is set in {ServerProperties.FileName}; the server creates the world the first time it starts.")) +
-                T("\n\nStart the server now?")) == DialogResult.Yes)
-            StartServer();
-        else if (!started)
-            Log($"The server could not be started in the background; \"{name}\" will be created when you start it.");
     }
 
     /// <summary>

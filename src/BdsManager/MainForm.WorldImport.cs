@@ -534,7 +534,7 @@ public sealed partial class MainForm
         page.Buttons.Add(TaskDialogButton.Close);
         page.DefaultButton = stopped ? start : open; // with Close as the default, the others would be red
         var answer = Prompt.Show(this, page);
-        if (answer == start) StartServer();
+        if (answer == start) StartServer(askFirewall: false);
         else if (answer == open)
             System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", $"/select,\"{target}\"") { UseShellExecute = true });
     }

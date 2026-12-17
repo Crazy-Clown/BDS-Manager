@@ -14,12 +14,9 @@ public sealed class NewWorldDialogTests
     [InlineData("abc", "4")]
     public void Tick_distance_starts_from_server_properties_and_is_written_back(string? inFile, string expected)
     {
-        foreach (var editWorld in new[] { null, "My World" })
-        {
-            var current = new Dictionary<string, string>();
-            if (inFile != null) current["tick-distance"] = inFile;
-            Assert.Equal(expected, SettingsFor(current, editWorld)["tick-distance"]);
-        }
+        var current = new Dictionary<string, string>();
+        if (inFile != null) current["tick-distance"] = inFile;
+        Assert.Equal(expected, SettingsFor(current)["tick-distance"]);
     }
 
     [Theory]
@@ -30,12 +27,9 @@ public sealed class NewWorldDialogTests
     [InlineData("abc", "member")]
     public void Default_permission_starts_from_server_properties_and_is_written_back(string? inFile, string expected)
     {
-        foreach (var editWorld in new[] { null, "My World" })
-        {
-            var current = new Dictionary<string, string>();
-            if (inFile != null) current["default-player-permission-level"] = inFile;
-            Assert.Equal(expected, SettingsFor(current, editWorld)["default-player-permission-level"]);
-        }
+        var current = new Dictionary<string, string>();
+        if (inFile != null) current["default-player-permission-level"] = inFile;
+        Assert.Equal(expected, SettingsFor(current)["default-player-permission-level"]);
     }
 
     [Theory]
@@ -45,15 +39,12 @@ public sealed class NewWorldDialogTests
     [InlineData("abc", "false")]
     public void Force_texture_packs_starts_from_server_properties_and_is_written_back(string? inFile, string expected)
     {
-        foreach (var editWorld in new[] { null, "My World" })
-        {
-            var current = new Dictionary<string, string>();
-            if (inFile != null) current["texturepack-required"] = inFile;
-            Assert.Equal(expected, SettingsFor(current, editWorld)["texturepack-required"]);
-        }
+        var current = new Dictionary<string, string>();
+        if (inFile != null) current["texturepack-required"] = inFile;
+        Assert.Equal(expected, SettingsFor(current)["texturepack-required"]);
     }
 
-    private static IReadOnlyDictionary<string, string> SettingsFor(Dictionary<string, string> current, string? editWorld)
+    private static IReadOnlyDictionary<string, string> SettingsFor(Dictionary<string, string> current)
     {
         IReadOnlyDictionary<string, string>? settings = null;
         Exception? failure = null;
@@ -61,7 +52,7 @@ public sealed class NewWorldDialogTests
         {
             try
             {
-                using var dialog = new NewWorldDialog(Path.GetTempPath(), SystemIcons.Application, current, "", "", editWorld: editWorld);
+                using var dialog = new NewWorldDialog(Path.GetTempPath(), SystemIcons.Application, current, "", "", "My World");
                 settings = dialog.Settings;
             }
             catch (Exception ex) { failure = ex; }

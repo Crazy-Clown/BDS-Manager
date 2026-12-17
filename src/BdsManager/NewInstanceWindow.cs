@@ -63,13 +63,7 @@ internal sealed class NewInstanceWindow : OreForm
     // Players
     private readonly OreCheckBox _allowList = Switch(T("Only players on the allowlist can join"));
     private readonly OreChoice _permission = new(PlayerLists.Visitor, PlayerLists.Member, PlayerLists.Operator) { SelectedIndex = 1 };
-    private readonly OreTextBox _gamertag = new() { Width = 260, MaxLength = 32, PlaceholderText = T("Gamertag"), AccessibleName = T("Gamertag") };
-    private readonly OreComboBox _gamertagPermission = new() { Width = 150, DropDownStyle = ComboBoxStyle.DropDownList, AccessibleName = T("Permission") };
-    private readonly OreButton _add = new() { Text = T("Add"), AutoSize = true };
-    private readonly OreButton _remove = new() { Text = T("Remove"), AutoSize = true, Enabled = false };
-    private readonly OreListView _list = new() { MultiSelect = false, MinimumSize = new Size(0, 130), AccessibleName = T("Players") };
-    private readonly Label _gamertagProblem = Note("", Ore.Red);
-    private readonly List<PlannedPlayer> _players = [];
+    private readonly PlannedPlayersBox _players = new();
     // Network
     private readonly OreNumberBox _tcp = new() { Minimum = 1, Maximum = 65535, Width = 150 };
     private readonly OreTextBox _udp = new() { Width = PortsWidth };
@@ -276,20 +270,9 @@ internal sealed class NewInstanceWindow : OreForm
     {
         Add(_playersStep, T("Allow list"), _allowList);
         Add(_playersStep, T("Default Player Permission"), _permission, T("What players can do unless they have a permission of their own."));
-        _gamertagPermission.Items.AddRange([.. PlayerLists.PermissionLevels.Select(Lang.Value)]);
-        _gamertagPermission.SelectedIndex = 1;
-        _list.Columns.Add(T("Player"));
-        _list.Columns.Add(T("Permission"));
-        Add(_playersStep, T("Add players"), Line(_gamertag, _gamertagPermission, _add), T("They go on the allowlist. A permission of their own is set when they join for the first time."));
-        _playersStep.Body.Controls.Add(_gamertagProblem);
-        _playersStep.Body.Controls.Add(new OreFrame(_list) { Height = 134 });
-        _playersStep.Body.Controls.Add(_remove);
-        _gamertagProblem.Visible = false;
-        _add.Click += (_, _) => AddPlayer();
-        _remove.Click += (_, _) => RemovePlayer();
-        _list.SelectedIndexChanged += (_, _) => _remove.Enabled = _list.SelectedItems.Count > 0;
-        _list.KeyDown += (_, e) => { if (e.KeyCode == Keys.Delete) RemovePlayer(); };
-        _gamertag.TextChanged += (_, _) => _gamertagProblem.Visible = false;
+        _playersStep.Body.Controls.Add(new Label { Text = T("Add players"), AutoSize = true, Font = Ore.Label, Margin = new Padding(3, 8, 3, 2), UseMnemonic = false });
+        _playersStep.Body.Controls.Add(_players);
+        _players.Changed += Check;
         _allowList.CheckedChanged += (_, _) => Check();
         foreach (var option in _permission.Controls.OfType<RadioButton>()) option.CheckedChanged += (_, _) => Check();
     }
@@ -389,7 +372,7 @@ internal sealed class NewInstanceWindow : OreForm
             [NewWorldDialog.ViewDistance] = $"{(int)_viewDistance.Value}",
             [NewWorldDialog.TickDistance] = $"{(int)_tickDistance.Value}",
         };
-        return new InstancePlan(InstanceName, Path.Combine(_place, InstanceName), _preview.Checked, _world.Text.Trim(), _seed.Text.Trim(), settings, [.. _players],
+        return new InstancePlan(InstanceName, Path.Combine(_place, InstanceName), _preview.Checked, _world.Text.Trim(), _seed.Text.Trim(), settings, [.. _players.Players],
             _interface.SelectedIndex < 0 ? null : _here.Interfaces[_interface.SelectedIndex].Adapter,
             new InstancePorts((int)_tcp.Value, null, udp, local, false), _here.Firewall != null && _firewall.Checked,
             _strategy.SelectedIndex > 0 && !OwnBackups ? _here.Strategies[_strategy.SelectedIndex].Name : null, OwnBackups ? OwnStrategy() : null, _colour);
@@ -495,8 +478,8 @@ internal sealed class NewInstanceWindow : OreForm
             _seed.Text.Trim() is { Length: > 0 } seed ? T("Seed") + $" {seed}" : T("Random seed"), T($"Up to {most} players")));
 
         var summary = (_allowList.Checked ? T("Only players on the allowlist can join") : T("Everyone can join")) + dot + T("Default") + ": " + Lang.Value(_permission.SelectedItem);
-        if (_players.Count > 0) summary += dot + PlayerLists.NameList([.. _players.Select(p => p.Name)], 3);
-        Tell(_playersStep, null, summary, _allowList.Checked && _players.Count == 0 ? T("The allowlist is on but empty, so nobody can join yet. Add players to it.") : null);
+        if (_players.Players.Count > 0) summary += dot + PlayerLists.NameList([.. _players.Players.Select(p => p.Name)], 3);
+        Tell(_playersStep, null, summary, _allowList.Checked && _players.Players.Count == 0 ? T("The allowlist is on but empty, so nobody can join yet. Add players to it.") : null);
 
         var network = NetworkProblem();
         var clash = network == null ? PortsClash() : null;
@@ -534,42 +517,10 @@ internal sealed class NewInstanceWindow : OreForm
         ResumeLayout(performLayout: true);
         Check();
         if (!open) return;
-        if (step == _playersStep) _list.FitColumns(); // it has its width now
+        if (step == _playersStep) _players.FitColumns(); // it has its width now
         step.Body.SelectNextControl(null, forward: true, tabStopOnly: true, nested: true, wrap: false);
         _scroller.AutoScrollPosition = Point.Empty; // what follows is from the top
         _scroller.AutoScrollPosition = new Point(0, _scroller.PointToClient(step.PointToScreen(Point.Empty)).Y - LogicalToDeviceUnits(8));
-    }
-
-    private bool AddPlayer()
-    {
-        var name = _gamertag.Text.Trim();
-        var problem = PlayerLists.ValidateGamertag(name, _players.Select(p => new AllowlistEntry(p.Name, null, false)));
-        if (problem == null)
-        {
-            _players.Add(new PlannedPlayer(name, PlayerLists.PermissionLevels[_gamertagPermission.SelectedIndex]));
-            _gamertag.Clear();
-            ShowPlayers();
-        }
-        _gamertagProblem.Text = problem ?? "";
-        _gamertagProblem.Visible = problem != null;
-        _gamertag.Focus();
-        return problem == null;
-    }
-
-    private void RemovePlayer()
-    {
-        if (_list.SelectedItems.Count == 0) return;
-        _players.RemoveAt(_list.SelectedItems[0].Index);
-        ShowPlayers();
-    }
-
-    private void ShowPlayers()
-    {
-        _list.Items.Clear();
-        foreach (var player in _players) _list.Items.Add(new ListViewItem([player.Name, Lang.Value(player.Permission)]));
-        _remove.Enabled = false;
-        _list.FitColumns();
-        Check();
     }
 
     private void ChoosePlace()
@@ -597,7 +548,7 @@ internal sealed class NewInstanceWindow : OreForm
     /// <summary>Enter adds the gamertag that is being typed. It is no shortcut for Create Instance, so a download never starts by accident.</summary>
     protected override bool ProcessDialogKey(Keys keyData)
     {
-        if (keyData == Keys.Enter && _gamertag.Focused) AddPlayer();
+        if (keyData == Keys.Enter && _players.Typing) _players.AddTyped();
         else if (keyData == Keys.Escape) Close();
         else return base.ProcessDialogKey(keyData);
         return true;
@@ -605,7 +556,7 @@ internal sealed class NewInstanceWindow : OreForm
 
     private void Accept()
     {
-        if (_gamertag.Text.Trim().Length > 0 && !AddPlayer()) // typed, but not added yet
+        if (!_players.AddPending()) // typed, but not added yet
         {
             if (!_playersStep.Open) Toggle(_playersStep);
             return;

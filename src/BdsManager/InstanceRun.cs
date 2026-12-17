@@ -21,6 +21,8 @@ internal sealed class InstanceRun(Instance? instance) : IDisposable
     public AppSettings? Settings { get; set; }
 
     public (string Path, DateTime Written, Dictionary<string, string> Values)? Properties { get; set; }
+    public IReadOnlyDictionary<string, string>? StartedWith { get; set; } // server.properties when the server was started
+    public bool AdvancedChanged { get; set; }      // advanced settings were changed, and the user wasn't asked about a restart yet
     public NetworkFields? Net { get; set; }        // on the Network Settings page
 
     public MetricHistory Metrics { get; } = new();          // on the Server Metrics page

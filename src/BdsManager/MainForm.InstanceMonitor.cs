@@ -29,12 +29,15 @@ public sealed partial class MainForm
     }
 
     /// <summary>The Restart button of an instance: stops its server safely, after asking if players are online, and starts it again.</summary>
-    private async Task RestartServerAsync()
+    private Task RestartServerAsync() => RestartServerAsync(null);
+
+    /// <param name="alreadyWarnedAbout">The players the user knows will be disconnected.</param>
+    private async Task RestartServerAsync(IReadOnlyCollection<string>? alreadyWarnedAbout)
     {
         if (!_server.IsRunning || _server.IsStopping || _busy || _startChecking) return;
         SetBusy(true);
         bool stopped;
-        try { stopped = await StopServerAsync(T("Restarting the server")); }
+        try { stopped = await StopServerAsync(T("Restarting the server"), alreadyWarnedAbout); }
         finally { SetBusy(false); }
         if (stopped && !_exiting) StartServer(interactive: false);
     }

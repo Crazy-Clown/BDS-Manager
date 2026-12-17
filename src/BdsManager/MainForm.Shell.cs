@@ -151,6 +151,7 @@ public sealed partial class MainForm
         RefreshAddons();
         RefreshAppUpdate();
         TranslateGameRules();
+        TranslateAdvanced();
         RefreshLogsPage();
         RefreshAbout(evenIfHidden: true);
         _ = RefreshAboutSlowAsync(forcePublicIp: false, evenIfHidden: true);

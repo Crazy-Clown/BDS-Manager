@@ -1,9 +1,9 @@
 namespace BdsManager;
 
 /// <summary>
-/// Creates a new world: its name and seed, plus the main server.properties settings, each with a short
-/// description of what it does and which values it accepts. Fields start with the values currently in
-/// server.properties; the UDP ports start with (and are synced back to) the Network Settings page.
+/// Edits the settings of the loaded world, and those all worlds share: the main server.properties settings, each with a
+/// short description of what it does and which values it accepts. The UDP ports start with (and are synced back to) the
+/// Network Settings page. New worlds are created with <see cref="NewWorldWindow"/>.
 /// </summary>
 public sealed class NewWorldDialog : OreForm
 {
@@ -20,9 +20,6 @@ public sealed class NewWorldDialog : OreForm
     public const string TickDistance = "tick-distance";
 
     private const int DescriptionWidth = 600;
-
-    private readonly string _worldsDirectory;
-    private readonly IReadOnlyCollection<string> _taken;
 
     // World
     private readonly OreTextBox _nameBox = new() { Width = 520 };
@@ -53,7 +50,6 @@ public sealed class NewWorldDialog : OreForm
         Margin = new Padding(12, 6, 12, 0),
     };
 
-    public string WorldName => _nameBox.Text;
     public string Seed => _seedBox.Text.Trim();
 
     /// <summary>The UDP ports as typed (blank: leave server-udp-ports as it is).</summary>
@@ -77,36 +73,21 @@ public sealed class NewWorldDialog : OreForm
         [TickDistance] = ((int)_tickDistance.Value).ToString(),
     };
 
-    /// <summary>The world being edited, or null when creating a new world.</summary>
-    public string? EditingWorld { get; }
-
-    /// <summary>
-    /// True if the seed can be changed: always for a new world, and for an edited world the server hasn't created yet.
-    /// Once a world exists its seed is fixed, so the box only shows it.
-    /// </summary>
+    /// <summary>True if the seed can be changed: until the server has created the world. Then it is fixed, so the box only shows it.</summary>
     public bool SeedEditable { get; }
 
-    /// <param name="current">Starting values: server.properties, for a new world overlaid with the gameplay settings last used in this form.</param>
-    /// <param name="remembered">True if <paramref name="current"/> includes settings remembered from last time.</param>
-    /// <param name="editWorld">
-    /// The active world, to edit its settings instead of creating a new world: the name can't be changed, and the
-    /// seed only while the server hasn't created the world yet.
-    /// </param>
-    /// <param name="taken">Names in the world list that have no files yet, so can't be used either.</param>
+    /// <param name="current">Starting values: server.properties.</param>
+    /// <param name="world">The active world. Its name can't be changed, and its seed only while the server hasn't created it yet.</param>
     public NewWorldDialog(string worldsDirectory, Icon icon, IReadOnlyDictionary<string, string> current,
-        string udpPorts, string localPorts, bool remembered = false, string? editWorld = null, IReadOnlyCollection<string>? taken = null)
+        string udpPorts, string localPorts, string world)
     {
-        _taken = taken ?? [];
-        _worldsDirectory = worldsDirectory;
-        EditingWorld = editWorld;
-        var editing = editWorld != null;
-        var editFolder = editing ? Path.Combine(worldsDirectory, editWorld!) : null;
-        SeedEditable = !editing || !LevelDat.IsCreated(editFolder!);
+        var folder = Path.Combine(worldsDirectory, world);
+        SeedEditable = !LevelDat.IsCreated(folder);
 
         SuspendLayout();
         AutoScaleDimensions = new SizeF(96F, 96F);
         AutoScaleMode = AutoScaleMode.Dpi;
-        Text = editing ? T($"Edit World - {editWorld}") : T("New World");
+        Text = T($"Edit World - {world}");
         Icon = icon;
         FormBorderStyle = FormBorderStyle.Sizable;
         MaximizeBox = MinimizeBox = ShowInTaskbar = false;
@@ -130,19 +111,16 @@ public sealed class NewWorldDialog : OreForm
         _tickDistance.Value = Clamp(Get(current, TickDistance, "4"), _tickDistance, 4);
         _udpPortsBox.Text = udpPorts;
         _localPortsBox.Text = localPorts;
-        if (editing)
+        _nameBox.Text = world;
+        _nameBox.ReadOnly = true;
+        if (SeedEditable)
+            _seedBox.Text = Get(current, ServerProperties.LevelSeed, "");
+        else
         {
-            _nameBox.Text = editWorld;
-            _nameBox.ReadOnly = true;
-            if (SeedEditable)
-                _seedBox.Text = Get(current, ServerProperties.LevelSeed, "");
-            else
-            {
-                _seedBox.ReadOnly = true;
-                _seedBox.PlaceholderText = "";
-                _seedBox.Text = LevelDat.TryReadSeed(editFolder!)?.ToString(System.Globalization.CultureInfo.InvariantCulture)
-                                ?? Get(current, ServerProperties.LevelSeed, "");
-            }
+            _seedBox.ReadOnly = true;
+            _seedBox.PlaceholderText = "";
+            _seedBox.Text = LevelDat.TryReadSeed(folder)?.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                            ?? Get(current, ServerProperties.LevelSeed, "");
         }
 
         var sections = new TableLayoutPanel
@@ -155,21 +133,9 @@ public sealed class NewWorldDialog : OreForm
         };
         sections.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
 
-        if (remembered)
-            sections.Controls.Add(new Label
-            {
-                AutoSize = true,
-                ForeColor = Ore.Muted,
-                MaximumSize = new Size(660, 0),
-                Margin = new Padding(3, 0, 3, 10),
-                Text = T("The Gameplay settings start with the values you used for your last new world."),
-            });
-
-        var world = Section(sections, T("World"));
-        AddSetting(world, T("World name"), _nameBox, editing
-            ? T("level-name. The world you are editing; it can't be renamed here. To play a different world, use New World or Load World.")
-            : T("level-name. The folder the new world is saved in, inside \"worlds\". Must be a name that isn't used yet."));
-        AddSetting(world, T("Seed"), _seedBox, SeedEditable
+        var about = Section(sections, T("World"));
+        AddSetting(about, T("World name"), _nameBox, T("level-name. The world you are editing; it can't be renamed here. To play a different world, use New World or Load World."));
+        AddSetting(about, T("Seed"), _seedBox, SeedEditable
             ? T("level-seed. Decides how the terrain is generated. A number or any text; leave blank for a random seed.")
             : T("level-seed. The seed this world was created with. The terrain has already been generated, so it can't be changed."));
 
@@ -222,7 +188,7 @@ public sealed class NewWorldDialog : OreForm
         Shown += (_, _) => scroller.AutoScrollPosition = Point.Empty; // open at the top, wherever the cursor is
         scroller.Controls.Add(sections);
 
-        var ok = new OreButton { Text = editing ? T("Save Changes") : T("Create World"), AutoSize = true, Kind = ButtonKind.Primary };
+        var ok = new OreButton { Text = T("Save Changes"), AutoSize = true, Kind = ButtonKind.Primary };
         var cancel = new OreButton { Text = T("Cancel"), AutoSize = true, DialogResult = DialogResult.Cancel };
         ok.Click += (_, _) => TryAccept();
         var buttons = new FlowLayoutPanel
@@ -243,7 +209,7 @@ public sealed class NewWorldDialog : OreForm
         Controls.Add(footer);
         AcceptButton = ok;
         CancelButton = cancel;
-        ActiveControl = editing ? (SeedEditable ? _seedBox : _gameMode) : _nameBox;
+        ActiveControl = SeedEditable ? _seedBox : _gameMode;
         ResumeLayout(performLayout: true);
     }
 
@@ -266,27 +232,24 @@ public sealed class NewWorldDialog : OreForm
 
     private (string? Problem, Control? Field) FindProblem()
     {
-        if (EditingWorld == null)
-        {
-            if (WorldNames.Validate(WorldName) is { } nameProblem) return (nameProblem, _nameBox);
-            // A folder holding only the pack lists of a new world that hasn't been started yet can be reused.
-            if (LevelDat.IsCreated(Path.Combine(_worldsDirectory, WorldName)) || _taken.Contains(WorldName, StringComparer.OrdinalIgnoreCase))
-                return (T($"A world named \"{WorldName}\" already exists. Choose a different name to create a new world."), _nameBox);
-        }
         if (SeedEditable && WorldNames.ValidateSeed(Seed) is { } seedProblem) return (seedProblem, _seedBox);
 
-        var serverName = _serverNameBox.Text.Trim();
-        if (serverName.Length == 0) return (T("Enter a server name."), _serverNameBox);
-        if (serverName.Contains(';')) return (T("The server name can't contain a semicolon (;)."), _serverNameBox);
+        if (ServerNameProblem(_serverNameBox.Text.Trim()) is { } serverProblem) return (serverProblem, _serverNameBox);
+        var (portsProblem, inLocal) = PortsProblem(UdpPorts, LocalPorts);
+        return (portsProblem, portsProblem == null ? null : inLocal ? _localPortsBox : _udpPortsBox);
+    }
 
-        if (UdpPorts.Length == 0)
-            return LocalPorts.Length > 0 ? (T("Enter the UDP ports as well as the local ports, or clear both."), _udpPortsBox) : (null, null);
-        if (!UdpPortRange.TryParse(UdpPorts, out var udp, out var udpError)) return (T($"UDP ports: " + $"{udpError}"), _udpPortsBox);
-        if (LocalPorts.Length == 0) return (null, null);
-        if (!UdpPortRange.TryParse(LocalPorts, out var local, out var localError)) return (T($"Local ports: " + $"{localError}"), _localPortsBox);
-        if (local.End - local.Start != udp.End - udp.Start)
-            return (T($"The local ports must be the same number of ports as the UDP ports ({udp.End - udp.Start + 1})."), _localPortsBox);
-        return (null, null);
+    private static string? ServerNameProblem(string name) =>
+        name.Length == 0 ? T("Enter a server name.") : name.Contains(';') ? T("The server name can't contain a semicolon (;).") : null;
+
+    /// <summary>What is wrong with the ports as typed, and whether it is in the local ones. Blank UDP ports stay as they are in server.properties.</summary>
+    private static (string? Problem, bool InLocal) PortsProblem(string udpPorts, string localPorts)
+    {
+        if (udpPorts.Length == 0) return (localPorts.Length > 0 ? T("Enter the UDP ports as well as the local ports, or clear both.") : null, false);
+        if (!UdpPortRange.TryParse(udpPorts, out var udp, out var problem)) return (T($"UDP ports: " + $"{problem}"), false);
+        if (localPorts.Length == 0) return (null, false);
+        if (!UdpPortRange.TryParse(localPorts, out var local, out problem)) return (T($"Local ports: " + $"{problem}"), true);
+        return (local.End - local.Start == udp.End - udp.Start ? null : T($"The local ports must be the same number of ports as the UDP ports ({udp.End - udp.Start + 1})."), true);
     }
 
     // ───────────────────────────── Layout helpers ─────────────────────────────

@@ -1,0 +1,288 @@
+namespace BdsManager;
+
+/// <summary>What the window needs to know about the instance the world is created in.</summary>
+/// <param name="Taken">Names in the world list that have no files yet, so can't be used either.</param>
+/// <param name="Values">What the settings start with: server.properties, overlaid with the gameplay settings of the last new world.</param>
+/// <param name="Remembered"><paramref name="Values"/> includes settings of the last new world.</param>
+/// <param name="Running">Its server runs now, also if BDS Manager didn't start it.</param>
+/// <param name="OwnPlayers">Each world has its own allowlist and permissions.</param>
+/// <param name="Listed">Who is on the allowlist now.</param>
+/// <param name="Permitted">How many players have a permission now.</param>
+/// <param name="Clash">Says which other server that runs now uses the same ports, or null.</param>
+internal sealed record NewWorldFacts(string Instance, Color Colour, string WorldsDirectory, IReadOnlyCollection<string> Taken, IReadOnlyDictionary<string, string> Values, bool Remembered,
+    bool Running, bool OwnPlayers, IReadOnlyList<string> Listed, int Permitted,
+    string? Clash);
+
+/// <summary>What happens with the world after it is in the list.</summary>
+internal enum NewWorldUse { ListOnly, Start }
+
+/// <summary>Everything that was chosen for a new world.</summary>
+/// <param name="Settings">For server.properties, without its name and its seed.</param>
+/// <param name="StartEmpty">Its own allowlist and permissions start without the players of the current world.</param>
+internal sealed record NewWorldPlan(string Name, string Seed, IReadOnlyDictionary<string, string> Settings,
+    IReadOnlyList<PlannedPlayer> Players, bool StartEmpty, NewWorldUse Use)
+{
+    public List<AllowlistEntry> Allowlist() => [.. Players.Select(p => new AllowlistEntry(p.Name, null, false))];
+
+    /// <summary>Permissions other than the default one. They are set as soon as the player joins.</summary>
+    public Dictionary<string, string?> Permissions()
+    {
+        var normal = Settings.GetValueOrDefault(NewWorldDialog.DefaultPermission, PlayerLists.Member);
+        return Players.Where(p => p.Permission != normal).ToDictionary(p => p.Name, p => (string?)p.Permission, StringComparer.OrdinalIgnoreCase);
+    }
+}
+
+/// <summary>What is done to create a world, in its order.</summary>
+internal enum NewWorldStage { List, Players, Stop, Load, Start }
+
+/// <summary>
+/// Creates a new world in one window, which asks at once what would otherwise take a window each: its settings, who may
+/// join, and whether it is loaded, created and started. Then it shows how far it is.
+/// </summary>
+internal sealed class NewWorldWindow : WizardWindow<NewWorldStage>
+{
+    private readonly NewWorldFacts _facts;
+    // World
+    private readonly OreTextBox _name = new() { Width = 520, MaxLength = 100 };
+    private readonly OreTextBox _seed = new() { Width = 520, MaxLength = 100, PlaceholderText = T("Leave blank for a random seed") };
+    private readonly OreChoice _gameMode = new("survival", "creative", "adventure");
+    private readonly OreChoice _difficulty = new("peaceful", "easy", "normal", "hard");
+    private readonly OreCheckBox _forceGameMode = Switch(T("Always use the game mode above"));
+    private readonly OreCheckBox _cheats = Switch(T("Allow cheats and commands"));
+    private readonly OreCheckBox _forcePacks = Switch(T("Players must accept the world's texture packs"));
+    private readonly OreNumberBox _viewDistance = new() { Minimum = 5, Maximum = 255, Width = 150 };
+    private readonly OreNumberBox _tickDistance = new() { Minimum = 4, Maximum = 12, Width = 150 };
+    // Players
+    private readonly OreCheckBox _allowList = Switch(T("Only players on the allowlist can join"));
+    private readonly OreChoice _permission = new(PlayerLists.Visitor, PlayerLists.Member, PlayerLists.Operator);
+    private readonly OreRadioButton _copyPlayers, _noPlayers = Option(T("Start with an empty allowlist and no permissions"));
+    private readonly PlannedPlayersBox _players;
+    private readonly Label _listed = Note("");
+    private readonly TableLayoutPanel _adding = Stack();
+    // Load and start
+    private readonly OreRadioButton _start, _listOnly = Option(T("Add the world to the list, start it later"));
+
+    private readonly SetupStep _worldStep = new(T("World"), OreIcons.Worlds, choices: true), _playersStep = new(T("Players"), OreIcons.Players, choices: true),
+        _useStep = new(T("Load and start"), OreIcons.KeepRunning, choices: true);
+    private readonly OreButton _create = new() { Text = T("Create World"), AutoSize = true, Kind = ButtonKind.Primary };
+    private bool _building = true;
+
+    /// <summary>Does what was chosen and tells this window how it goes.</summary>
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public Func<NewWorldPlan, Task>? Run { private get; init; }
+
+    public NewWorldWindow(NewWorldFacts facts, Icon icon)
+    {
+        _facts = facts;
+        var (count, permitted) = (facts.Listed.Count, facts.Permitted);
+        _copyPlayers = Option(T($"Copy the current players ({count} on the allowlist, {permitted} with a permission)"));
+        _start = Option(T("Load it and start server"));
+        _players = new PlannedPlayersBox { Already = () => OnTheList };
+        BuildWorld();
+        BuildPlayers();
+        BuildUse();
+
+        var where = new DeleteStatus(facts.Instance, facts.Colour, T("The world is created in this instance")) { Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, 10) };
+        where.Show([(T("Folder:"), facts.WorldsDirectory, Ore.Muted)]);
+        Build(T("New World"), icon, [_worldStep, _playersStep, _useStep], new Dictionary<NewWorldStage, SetupStep>
+        {
+            [NewWorldStage.List] = _worldStep,
+            [NewWorldStage.Players] = _playersStep,
+            [NewWorldStage.Stop] = _useStep,
+            [NewWorldStage.Load] = _useStep,
+            [NewWorldStage.Start] = _useStep,
+        }, where, [], _create);
+        _create.Click += async (_, _) => await AcceptAsync();
+        ActiveControl = _create;
+        ShowChoices();
+    }
+
+    // ───────────────────────────── Building the steps ─────────────────────────────
+
+    private string Value(string key, string otherwise) => _facts.Values.TryGetValue(key, out var value) && value.Trim().Length > 0 ? value.Trim() : otherwise;
+    private bool On(string key) => Value(key, "").Equals("true", StringComparison.OrdinalIgnoreCase);
+
+    private void Number(OreNumberBox box, string key, int otherwise) =>
+        box.Value = Math.Clamp(int.TryParse(Value(key, ""), out var number) ? number : otherwise, box.Minimum, box.Maximum);
+
+    private void Choose(OreChoice choice, string key, string otherwise)
+    {
+        var items = choice.Items.ToList();
+        var index = items.FindIndex(i => i.Equals(Value(key, otherwise), StringComparison.OrdinalIgnoreCase));
+        choice.SelectedIndex = index >= 0 ? index : items.IndexOf(otherwise);
+        foreach (var option in choice.Controls.OfType<RadioButton>()) option.CheckedChanged += (_, _) => Check();
+    }
+
+    private void BuildWorld()
+    {
+        _name.Text = WorldImport.FreeName(T("New World"), n => NameProblem(n) != null);
+        _forceGameMode.Checked = On(NewWorldDialog.ForceGameMode);
+        _cheats.Checked = On(NewWorldDialog.AllowCheats);
+        _forcePacks.Checked = On(NewWorldDialog.ForceTexturePacks);
+        Choose(_gameMode, NewWorldDialog.GameMode, "survival");
+        Choose(_difficulty, NewWorldDialog.Difficulty, "easy");
+        Number(_viewDistance, NewWorldDialog.ViewDistance, 32);
+        Number(_tickDistance, NewWorldDialog.TickDistance, 4);
+        if (_facts.Remembered) _worldStep.Body.Controls.Add(Note(T("The game settings start with the values of your last new world.")));
+        Add(_worldStep, T("World name"), _name);
+        Add(_worldStep, T("Seed"), _seed, T("Decides how the terrain is generated: a number or any text."));
+        Add(_worldStep, T("Game mode"), _gameMode);
+        _worldStep.Body.Controls.Add(_forceGameMode);
+        Add(_worldStep, T("Difficulty"), _difficulty);
+        Add(_worldStep, T("Cheats"), _cheats, T("Players with permission can use commands such as /gamemode, /give and /time. This turns achievements off in this world."));
+        Add(_worldStep, T("Force texture packs"), _forcePacks);
+        Add(_worldStep, T("View distance"), _viewDistance, T("How far players can see, in chunks of 16 blocks. More needs more memory and bandwidth."));
+        Add(_worldStep, T("Tick distance"), _tickDistance, T("How many chunks around each player stay active. More makes the server work harder."));
+        _name.TextChanged += (_, _) => Check();
+        _seed.TextChanged += (_, _) => Check();
+    }
+
+    private void BuildPlayers()
+    {
+        _allowList.Checked = On(NewWorldDialog.AllowList);
+        Choose(_permission, NewWorldDialog.DefaultPermission, PlayerLists.Member);
+        Add(_playersStep, T("Allow list"), _allowList, _facts.OwnPlayers ? T("Only for this world: each world has its own allowlist and permissions.") : T("All worlds of this instance share the allowlist."));
+        Add(_playersStep, T("Default Player Permission"), _permission, T("What players can do unless they have a permission of their own."));
+        _copyPlayers.Checked = true;
+        if (_facts.OwnPlayers && _facts.Listed.Count + _facts.Permitted > 0)
+        {
+            Add(_playersStep, T("Players to start with"), _copyPlayers);
+            _playersStep.Body.Controls.Add(_noPlayers);
+        }
+        // Shown only while the allowlist is on.
+        _adding.Controls.Add(new Label { Text = T("Add players"), AutoSize = true, Font = Ore.Label, Margin = new Padding(3, 8, 3, 2), UseMnemonic = false });
+        _adding.Controls.Add(_listed);
+        _adding.Controls.Add(_players);
+        _playersStep.Body.Controls.Add(_adding);
+        _players.Changed += Check;
+        _noPlayers.CheckedChanged += (_, _) => Check();
+        _allowList.CheckedChanged += (_, _) =>
+        {
+            Check();
+            FitHeight();
+            if (_allowList.Checked) _players.FitColumns();
+        };
+    }
+
+    private void BuildUse()
+    {
+        var body = _useStep.Body.Controls;
+        (_facts.Running || _facts.Clash != null ? _listOnly : _start).Checked = true; // a server that runs goes on, unless the user wants otherwise
+        body.AddRange([_start, _listOnly, Note(T("Nothing changes for the server until you load the world on the Worlds page. The server creates its files the first time it starts with it."))]);
+        if (_facts.Clash != null) body.Add(Note(_facts.Clash, Ore.Orange));
+        foreach (var option in new[] { _start, _listOnly }) option.CheckedChanged += (_, _) => Check();
+    }
+
+    // ───────────────────────────── The choices ─────────────────────────────
+
+    private NewWorldUse Use => _start.Checked ? NewWorldUse.Start : NewWorldUse.ListOnly;
+    private bool StartEmpty => _facts.OwnPlayers && _noPlayers.Checked;
+
+    /// <summary>Who is on the allowlist from the start, without the players added here.</summary>
+    private IReadOnlyList<string> OnTheList => StartEmpty ? [] : _facts.Listed;
+
+    /// <summary>All that is chosen now. Only to be used while nothing is wrong with it.</summary>
+    public NewWorldPlan Plan()
+    {
+        static string Bool(bool on) => on ? "true" : "false";
+        return new NewWorldPlan(_name.Text.Trim(), _seed.Text.Trim(), new Dictionary<string, string>
+        {
+            [NewWorldDialog.GameMode] = _gameMode.SelectedItem,
+            [NewWorldDialog.ForceGameMode] = Bool(_forceGameMode.Checked),
+            [NewWorldDialog.Difficulty] = _difficulty.SelectedItem,
+            [NewWorldDialog.AllowCheats] = Bool(_cheats.Checked),
+            [NewWorldDialog.AllowList] = Bool(_allowList.Checked),
+            [NewWorldDialog.DefaultPermission] = _permission.SelectedItem,
+            [NewWorldDialog.ForceTexturePacks] = Bool(_forcePacks.Checked),
+            [NewWorldDialog.ViewDistance] = $"{(int)_viewDistance.Value}",
+            [NewWorldDialog.TickDistance] = $"{(int)_tickDistance.Value}",
+        }, _allowList.Checked ? [.. _players.Players] : [], StartEmpty, Use);
+    }
+
+    private string? NameProblem(string name)
+    {
+        if (WorldNames.Validate(name) is { } problem) return problem;
+        // A folder with only the pack lists of a new world that hasn't been started yet can be used again.
+        return LevelDat.IsCreated(Path.Combine(_facts.WorldsDirectory, name)) || _facts.Taken.Contains(name, StringComparer.OrdinalIgnoreCase)
+            ? T($"A world named \"{name}\" already exists. Choose a different name to create a new world.") : null;
+    }
+
+    /// <summary>Shows on each step what is chosen, or what is wrong with it.</summary>
+    private void Check()
+    {
+        if (_building) return;
+        static void Tell(SetupStep step, string? problem, string summary, string? warning = null) =>
+            step.Show(problem != null ? SetupState.Problem : warning != null ? SetupState.Warning : SetupState.Ready, problem ?? warning ?? summary);
+
+        Tell(_worldStep, NameProblem(_name.Text.Trim()) ?? WorldNames.ValidateSeed(_seed.Text.Trim()), string.Join(Dot, _name.Text.Trim(), Lang.Value(_gameMode.SelectedItem),
+            Lang.Value(_difficulty.SelectedItem), _seed.Text.Trim() is { Length: > 0 } seed ? T("Seed") + $" {seed}" : T("Random seed")));
+
+        _adding.Visible = _allowList.Checked;
+        var listed = PlayerLists.NameList(OnTheList, 8);
+        _listed.Text = OnTheList.Count == 0 ? T("Nobody is on the allowlist yet.") : T($"On the allowlist already: {listed}");
+        var names = OnTheList.Concat(_players.Players.Select(p => p.Name)).ToList();
+        var summary = (_allowList.Checked ? T("Only players on the allowlist can join") : T("Everyone can join")) + Dot + T("Default") + ": " + Lang.Value(_permission.SelectedItem);
+        if (_allowList.Checked && names.Count > 0) summary += Dot + PlayerLists.NameList(names, 3);
+        Tell(_playersStep, null, summary, _allowList.Checked && names.Count == 0 ? T("The allowlist is on but empty, so nobody can join yet. Add players to it.") : null);
+
+        if (Use == NewWorldUse.ListOnly) _useStep.Show(SetupState.Ready, _listOnly.Text);
+        else if (_facts.Running) _useStep.Show(SetupState.Warning, T("The world will be prepared and started. A server is currently running and players will be disconnected."));
+        else _useStep.Show(_facts.Clash != null ? SetupState.Warning : SetupState.Ready, _facts.Clash ?? T("The world will be prepared and started."));
+
+        _create.Enabled = _worldStep.State != SetupState.Problem;
+    }
+
+    /// <summary>The list of steps, with everything as it was chosen.</summary>
+    public void ShowChoices()
+    {
+        _building = false;
+        Heading.Visible = false; // the strip on top says it
+        Intro.Text = T("Everything is filled in already. Edit what you like, then click Create World. Nothing is changed before that.");
+        (_create.Visible, StartButton.Visible) = (true, false);
+        Check();
+        ShowSteps();
+    }
+
+    protected override void Opened(SetupStep step)
+    {
+        if (step == _playersStep && _allowList.Checked) _players.FitColumns(); // it has its width now
+        if (step == _worldStep) _name.SelectAll();
+    }
+
+    /// <summary>Enter adds the gamertag that is being typed.</summary>
+    protected override bool ProcessDialogKey(Keys keyData)
+    {
+        if (keyData != Keys.Enter || !_players.Typing) return base.ProcessDialogKey(keyData);
+        _players.AddTyped();
+        return true;
+    }
+
+    /// <summary>The steps it takes to do this.</summary>
+    private IEnumerable<NewWorldStage> StagesOf(NewWorldPlan plan)
+    {
+        yield return NewWorldStage.List;
+        yield return NewWorldStage.Players;
+        if (plan.Use != NewWorldUse.ListOnly && _facts.Running) yield return NewWorldStage.Stop;
+        yield return NewWorldStage.Load; // or only to have it in the list
+        if (plan.Use == NewWorldUse.Start) yield return NewWorldStage.Start;
+    }
+
+    private async Task AcceptAsync()
+    {
+        if (Working || Run == null) return;
+        if (_allowList.Checked && !_players.AddPending()) // typed, but not added yet
+        {
+            if (!_playersStep.Open) Toggle(_playersStep);
+            return;
+        }
+        Check();
+        if (!_create.Enabled) return;
+        var plan = Plan();
+        _create.Visible = false;
+        Heading.Visible = true;
+        var name = plan.Name;
+        ShowProgress(StagesOf(plan), T($"Creating \"{name}\""), plan.Use == NewWorldUse.ListOnly ? "" : T("This can take a minute, because the server has to run to create the world."));
+        await Run(plan);
+        if (Working) Fail(T($"\"{name}\" is not ready"), T("Something went wrong. The Console page has the details."));
+    }
+}

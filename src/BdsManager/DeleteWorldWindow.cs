@@ -1,0 +1,154 @@
+namespace BdsManager;
+
+/// <summary>A world that was chosen to be deleted.</summary>
+/// <param name="Exists">The server has created it; otherwise only its settings are lost.</param>
+/// <param name="Backups">How many backups it has.</param>
+internal sealed record DoomedWorld(string Name, bool Exists, int Backups);
+
+/// <summary>What there is to delete.</summary>
+/// <param name="Active">The one among them that is loaded, or null.</param>
+/// <param name="Successors">The worlds that can be loaded in its place, the best one first.</param>
+/// <param name="MustStop">The server runs the loaded world, so it has to be stopped.</param>
+/// <param name="Online">The players on it.</param>
+internal sealed record DeleteWorldFacts(string Instance, Color Colour, IReadOnlyList<DoomedWorld> Worlds, string? Active, IReadOnlyList<string> Successors,
+    bool MustStop, IReadOnlyList<string> Online, bool RecycleBin, bool BackupsRecycleBin);
+
+/// <param name="BackUp">Back the worlds up first.</param>
+/// <param name="Backups">Delete the backups they have too.</param>
+/// <param name="Successor">The world to load afterwards, or null.</param>
+internal sealed record DeleteWorldPlan(bool BackUp, bool Backups, string? Successor);
+
+/// <summary>The steps of deleting worlds, in their order.</summary>
+internal enum DeleteWorldStage { Server, BackUp, Files, Backups, Next }
+
+/// <summary>Deletes one or more worlds in one window, like <see cref="DeleteInstanceWindow"/>: what happens step by step, a tick to confirm it, then how far it is.</summary>
+internal sealed class DeleteWorldWindow : WizardWindow<DeleteWorldStage>
+{
+    private readonly DeleteWorldFacts _facts;
+    private readonly OreCheckBox _backUp = Switch(T("Make a backup before deleting"));
+    private readonly OreCheckBox _backups = Switch(T("Delete historical backups"));
+    private readonly OreComboBox _successor = new() { Width = 560, DropDownStyle = ComboBoxStyle.DropDownList };
+    private readonly Dictionary<DeleteWorldStage, SetupStep> _steps;
+    private readonly DeleteStatus _status;
+    private readonly OreCheckBox _sure = new() { Text = T("Confirm Deletion"), AutoSize = true, Margin = new Padding(4, 2, 4, 10) };
+    private readonly OreButton _delete = new() { AutoSize = true, Kind = ButtonKind.Destructive };
+
+    /// <summary>Does what was chosen and tells this window how it goes.</summary>
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public Func<DeleteWorldPlan, Task>? Run { private get; init; }
+
+    private bool AnyCreated => _facts.Worlds.Any(w => w.Exists);
+    private int BackupCount => _facts.Worlds.Sum(w => w.Backups);
+
+    public DeleteWorldWindow(DeleteWorldFacts facts, Icon icon)
+    {
+        _facts = facts;
+        var count = facts.Worlds.Count;
+        _delete.Text = count == 1 ? T("Delete World") : T($"Delete {count} Worlds");
+        _status = new DeleteStatus(facts.Instance, facts.Colour) { Dock = DockStyle.Fill, Margin = new Padding(4, 0, 4, 10) };
+        _steps = Steps(backups: AnyCreated || BackupCount > 0, next: facts.MustStop, choose: facts.Successors.Count > 1);
+        _backUp.Checked = _backUp.Enabled = AnyCreated;
+        _backups.Enabled = BackupCount > 0;
+        _steps[DeleteWorldStage.BackUp].Body.Controls.AddRange([
+            _backUp, Note(AnyCreated ? T("If that fails, the world is not deleted. The backup is listed on the Backups page, where the world can be restored from it.") : T("Not played yet, so there is nothing to back up.")),
+            _backups, Note(BackupCount == 0 ? T("There are none.") : string.Join("\n", facts.Worlds.Where(w => w.Backups > 0).Take(20).Select(w => $"{w.Name}: {w.Backups}")))]);
+        _successor.Items.AddRange([.. facts.Successors]);
+        if (facts.Successors.Count > 0) _successor.SelectedIndex = 0;
+        if (facts.MustStop) Add(_steps[DeleteWorldStage.Next], T("World to load"), _successor, T("The server always needs a world. Its own settings come back when it is loaded."));
+
+        Build(count == 1 ? T("Delete World") : T("Delete Worlds"), icon, [.. _steps.Values.Distinct()], _steps, null, [_status, _sure], _delete);
+        _backUp.CheckedChanged += (_, _) => { _sure.Checked = false; Check(); };
+        _backups.CheckedChanged += (_, _) => { _sure.Checked = false; Check(); };
+        _successor.SelectedIndexChanged += (_, _) => Check();
+        _sure.CheckedChanged += (_, _) => Check();
+        _delete.Click += async (_, _) => await AcceptAsync();
+        ActiveControl = Cancel;
+        ShowChoices();
+    }
+
+    /// <param name="backups">There is something to choose about backups.</param>
+    /// <param name="next">The server was running, so it may be started again, with another world.</param>
+    /// <param name="choose">There is more than one world to choose from for that.</param>
+    private static Dictionary<DeleteWorldStage, SetupStep> Steps(bool backups, bool next, bool choose)
+    {
+        var steps = new Dictionary<DeleteWorldStage, SetupStep>
+        {
+            [DeleteWorldStage.Server] = new(T("Stop the server"), OreIcons.Server, choices: false),
+            [DeleteWorldStage.BackUp] = new(T("Backups"), OreIcons.Backups, backups),
+            [DeleteWorldStage.Files] = new(T("World files"), OreIcons.Worlds, choices: false),
+        };
+        steps[DeleteWorldStage.Backups] = steps[DeleteWorldStage.BackUp]; // done last, so that a world that can't be deleted keeps them
+        if (next) steps[DeleteWorldStage.Next] = new(T("Next world"), OreIcons.Updater, choose);
+        return steps;
+    }
+
+    /// <summary>All that is chosen now.</summary>
+    public DeleteWorldPlan Plan() => new(AnyCreated && _backUp.Checked, BackupCount > 0 && _backups.Checked, _facts.Active == null ? null : _successor.SelectedItem as string);
+
+    public void ShowChoices()
+    {
+        var (count, name) = (_facts.Worlds.Count, _facts.Worlds[0].Name);
+        Heading.Text = count == 1 ? T($"Delete \"{name}\"?") : T($"Delete these {count} worlds?");
+        Heading.ForeColor = Ore.Text;
+        Intro.Text = T("This is what happens, step by step. Nothing is changed before you click the red button.");
+        _status.Visible = _delete.Visible = _sure.Visible = true;
+        _sure.Checked = false;
+        Check();
+        ShowSteps();
+    }
+
+    private static string Gone(bool recycleBin) => recycleBin ? T("Moved to the Recycle Bin") : T("Deleted for good");
+
+    /// <summary>Shows on each step what it does, or that it leaves things as they are.</summary>
+    private void Check()
+    {
+        void Tell(DeleteWorldStage stage, SetupState state, string summary) => _steps[stage].Show(state, summary);
+        var online = PlayerLists.NameList(_facts.Online, 3);
+        if (!_facts.MustStop) Tell(DeleteWorldStage.Server, SetupState.Skipped, T("Not necessary"));
+        else if (_facts.Online.Count > 0) Tell(DeleteWorldStage.Server, SetupState.Warning, T($"It is stopped safely first. This disconnects: {online}"));
+        else Tell(DeleteWorldStage.Server, SetupState.Ready, T("It is running, and is stopped safely first."));
+
+        string GoneLater(bool recycleBin) => recycleBin ? T("moved to the Recycle Bin") : T("deleted for good");
+        var backups = BackupCount;
+        var made = !AnyCreated ? T("Not played yet, so there is nothing to back up.") : _backUp.Checked ? T("A new backup is made first") : T("No new backup is made");
+        if (backups > 0) made += Dot + T("Historical backups:") + " " + (_backups.Checked ? GoneLater(_facts.BackupsRecycleBin) : T("kept")) + $" ({backups})";
+        Tell(DeleteWorldStage.BackUp, AnyCreated && _backUp.Checked || _backups.Checked ? SetupState.Ready : SetupState.Skipped, made);
+
+        var names = PlayerLists.NameList([.. _facts.Worlds.Select(w => w.Name)], 3);
+        Tell(DeleteWorldStage.Files, SetupState.Ready, (AnyCreated ? Gone(_facts.RecycleBin) : T("Not played yet, so only the settings are lost")) + Dot + names);
+
+        var next = Plan().Successor;
+        var active = _facts.Active;
+        var noOther = T($"No other world. A new, empty \"{active}\" is made at the next start.");
+        if (_facts.MustStop && next != null) Tell(DeleteWorldStage.Next, SetupState.Ready, T($"\"{next}\" is loaded instead"));
+        else if (_facts.MustStop) Tell(DeleteWorldStage.Next, SetupState.Warning, noOther);
+
+        var rows = new List<(string Name, string Text, Color Colour)>();
+        void Row(string name, string text, bool lost) => rows.Add((name, text, lost ? Ore.Orange : Ore.Text));
+        Row(T("Worlds:"), PlayerLists.NameList([.. _facts.Worlds.Select(w => w.Name)], 8) + Dot + (AnyCreated ? GoneLater(_facts.RecycleBin) : T("deleted for good")), true);
+        if (_facts.Online.Count > 0) Row(T("Players:"), PlayerLists.NameList(_facts.Online, 8) + Dot + T("disconnected"), true);
+        if (AnyCreated) Row(T("New backup:"), _backUp.Checked ? T("made first") : T("none"), !_backUp.Checked);
+        if (backups > 0) Row(T("Historical backups:"), _backups.Checked ? GoneLater(_facts.BackupsRecycleBin) : T("kept"), _backups.Checked);
+        if (next != null) Row(T("Next world:"), next, false);
+        else if (active != null && !_facts.MustStop) Row(T("Next world:"), noOther, true); // there is no step that says it
+        _status.Show(rows);
+        _delete.Enabled = _sure.Checked;
+    }
+
+    private async Task AcceptAsync()
+    {
+        if (Working || !_delete.Enabled || Run == null) return;
+        var plan = Plan();
+        var (count, name) = (_facts.Worlds.Count, _facts.Worlds[0].Name);
+        _status.Visible = _sure.Visible = _delete.Visible = false;
+        var stages = new List<DeleteWorldStage>();
+        if (_facts.MustStop) stages.Add(DeleteWorldStage.Server);
+        if (plan.BackUp) stages.Add(DeleteWorldStage.BackUp);
+        stages.Add(DeleteWorldStage.Files);
+        if (plan.Backups) stages.Add(DeleteWorldStage.Backups);
+        if (_facts.MustStop && plan.Successor != null) stages.Add(DeleteWorldStage.Next);
+        ShowProgress(stages, count == 1 ? T($"Deleting \"{name}\"") : T($"Deleting {count} worlds"), T("This can take a moment if the server has large worlds."));
+        await Run(plan);
+        if (Working) Fail(T("Not everything was deleted"), T("Something went wrong. The Console page has the details."));
+    }
+}

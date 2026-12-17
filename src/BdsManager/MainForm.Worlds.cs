@@ -90,17 +90,17 @@ public sealed partial class MainForm
         _loadWorldButton.Click += async (_, _) => await SwitchWorldAsync();
         _worldList.DoubleClick += async (_, _) => await SwitchWorldAsync();
         _worldList.SelectedIndexChanged += (_, _) => UpdateWorldButtons();
-        _newWorldButton.Click += async (_, _) => await CreateNewWorldAsync();
+        _newWorldButton.Click += (_, _) => CreateNewWorld();
         _importLocalButton.Click += async (_, _) => await ImportLocalWorldAsync();
         _importWorldButton.Click += async (_, _) => await ImportWorldAsync();
         _exportWorldButton.Click += async (_, _) => await ExportWorldAsync();
         _openWorldFolderButton.Click += (_, _) => OpenSelectedWorldFolder();
         _editWorldButton.Click += async (_, _) => await EditActiveWorldAsync();
-        _deleteWorldButton.Click += async (_, _) => await DeleteSelectedWorldsAsync();
+        _deleteWorldButton.Click += (_, _) => DeleteSelectedWorlds();
         _backUpWorldButton.Click += async (_, _) => await BackUpSelectedWorldAsync();
         _worldList.KeyDown += async (_, e) =>
         {
-            if (e.KeyCode == Keys.Delete) await DeleteSelectedWorldsAsync();
+            if (e.KeyCode == Keys.Delete) DeleteSelectedWorlds();
             else if (e is { Control: true, KeyCode: Keys.A })
             {
                 e.SuppressKeyPress = true;
@@ -160,13 +160,13 @@ public sealed partial class MainForm
         _menuOpenFolder.Click += (_, _) => OpenSelectedWorldFolder();
         _menuEditWorld.Click += async (_, _) => await EditActiveWorldAsync();
         _menuBackUpWorld.Click += async (_, _) => await BackUpSelectedWorldAsync();
-        _menuDeleteWorld.Click += async (_, _) => await DeleteSelectedWorldsAsync();
+        _menuDeleteWorld.Click += (_, _) => DeleteSelectedWorlds();
         _menuExportWorld.Click += async (_, _) => await ExportWorldAsync();
         _menuImportLocal.Click += async (_, _) => await ImportLocalWorldAsync();
         _menuImportLocalHere.Click += async (_, _) => await ImportLocalWorldAsync();
         _menuImportHere.Click += async (_, _) => await ImportWorldAsync();
         _menuImportWorld.Click += async (_, _) => await ImportWorldAsync();
-        _menuNewWorld.Click += async (_, _) => await CreateNewWorldAsync();
+        _menuNewWorld.Click += (_, _) => CreateNewWorld();
     }
 
     /// <summary>The world menu if a world is selected, otherwise the empty-area menu, at a point in the list.</summary>
@@ -210,7 +210,7 @@ public sealed partial class MainForm
     private async Task StartSelectedWorldAsync()
     {
         if (_busy || _startChecking || SelectedWorld is not { } world) return;
-        if (world.Active && !_server.IsRunning) StartServer();
+        if (world.Active && !_server.IsRunning) StartServer(askFirewall: false);
         else if (world.Active || world.CanLoad) await LoadWorldAsync(world.Name, start: true);
     }
 
@@ -252,12 +252,12 @@ public sealed partial class MainForm
         }
 
         using var dialog = InstanceMark.OnTopOf(new NewWorldDialog(worldsDir, _appIcon, current,
-            _network.Udp, _network.Local, editWorld: name), HereMark, OreIcons.Worlds);
+            _network.Udp, _network.Local, name), HereMark, OreIcons.Worlds);
         if (dialog.ShowDialog(this) != DialogResult.OK) return;
 
         var values = new Dictionary<string, string>(dialog.Settings);
         if (dialog.SeedEditable) values[ServerProperties.LevelSeed] = dialog.Seed;
-        AddUdpPorts(dialog, current, values);
+        AddUdpPorts(dialog.UdpPorts, dialog.LocalPorts, current, values);
 
         string Was(string key) => current.TryGetValue(key, out var v) ? v : "";
         var changes = values.Where(kv => Was(kv.Key) != kv.Value).ToList();
@@ -308,7 +308,7 @@ public sealed partial class MainForm
             {
                 SetBusy(false);
             }
-            StartServer();
+            StartServer(askFirewall: false);
         }
         else if (HasExternalServer())
         {
@@ -327,19 +327,19 @@ public sealed partial class MainForm
     /// Adds server-udp-ports to <paramref name="values"/> from the world form's UDP and local ports, when given and
     /// different: ports that haven't changed leave the line exactly as it is written.
     /// </summary>
-    private static void AddUdpPorts(NewWorldDialog dialog, IReadOnlyDictionary<string, string> current, Dictionary<string, string> values)
+    private static void AddUdpPorts(string udpPorts, string localPorts, IReadOnlyDictionary<string, string> current, Dictionary<string, string> values)
     {
-        if (dialog.UdpPorts.Length == 0) return;
-        UdpPortRange.TryParse(dialog.UdpPorts, out var udp, out _);
+        if (udpPorts.Length == 0) return;
+        UdpPortRange.TryParse(udpPorts, out var udp, out _);
         var local = udp;
-        if (dialog.LocalPorts.Length > 0) UdpPortRange.TryParse(dialog.LocalPorts, out local, out _);
+        if (localPorts.Length > 0) UdpPortRange.TryParse(localPorts, out local, out _);
         if (UdpPortsSetting.HasPorts(current, udp, local)) return;
         foreach (var (key, value) in UdpPortsSetting.PortChanges(current, udp, local)) values[key] = value;
     }
 
     /// <summary>Keeps the Network Settings page (and the firewall rules) in step with what the world form wrote.</summary>
     private async Task SyncPortsAsync(string udpPorts, string localPorts, IReadOnlyDictionary<string, string> current,
-        IReadOnlyDictionary<string, string> values)
+        IReadOnlyDictionary<string, string> values, bool firewall = true)
     {
         var oldPort = current.TryGetValue(ServerProperties.ServerPort, out var p) ? p : "";
         var newPort = values.TryGetValue(ServerProperties.ServerPort, out var n) ? n : oldPort;
@@ -353,7 +353,7 @@ public sealed partial class MainForm
         }
         RefreshWorld();
         RefreshInternet(reset: true);
-        if (portsChanged) await UpdateFirewallAsync();
+        if (portsChanged && firewall) await UpdateFirewallAsync();
     }
 
     // ───────────────────────────── World switcher ─────────────────────────────
@@ -508,135 +508,6 @@ public sealed partial class MainForm
         _editWorldButton.Enabled = !_busy && _worldList.Items.Cast<ListViewItem>().Any(i => ((WorldRow)i.Tag!).Active); // whichever row is selected
     }
 
-    /// <summary>
-    /// Deletes the selected worlds after two confirmations: the first explains what happens (and offers a backup first),
-    /// the second double-checks in case the first click was a mistake. The folders go to the Recycle Bin.
-    /// New worlds the server hasn't created yet hold nothing to lose, so one question is enough for those.
-    /// </summary>
-    private async Task DeleteSelectedWorldsAsync()
-    {
-        if (_busy || WorldsDirectory is not { } worlds || ServerDirectory is not { } dir) return;
-        var chosen = SelectedWorlds;
-        if (chosen.Count == 0) return;
-        var existing = chosen.Where(w => w.Exists).ToList();
-        var single = chosen is [var only] ? only : null;
-        var active = chosen.Find(w => w.Active);
-        // The server always needs a world: when the active one goes, the last played of the others takes its place.
-        var successor = active == null ? null : _worldList.Items.Cast<ListViewItem>().Select(i => (WorldRow)i.Tag!).Where(w => !chosen.Contains(w))
-            .OrderByDescending(w => w.Exists).ThenByDescending(w => LevelDat.TryReadDetails(Path.Combine(worlds, w.Name))?.LastPlayed ?? DateTime.MinValue).FirstOrDefault()?.Name;
-        var activeText = active == null ? ""
-            : successor != null ? T($"\n\n\"{active.Name}\" is the active world. \"{successor}\" is loaded in its place.")
-            : T($"\n\n\"{active.Name}\" is the active world, and there is no other one to load. Unless you create one, the server makes a new, empty world " +
-                $"with that name the next time it starts.");
-        var mustStop = active != null && (_server.IsRunning || HasExternalServer());
-        int Backups(WorldRow w) => BackupsHere.Count(b => b.World.Equals(w.Name, StringComparison.OrdinalIgnoreCase));
-        string BackupText(WorldRow w) => Backups(w) is > 0 and var n ? n.ToString(CultureInfo.CurrentCulture) : T("none");
-
-        var backUp = false;
-        if (existing.Count == 0)
-        {
-            if (!Prompt.YesNo(this, single != null
-                    ? T($"Delete the new world \"{single.Name}\"?\n\nIt hasn't been played yet, so only its settings are lost.") + activeText
-                    : T($"Delete these {chosen.Count} new worlds?\n\n{PlayerLists.NameList([.. chosen.Select(w => w.Name)])}\n\nThey haven't been played yet, so only their settings are lost.") + activeText,
-                    yesIsDefault: false)) return;
-        }
-        else
-        {
-            // First confirmation
-            var backUpFirst = new TaskDialogVerificationCheckBox(single != null
-                ? T("Back up this world before deleting it") : T("Back up these worlds before deleting them")) { Checked = true };
-            var next = new TaskDialogButton(single != null ? T("Delete World…") : T($"Delete {chosen.Count} Worlds…"));
-            const int most = 10;
-            var lines = chosen.Select(w => w.Exists ? T($"{w.Name}   (backups: {BackupText(w)})") : T($"{w.Name}   (not played yet)")).ToList();
-            if (lines.Count > most) lines = [.. lines.Take(most - 1), T($"and {lines.Count - most + 1} more")];
-            var first = new TaskDialogPage
-            {
-                Heading = single != null ? T($"Delete the world \"{single.Name}\"?") : T($"Delete these {chosen.Count} worlds?"),
-                Text = (single != null
-                           ? T($"Created: {Directory.GetCreationTime(Path.Combine(worlds, single.Name)):g}\n" +
-                               $"Backups: {BackupText(single)}\n\n" +
-                               $"The \"{single.Name}\" folder is moved to the Recycle Bin. Its backups are kept.")
-                           : string.Join("\n", lines) + T("\n\nTheir folders are moved to the Recycle Bin. Their backups are kept.")) +
-                       activeText +
-                       (!mustStop ? "" : single != null
-                           ? T("\n\nThe server is running this world and will be stopped safely first.")
-                           : T($"\n\nThe server is running \"{active!.Name}\" and will be stopped safely first.")),
-                Icon = TaskDialogIcon.Warning,
-                Verification = backUpFirst,
-                Buttons = { next, TaskDialogButton.Cancel },
-                DefaultButton = TaskDialogButton.Cancel,
-            };
-            if (Prompt.Show(this, first) != next) return;
-            backUp = backUpFirst.Checked;
-
-            // Second confirmation, in case the first click was an accident
-            var delete = new TaskDialogButton(single != null ? T("Yes, Delete It") : T("Yes, Delete Them"));
-            var second = new TaskDialogPage
-            {
-                Heading = single != null
-                    ? T($"Are you sure you want to delete \"{single.Name}\"?")
-                    : T($"Are you sure you want to delete these {chosen.Count} worlds?"),
-                Text = (single != null, backUp) switch
-                {
-                    (true, true) => T("A backup is made first, then the world folder is moved to the Recycle Bin."),
-                    (true, false) => T("No backup will be made. The world folder is moved to the Recycle Bin, and is gone for good once the Recycle Bin is emptied."),
-                    (false, true) => T("Each world is backed up first, then its folder is moved to the Recycle Bin. A world that can't be backed up isn't deleted."),
-                    (false, false) => T("No backups will be made. The world folders are moved to the Recycle Bin, and are gone for good once the Recycle Bin is emptied."),
-                },
-                Icon = TaskDialogIcon.ShieldWarningYellowBar,
-                Buttons = { delete, TaskDialogButton.Cancel },
-                DefaultButton = TaskDialogButton.Cancel,
-            };
-            if (Prompt.Show(this, second) != delete) return;
-        }
-
-        var problems = new List<string>();
-        var activeDeleted = false;
-        SetBusy(true);
-        try
-        {
-            if (mustStop && !await EnsureServerStoppedAsync(dir, T("Deleting the active world")))
-            {
-                Log($"Delete cancelled: the server is still running \"{active!.Name}\".");
-                return;
-            }
-
-            foreach (var world in chosen)
-            {
-                var folder = Path.Combine(worlds, world.Name);
-                try
-                {
-                    if (backUp && world.Exists && BackupRoot is { } root)
-                    {
-                        Log($"Backing up \"{world.Name}\" before deleting it…");
-                        var backup = await Task.Run(() => WorldBackup.BackupStoppedServer(worlds, world.Name, root, keep: int.MaxValue));
-                        Log($"Backed up \"{world.Name}\" to {backup.ArchivePath} before deleting it.");
-                    }
-                    if (world.Exists || Directory.Exists(folder)) await Task.Run(() => RecycleBin.Delete(folder, isFolder: true));
-                    if (NewWorlds.Remove(_settings.NewWorlds, folder) | ImportedWorlds.Remove(_settings.ImportedWorlds, folder)) SaveSettings();
-                    activeDeleted |= world.Active;
-                    Log($"Deleted the world \"{world.Name}\"" + (world.Exists ? " (moved to the Recycle Bin)." : ", which the server hadn't created yet."));
-                }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or OperationCanceledException)
-                {
-                    Log($"Deleting \"{world.Name}\" failed: {ex.Message}");
-                    problems.Add(T($"\"{world.Name}\" could not be deleted.\n\n{ex.Message}"));
-                }
-            }
-        }
-        finally
-        {
-            SetBusy(false);
-            RefreshBackupList(); // also refreshes the world list
-            RefreshWorld();
-        }
-
-        if (problems.Count > 0) Error(string.Join("\n\n", problems));
-        if (!activeDeleted) return;
-        if (successor != null && await LoadWorldAsync(successor, quiet: true))
-            _worldListNote.Text = T($"\"{active!.Name}\" is deleted. \"{successor}\" is the active world now.");
-    }
-
     /// <summary>Opens the selected world's folder in File Explorer.</summary>
     private void OpenSelectedWorldFolder()
     {
@@ -666,7 +537,8 @@ public sealed partial class MainForm
     /// <param name="quiet">Don't ask to start the server with it.</param>
     /// <param name="start">Start the server with it straight away, without asking.</param>
     /// <param name="addPacks">Go to the Add-ons page instead of asking to start the server: packs are added first.</param>
-    private async Task<bool> LoadWorldAsync(string target, bool quiet = false, bool start = false, bool addPacks = false)
+    /// <param name="failed">Is told what went wrong, instead of a message. Then there is no question about the firewall either: that is up to the caller.</param>
+    private async Task<bool> LoadWorldAsync(string target, bool quiet = false, bool start = false, bool addPacks = false, Action<string>? failed = null)
     {
         if (ServerDirectory is not { } dir || PropertiesPath is not { } propertiesPath || !File.Exists(propertiesPath))
         {
@@ -731,7 +603,7 @@ public sealed partial class MainForm
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
             {
                 Log($"World switch cancelled: {ex.Message}");
-                Error(T($"The allowlist and permissions could not be switched, so \"{target}\" is not loaded.\n\n{ex.Message}"));
+                (failed ?? Error)(T($"The allowlist and permissions could not be switched, so \"{target}\" is not loaded.\n\n{ex.Message}"));
                 return false;
             }
         }
@@ -778,7 +650,7 @@ public sealed partial class MainForm
             {
                 Log($"The previous allowlist and permissions couldn't be put back: {again.Message} Copies are in {backupDirectory}");
             }
-            Error(T($"Could not update {ServerProperties.FileName}.\n\n{ex.Message}"));
+            (failed ?? Error)(T($"Could not update {ServerProperties.FileName}.\n\n{ex.Message}"));
             return false;
         }
 
@@ -790,13 +662,13 @@ public sealed partial class MainForm
             fresh.Shared = [];
             fresh.UdpPorts = fresh.LocalPorts = null;
             SaveSettings();
-            if (portsChanged) await SyncPortsAsync(udp, local, before, values);
+            if (portsChanged) await SyncPortsAsync(udp, local, before, values, firewall: failed == null);
         }
         RefreshWorld();
         if (quiet) return true;
         if (start)
         {
-            StartServer();
+            StartServer(askFirewall: false);
             return true;
         }
 
@@ -813,7 +685,7 @@ public sealed partial class MainForm
         }
         if (Ask(loaded +
                 T("\n\nStart the server with this world now?")) == DialogResult.Yes)
-            StartServer();
+            StartServer(askFirewall: false);
         return true;
     }
 

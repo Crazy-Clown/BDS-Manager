@@ -160,6 +160,35 @@ public static class ServerProperties
         return backup;
     }
 
+    /// <summary>
+    /// Writes new values, and comments other settings out, each with the value given for it ("#max-files=5"). The file is copied to
+    /// <paramref name="backupDirectory"/> first, unless that is null.
+    /// </summary>
+    public static void Change(string path, IReadOnlyDictionary<string, string> values, IReadOnlyDictionary<string, string> commentedOut, string? backupDirectory)
+    {
+        if (backupDirectory != null)
+        {
+            Directory.CreateDirectory(backupDirectory);
+            File.Copy(path, Path.Combine(backupDirectory, FileName), overwrite: false);
+        }
+        var temp = path + ".tmp";
+        File.WriteAllText(temp, CommentOut(Apply(File.ReadAllText(path), values), commentedOut), new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+        File.Move(temp, path, overwrite: true);
+    }
+
+    /// <summary>Comments out the lines that set these keys, with the value given for each. The rest stays as it is.</summary>
+    public static string CommentOut(string content, IReadOnlyDictionary<string, string> keys)
+    {
+        var values = new Dictionary<string, string>(keys, StringComparer.OrdinalIgnoreCase);
+        var lines = content.Split('\n');
+        for (var i = 0; i < lines.Length; i++)
+        {
+            if (!TryParse(lines[i].TrimEnd('\r'), out var key, out _) || !values.TryGetValue(key, out var value)) continue;
+            lines[i] = $"#{key}={value}" + (lines[i].EndsWith('\r') ? "\r" : "");
+        }
+        return string.Join('\n', lines);
+    }
+
     /// <summary>A commented-out setting with no value, e.g. "# server-udp-ports=". Example lines with values don't count.</summary>
     private static bool IsPlaceholder(string line, string key)
     {

@@ -273,7 +273,7 @@ public sealed partial class MainForm : OreForm
         _tabs.Add(_serverTab = TabWith(T("Server"), OreIcons.Server, folderGroup, statusGroup,
             Foldable("updater", updateGroup, OreIcons.Updater), Foldable("instance-monitor", BuildInstanceMonitor(), OreIcons.Instances, openAtFirst: true),
             Foldable("keep-running", BuildKeepRunningGroup(), OreIcons.KeepRunning),
-            Foldable("discord", BuildDiscordGroup(), OreIcons.Notifications), Foldable("core-settings", BuildSettingsGroup(), OreIcons.Settings)));
+            Foldable("discord", BuildDiscordGroup(), OreIcons.Notifications), BuildAdvancedGroup(), Foldable("core-settings", BuildSettingsGroup(), OreIcons.Settings)));
         _tabs.Add(_consoleTab = new OrePage(T("Console"), OreIcons.Console));
         _tabs.Add(_worldsTab = BuildWorldsTab());
         _tabs.Add(BuildGameRulesTab());
@@ -979,9 +979,9 @@ public sealed partial class MainForm : OreForm
     }
 
     /// <summary>Stops every server using the folder: ours via its console, others by typing "stop" into theirs.</summary>
-    private async Task<bool> EnsureServerStoppedAsync(string serverDir, string? action = null)
+    private async Task<bool> EnsureServerStoppedAsync(string serverDir, string? action = null, IReadOnlyCollection<string>? alreadyWarnedAbout = null)
     {
-        if (_server.IsRunning && !await StopServerAsync(action)) return false;
+        if (_server.IsRunning && !await StopServerAsync(action, alreadyWarnedAbout)) return false;
         return await StopExternalServersAsync(serverDir);
     }
 
@@ -1027,89 +1027,6 @@ public sealed partial class MainForm : OreForm
             }
         }
         return true;
-    }
-
-    // ───────────────────────────── New world ─────────────────────────────
-
-    private string? PropertiesPath => ServerDirectory is { } dir ? Path.Combine(dir, ServerProperties.FileName) : null;
-
-    /// <param name="afterSetUp">
-    /// Opened from the "server is installed" message: the world is then created straight away by starting the server
-    /// quietly once, and only then is the user asked whether to start the server.
-    /// </param>
-    private async Task CreateNewWorldAsync(bool afterSetUp = false)
-    {
-        if (_busy) return;
-        if (PropertiesPath is not { } propertiesPath || !File.Exists(propertiesPath))
-        {
-            Info(T($"There is no {ServerProperties.FileName} in the server folder yet. Download and install the server first."));
-            return;
-        }
-
-        Dictionary<string, string> current;
-        try { current = ServerProperties.Read(propertiesPath); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            Error(T($"Could not read {ServerProperties.FileName}.\n\n{ex.Message}"));
-            return;
-        }
-        current.TryGetValue(ServerProperties.LevelName, out var oldName);
-
-        // Start from server.properties, overlaid with the gameplay settings last used in this form. The rest is shared by
-        // all worlds, so it starts as it is now.
-        // The dialog's UDP ports start from the Network Settings page, so both always show the same range.
-        var start = new Dictionary<string, string>(current);
-        var remembered = _settings.NewWorldSettings is { Count: > 0 };
-        if (remembered)
-            foreach (var (key, value) in WorldSettings.Pick(_settings.NewWorldSettings!)) start[key] = value;
-        var worldsDir = Path.Combine(ServerDirectory!, "worlds");
-        List<string> taken = [.. NewWorlds.Names(_settings.NewWorlds, worldsDir)];
-        if (!afterSetUp && !string.IsNullOrEmpty(oldName)) taken.Add(oldName); // in the list too, even if the server hasn't created it
-        using var dialog = InstanceMark.OnTopOf(new NewWorldDialog(worldsDir, _appIcon, start,
-            _network.Udp, _network.Local, remembered, taken: taken), HereMark, OreIcons.Worlds);
-        if (dialog.ShowDialog(this) != DialogResult.OK) return;
-        var name = dialog.WorldName;
-        var folder = Path.Combine(worldsDir, name);
-
-        // server.properties is for the world being played, so the choices wait until this one is loaded.
-        var chosen = new Dictionary<string, string>(dialog.Settings);
-        AddUdpPorts(dialog, current, chosen);
-        var portsDiffer = _network.Udp != dialog.UdpPorts || _network.Local != dialog.LocalPorts;
-        var world = new NewWorld
-        {
-            Seed = dialog.Seed,
-            Shared = NewWorlds.SharedChanges(chosen, current),
-            UdpPorts = portsDiffer ? dialog.UdpPorts : null,
-            LocalPorts = portsDiffer ? dialog.LocalPorts : null,
-        };
-        NewWorlds.Add(_settings.NewWorlds, folder, world);
-        WorldSettings.Remember(_settings.WorldSettings, folder, chosen);
-        WorldPlayers.Remove(_settings.WorldPlayers, folder); // of an earlier world with this name
-        WorldPlayers.Remove(_settings.WorldJoined, folder);
-        ImportedWorlds.Remove(_settings.ImportedWorlds, folder);
-        _settings.NewWorldSettings = new Dictionary<string, string>(dialog.Settings); // the form's starting values next time
-        SaveSettings();
-        Log($"New world \"{name}\" added (seed: {(world.Seed.Length == 0 ? "random" : world.Seed)}). Its settings are used once it is loaded.");
-
-        // Empty pack lists in the new world's folder, so add-ons can be managed before the server first loads it.
-        try
-        {
-            var created = AddonPacks.CreateWorldLists(folder);
-            if (created.Count > 0)
-                Log($"Created {string.Join(" and ", created.Select(Path.GetFileName))} in \"{name}\", ready for add-ons before the server creates the world.");
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            Log($"Could not create the pack lists for \"{name}\": {ex.Message}. The server creates the world without them.");
-        }
-
-        RefreshWorldList(select: name);
-        if (afterSetUp)
-        {
-            if (await LoadWorldAsync(name, quiet: true)) await CreateWorldQuietlyAsync(name);
-            return;
-        }
-        _worldListNote.Text = T($"\"{name}\" is in the list. Load it when you want to play it; until then nothing changes for the server.");
     }
 
     private bool HasExternalServer()
@@ -1159,6 +1076,7 @@ public sealed partial class MainForm : OreForm
         RefreshBackupUi();
         RefreshPlayers();
         RefreshAddons();
+        RefreshAdvanced();
     }
 
     // ───────────────────────────── Server control ─────────────────────────────
@@ -1167,11 +1085,12 @@ public sealed partial class MainForm : OreForm
     /// Starts the server after checking the firewall rules. <paramref name="interactive"/> is false for starts nobody
     /// asked for just now (after an automatic update): those don't wait for an answer about the firewall.
     /// </summary>
-    private async void StartServer(bool interactive = true)
+    /// <param name="askFirewall">False if it starts for a world: the firewall rules are about the instance, so there is no question about them then.</param>
+    private async void StartServer(bool interactive = true, bool askFirewall = true)
     {
         try
         {
-            await ForAsync(Here, () => StartServerAsync(interactive));
+            await ForAsync(Here, () => StartServerAsync(interactive, askFirewall: askFirewall));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
         {
@@ -1179,7 +1098,7 @@ public sealed partial class MainForm : OreForm
         }
     }
 
-    private async Task StartServerAsync(bool interactive, bool showPorts = true)
+    private async Task StartServerAsync(bool interactive, bool showPorts = true, bool askFirewall = true)
     {
         if (_server.IsRunning || _startChecking) return;
         _crashRestartAt = null;
@@ -1192,7 +1111,7 @@ public sealed partial class MainForm : OreForm
         try
         {
             connected = await AdapterReadyForStartAsync(interactive);
-            go = connected && PortsReadyForStart(interactive) && await FirewallReadyForStartAsync(Path.Combine(dir, ServerInstaller.ServerExe), interactive);
+            go = connected && PortsReadyForStart(interactive) && await FirewallReadyForStartAsync(Path.Combine(dir, ServerInstaller.ServerExe), interactive && askFirewall);
         }
         finally
         {
@@ -1216,6 +1135,8 @@ public sealed partial class MainForm : OreForm
             ResetServerProblems();
             if (_history == null) OpenHistory();
             if (_restartSchedule == null) ApplyDailyRestart();
+            Here.StartedWith = new Dictionary<string, string>(KnownProperties(), StringComparer.OrdinalIgnoreCase);
+            Here.AdvancedChanged = false;
             _server.Start(dir);
             ApplyBackupSchedule();
             Log($"Server started (process {_server.ProcessId}, instance \"{HereName}\").");
@@ -1391,6 +1312,7 @@ public sealed partial class MainForm : OreForm
         ShowWorldStatus();
         ShowAddonWorld();
         RefreshGameRules();
+        RefreshAdvanced();
         _sendButton.Enabled = _commandBox.Enabled = running;
         _newInstanceButton.Enabled = !_busy && !_startChecking;
         _manageInstancesButton.Enabled = !OpenBlocked;

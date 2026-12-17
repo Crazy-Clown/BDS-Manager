@@ -107,14 +107,18 @@ internal static partial class GameRules
     /// The rules that have every word of the search in their name, id or description: those with it in the name first, then the id.
     /// The order stays the same otherwise.
     /// </summary>
-    public static IEnumerable<GameRule> Search(IEnumerable<GameRule> rules, string search)
+    public static IEnumerable<GameRule> Search(IEnumerable<GameRule> rules, string search) => Search(rules, search, r => (r.Name, r.Id, r.Description));
+
+    /// <summary>The same for anything with a name, an id and a description.</summary>
+    public static IEnumerable<TItem> Search<TItem>(IEnumerable<TItem> rules, string search, Func<TItem, (string Name, string Id, string Description)> about)
     {
         var words = search.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         if (words.Length == 0) return rules;
         return rules.Select(rule => (Rule: rule, Place: Place(rule))).Where(r => r.Place >= 0).OrderBy(r => r.Place).Select(r => r.Rule);
 
-        int Place(GameRule rule)
+        int Place(TItem item)
         {
+            var rule = about(item);
             if (words.All(w => Has(rule.Name, w))) return rule.Name.StartsWith(words[0], StringComparison.CurrentCultureIgnoreCase) ? 0 : 1;
             if (words.All(w => Has(rule.Name, w) || Has(rule.Id, w))) return 2;
             return words.All(w => Has(rule.Name, w) || Has(rule.Id, w) || Has(rule.Description, w)) ? 3 : -1;

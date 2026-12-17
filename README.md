@@ -19,9 +19,9 @@ Shown with a made-up server, players and addresses. The look is inspired by Ore 
 
 **Server**
 
-**BDS Instance Manager** creates, opens and manages your servers. Its **Select instance** list, with the name and colour of each instance, switches this and all other pages to another one. Below it is the chosen one at a glance: installed and latest versions, who is online, uptime and the world that is loaded, with buttons to start and stop it. **Bedrock Server Updater** checks minecraft.net and installs new server versions, automatically if you like. **Uptime Settings** starts it again after a crash, restarts it every day and starts it with Windows, each if you want it to. **Reset Server Configurations** are kept when the server updates; **Restore Settings…** brings back an earlier copy, and **Reset to Defaults…** puts them back to the standard ones.
+**BDS Instance Manager** creates, opens and manages your servers. Its **Select instance** list, with the name and colour of each instance, switches this and all other pages to another one. Below it is the chosen one at a glance: installed and latest versions, who is online, uptime and the world that is loaded, with buttons to start and stop it. **Bedrock Server Updater** checks minecraft.net and installs new server versions, automatically if you like. **Uptime Settings** starts it again after a crash, restarts it every day and starts it with Windows, each if you want it to. **Reset Server Configurations** are kept when the server updates; **Restore Settings…** brings back an earlier copy, and **Reset to Defaults…** puts them back to the standard ones. **Advanced Server Configurations** has the other settings of `server.properties`, such as the idle timeout and script debugging.
 
-The other sections, **Bedrock Server Updater**, **Uptime Settings**, **Discord Webhook Integration** and **Reset Server Configurations**, are folded in at first. Click a title bar to open or close one; BDS Manager remembers which ones you left open. While the updater is closed, its title bar still shows a running download or an available update.
+The other sections, **Bedrock Server Updater**, **Uptime Settings**, **Discord Webhook Integration**, **Advanced Server Configurations** and **Reset Server Configurations**, are folded in at first. Click a title bar to open or close one; BDS Manager remembers which ones you left open, except the advanced ones, which fold in again when you leave the page. While the updater is closed, its title bar still shows a running download or an available update.
 
 **Server Metrics** is a page of its own, below Backups. It is off at first; turn **Server Metrics on** to use it. While it is off, nothing is measured. At the top, **All Instances** shows how busy all servers together and this PC are, with graphs of the last 10 minutes. Below it, every instance has a section in its colour that you can fold in, with only its own numbers: the processor use, memory, players and storage of that server. Those begin paused: click **Resume All**, or play in the corner of a card, for what you want to follow, and pause it again the same way. A paused card is dimmed and measures nothing, and BDS Manager remembers your choice. While a server is stopped, its cards are paused; the ones you follow go on when it starts. Point at a graph to see the value at that moment.
 - **Processor:** the server's share of all processors, as in Task Manager, and that of the whole PC in the bar below.
@@ -45,11 +45,11 @@ Every world on the server, with its status, seed, when it was created and last p
 
 <img src="docs/screenshots/worlds.png" alt="BDS Manager: Worlds" width="700">
 
-**New World and Edit World**
+**New World, Edit World and Delete World**
 
-The main `server.properties` settings in one form, each with a short explanation and its allowed values: server name, max players, allow list, default permission, texture packs, game mode, difficulty, view and tick distance, ports and more.
+A new world is created in one window: its settings, who may join, and whether it is loaded and the server started with it. A progress bar shows each step. Deleting worlds works the same way: every step is listed first, and nothing happens before you confirm it. Edit World has the main `server.properties` settings in one form, each with a short explanation and its allowed values.
 
-<img src="docs/screenshots/edit-world.png" alt="BDS Manager: New World and Edit World" width="700">
+<img src="docs/screenshots/edit-world.png" alt="BDS Manager: Edit World" width="700">
 
 **Game Rules**
 
@@ -281,7 +281,7 @@ In an existing server folder, BDS Manager does this instead:
 2. Installs it with the usual progress window. Worlds and settings already in the folder are kept.
 3. Starts the server once in the background, with no prompts from BDS Manager. As soon as the server reports that it started, BDS Manager stops it. This first run creates the server's own files and the default world. Just before that first run, BDS Manager points the Windows Firewall rules at the new folder's `bedrock_server.exe`, so players can connect and Windows doesn't ask about the firewall itself. A window first says which rules are set and why Windows then asks whether Windows PowerShell may make changes: **Continue** sets them, **Skip** goes on with the set-up without changing them. The rules follow the server folder: they no longer cover a server folder used before.
 4. Shows that the server is installed and ready, with these buttons:
-   - **Create New World…** opens the usual New World form. The world is loaded straight away: its settings are written to `server.properties`, and the server is again started briefly in the background to create the world. You're then asked whether to start the server.
+   - **Create New World…** opens the usual [New World window](#new-worlds). Unless you choose otherwise, the world is loaded and the server starts with it straight away, which creates it.
    - **Start Server** starts the server.
    - **Close** closes the message.
 
@@ -364,13 +364,15 @@ If other people sign in to this PC with their own Windows account, the list has 
 
 **To play a world on another PC**, select it and click **Export World…**. It's saved as a `.mcworld` file with its packs, including packs that are only in the server's folders. Double-click the file on the other PC and Minecraft imports it. The world must not be in use: if the server is running it, the server is stopped safely first. Player data isn't carried over here either, so put items in a normal chest before you export.
 
-**To delete a world**, select it and click **Delete World…** (or press Delete). You're asked twice:
-1. The first prompt shows the world's details and has **Back up this world before deleting it** ticked. If it's the active world, or the server is running it, the prompt says so.
-2. The second prompt asks you to confirm again, so a stray click can't delete a world.
+**To delete a world**, select it and click **Delete World…** (or press Delete). A window lists what happens, step by step, and **Edit** changes a step:
+- **Stop the server:** only if it is running that world. It's stopped safely, and the players who are disconnected are named.
+- **Backups:** **Make a backup before deleting** is on unless you turn it off. If the backup fails, the world isn't deleted. **Delete historical backups** is off, so the backups the world has already are kept. If you turn it on, they are deleted once the world is; the backup made just before is always kept.
+- **World files:** the world folder goes to the Recycle Bin, so it can still be recovered from there.
+- **Next world:** only if the server is running the world. The last played of your other worlds is loaded in its place, or another one you choose here. If you delete the active world while the server is stopped, the last played one is loaded without this step, and **Status** names it.
 
-If the server is running that world, it's stopped safely first. The world folder goes to the Recycle Bin, so it can still be recovered from there, and its backups are kept. The server always needs a world, so if you delete the active one, the last played of your other worlds is loaded in its place; the prompt says which. If there is no other world, the server makes a new, empty one with the same name the next time it starts, unless you create one first.
+The **Status** section sums it up with the name and colour of the instance. Nothing is deleted before you tick **Confirm Deletion** and click the red button. The steps stay in the window under a progress bar, and each says what came of it. If the server had to be stopped, **Start Server** starts it with the next world. If there is no other world, the server makes a new, empty one with the same name the next time it starts, unless you create one first.
 
-**To delete several worlds at once,** select them with Ctrl+click or Shift+click (Ctrl+A selects all of them) and click **Delete 3 Worlds…**. The same two prompts list them together. Each world is backed up (if ticked) and deleted in turn; one that can't be backed up is not deleted, and you're told which. The other buttons work on one world at a time. New worlds that were never loaded hold nothing yet, so if only those are selected you're asked once.
+**To delete several worlds at once,** select them with Ctrl+click or Shift+click (Ctrl+A selects all of them) and click **Delete 3 Worlds…**. The same window lists them together. One that can't be backed up is not deleted, and you're told which. The other buttons work on one world at a time.
 
 ### Backups
 
@@ -562,29 +564,37 @@ Changes are only marked at first, and saved to the file when you click **Apply C
 
 ### New worlds
 
-**New World…** opens a form with four sections, each setting explained beside it. The first time, the form is filled in with what's in `server.properties` now. After that, the Gameplay settings start with the values you used for your last new world. They belong to the new world only; the Server and Network settings are shared by all your worlds and start as they are now. The UDP ports always match the Network Settings page.
+**New World…** opens a window that asks everything at once, so no questions pop up along the way. At the top it shows the instance the world is created in, with its colour and folder. Below is a list of three steps that are filled in already; **Edit** unfolds the settings of a step:
 
-| Section | Setting | `server.properties` key | Values |
+<img src="docs/screenshots/new-world.png" alt="BDS Manager: New World" width="520">
+
+- **World:** its name and gameplay settings. The first time they start with what's in `server.properties` now, after that with the values of your last new world. They belong to the new world only.
+- **Players:** the allowlist and the default permission. While the allowlist is on, you see who is on it and can add players with their permission; if nobody is on it, the step warns that nobody can join. If each world has [its own allowlist and permissions](#permissions-allowlist-players-and-kicking), you choose whether the new world starts with a copy of the current players or without them.
+- **Load and start:** what happens with the world.
+  - **Load it and start server:** if the server is running, it is restarted (the step then warns that this disconnects the players on it).
+  - **Add the world to the list, start it later:** nothing changes for the server, also while it is running another world. The server creates the world's files the first time it starts with it. This is chosen at first while the server is running.
+
+The server name, the player limit, the ports and the Windows Firewall rules belong to the instance, not to a world, so there is nothing about them here: change them with **Edit World…** or on the Network Settings page.
+
+**Create World** then does all of it. The steps stay in the window under a progress bar, and each is ticked off when it is done. Creating or loading a world never asks about the Windows Firewall rules: those belong to the instance, and are checked when you start its server on the Server page.
+
+| Step | Setting | `server.properties` key | Values |
 | --- | --- | --- | --- |
 | World | World name | `level-name` | a folder name not used yet in `worlds` |
 | | Seed | `level-seed` | a number or text; blank means random |
-| Gameplay | Game mode | `gamemode` | survival, creative, adventure |
+| | Game mode | `gamemode` | survival, creative, adventure |
 | | Force game mode | `force-gamemode` | on: always use the game mode above |
 | | Difficulty | `difficulty` | peaceful, easy, normal, hard |
 | | Cheats | `allow-cheats` | on: commands allowed (achievements off) |
-| | Default Player Permission | `default-player-permission-level` | visitor, member (default), operator: for players without a permission of their own |
 | | Force texture packs | `texturepack-required` | on: players must use the world's texture packs to join (default off) |
 | | View distance | `view-distance` | 5 or more chunks (default 32) |
 | | Tick distance | `tick-distance` | 4–12 chunks around each player stay active (default 4) |
-| Server | Server name | `server-name` | any text without `;` |
-| | Max players | `max-players` | 1 or more (default 10) |
-| | Allow list | `allow-list` | on: only players in `allowlist.json` can join |
-| Network | Server port, TCP | `server-port` | 1–65535 (default 19132) |
-| | UDP ports / Local ports | `server-udp-ports` | the same ranges as the Network Settings page |
+| Players | Allow list | `allow-list` | on: only players in `allowlist.json` can join |
+| | Default Player Permission | `default-player-permission-level` | visitor, member (default), operator: for players without a permission of their own |
 
-**Create World** adds the world to the list and changes nothing else, so you can create as many worlds as you like, also while the server is running. `server.properties` holds the settings of one world at a time, so the new world's seed and settings wait in `Data\instances\<instance>\settings.json` until you load it.
+You can create as many worlds as you like, also while the server is running. `server.properties` holds the settings of one world at a time, so the new world's seed and settings wait in `Data\instances\<instance>\settings.json` until you load it.
 
-**Load World** then writes them to `server.properties`, keeping a backup of the file first, lists what changed, and offers to start the server. Bedrock creates the world when the server starts. Of the Server and Network settings, which all worlds share, only those you changed in the form are written, also at that moment. If a port is among them, the Network Settings page is updated and the Windows Firewall notice opens so the rules can be updated.
+**Load World** then writes them to `server.properties`, keeping a backup of the file first, lists what changed, and offers to start the server. Bedrock creates the world when the server starts. The allowlist switch, which all worlds share unless each has its own, is set at that moment too.
 
 BDS Manager also creates the new world's folder with empty `world_behavior_packs.json` and `world_resource_packs.json` files (`[]`). So once the world is loaded you can already import and order add-ons for it on the Add-ons page, before the server first starts it. The server then creates the world in that folder and keeps the pack lists, loading the packs from the first start.
 
@@ -592,7 +602,7 @@ Your previous world isn't deleted: load it on the Worlds page to play it again, 
 
 #### Editing the active world
 
-**Edit World…** (on the Worlds page, between **Open World Folder** and **Delete World…**) opens the same form for the active world, filled in from `server.properties`. It works whether the server is running or not.
+**Edit World…** (on the Worlds page, between **Open World Folder** and **Delete World…**) opens the settings of the active world in a form, filled in from `server.properties`. It works whether the server is running or not.
 - The world name can't be changed here; use **New World…** or **Load World** to play a different world.
 - The seed is shown but can't be changed once the server has created the world, because its terrain is already generated. For a new world that hasn't been started yet, the seed can still be changed.
 - The Gameplay settings belong to this world only. The Server and Network settings can be changed here too, and apply to all your worlds.
@@ -600,6 +610,19 @@ Your previous world isn't deleted: load it on the Worlds page to play it again, 
 When you click **Save Changes**, the changed settings are written to `server.properties` straight away, keeping a backup of the file first. The ports stay in step with the Network Settings page and the firewall, as for a new world. If the server is running, it only reads the settings when it restarts. BDS Manager lists what changed and asks whether to restart the server now for the changes to take effect. For a server started outside BDS Manager, you're told to restart it yourself.
 
 Closing the window keeps BDS Manager running in the notification area. Starting BDS Manager again brings its window back. Right-click its icon there to open the window, **Check for Server Updates**, **Check for BDS Manager Updates**, or start and stop the server. To quit, right-click the tray icon and choose **Exit**, or **Stop All and Exit** while a server runs.
+
+### Advanced server configurations
+
+**Advanced Server Configurations** on the Server page has the settings of `server.properties` that aren't in the New World window, Edit World or the Network Settings page: the idle timeout, the number of threads, movement and combat checks, content logs, script debugging and more. It is off at first: turn **Advanced Server Configurations on** at the top of the section to see them. While it is off, nothing is read or loaded for it. Once on, it works like the Game Rules page: each setting has its name, its key, what it does, its default and its value. A setting that differs from the default has an orange stripe.
+
+<img src="docs/screenshots/advanced-settings.png" alt="BDS Manager: Advanced Server Configurations" width="700">
+
+- **All of them are listed, also those commented out** in the file. Changing one puts it in use; **Use Default** takes it back, and comments it out again if Minecraft's own file has it like that.
+- **New settings need no update of BDS Manager.** One it doesn't know is listed under **Others**, with the comment Minecraft wrote in the file.
+- **Search** and the drop-down beside it work as on the Game Rules page. The drop-down can also show those that are **commented out** or **waiting for a restart**.
+- **Reset to Defaults…** lists the settings that were changed and asks before it sets them back.
+- **The server reads these when it starts.** A change is saved at once. While the server runs, the setting is marked **RESTART NEEDED** and **Restart Server** appears. If you leave the page first, BDS Manager asks: **Apply and Restart Server**, **Discard Changes** (back to what the server is using now) or **Restart Later**.
+- Before the first of a series of changes, the file is copied, so **Restore Settings…** can bring it back.
 
 ### Game rules
 
@@ -760,6 +783,7 @@ Run `BDS-Manager.exe --minimized` to start it in the tray. Add `--start-server` 
 | `src/BdsManager/DeleteInstanceWindow.cs`, `DeleteStatus.cs` | The Delete Instance window, and its summary |
 | `src/BdsManager/InstanceLogs.cs` | Takes the lines of a deleted instance out of the log files, and archives them |
 | `src/BdsManager/NewInstanceWindow.cs`, `SetupStep.cs`, `SetupProgress.cs`, `InstancePlan.cs` | The New Instance window: its steps, the progress bar, and what was chosen in them |
+| `src/BdsManager/NewWorldWindow.cs`, `DeleteWorldWindow.cs`, `WizardWindow.cs`, `PlannedPlayersBox.cs`, `MainForm.NewWorld.cs` | The New World and Delete World windows, what they share, adding players, and doing what was chosen |
 | `src/BdsManager/Instances.cs` | The list of instances: names, folders, and what can be one |
 | `src/BdsManager/FolderTracker.cs` | Finds the folder of an instance again after it was moved |
 | `src/BdsManager/SettingsStore.cs` | Saves the settings of BDS Manager and of each instance, and turns older settings into instances |
@@ -792,6 +816,9 @@ Run `BDS-Manager.exe --minimized` to start it in the tray. Add `--start-server` 
 | `src/BdsManager/MainForm.Logs.cs` | The Logs page, and its log files |
 | `src/BdsManager/MainForm.PlayerHistory.cs` | The player history on the Logs page |
 | `src/BdsManager/PlayerHistory.cs` | Keeps the visits of players to an instance |
+| `src/BdsManager/MainForm.AdvancedSettings.cs` | "Advanced Server Configurations" on the Server page |
+| `src/BdsManager/ServerOptionCard.cs` | One advanced setting, and the list of them |
+| `src/BdsManager/ServerOptions.cs` | The known advanced settings, and finding others in `server.properties` |
 | `src/BdsManager/MainForm.GameRules.cs` | The Game Rules page |
 | `src/BdsManager/GameRuleCard.cs` | One game rule on the page, and the scrolling list of them |
 | `src/BdsManager/GameRules.cs` | The known game rules, the search, and reading the server's answers |

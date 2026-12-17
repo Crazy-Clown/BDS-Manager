@@ -55,6 +55,7 @@ public static partial class SettingsBackups
         "allow-list" => T("Allowlist turned on or off"),
         "new-world" => T("New world"),
         "edit-world" => T("World settings change"),
+        "advanced-settings" => T("Advanced settings change"),
         "switch-world" => T("Loading another world"),
         "server-port" => T("Port change"),
         "reset-settings" => T("Reset to Defaults"),

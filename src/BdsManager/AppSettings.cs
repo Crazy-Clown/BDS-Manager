@@ -27,6 +27,7 @@ public sealed class AppSettings
         public bool AutoStartChosen;
         public bool AutoStartAll;
         public bool MetricsOn;
+        public bool AdvancedOn;
         public bool? UseWindowsFirewall;
         public bool ToldFirewallOff;
         public bool PublicIpsKept;
@@ -209,6 +210,10 @@ public sealed class AppSettings
     /// <summary>Server Metrics is on. Off by default: then nothing is measured at all.</summary>
     [AppWide]
     public bool MetricsOn { get => _wide.MetricsOn; set => _wide.MetricsOn = value; }
+
+    /// <summary>Advanced Server Configurations shows the settings. Off by default: then they aren't read, and no cards are made.</summary>
+    [AppWide]
+    public bool AdvancedOn { get => _wide.AdvancedOn; set => _wide.AdvancedOn = value; }
 
     /// <summary>The cards of this instance on the Server Metrics page that the user resumed. They begin paused, so they take nothing.</summary>
     public List<string> FollowedMetrics { get; set; } = [];

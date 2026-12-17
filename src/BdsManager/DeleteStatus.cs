@@ -1,8 +1,8 @@
 namespace BdsManager;
 
 /// <summary>
-/// The Status section at the bottom of <see cref="DeleteInstanceWindow"/>: the instance with its colour, and in a line each
-/// what becomes of its server, worlds, players, backups and logs.
+/// The Status section of <see cref="DeleteInstanceWindow"/> and <see cref="DeleteWorldWindow"/>: the instance with its colour,
+/// and in a line each what becomes of what belongs to it. <see cref="NewWorldWindow"/> shows with it where the world goes.
 /// </summary>
 internal sealed class DeleteStatus : TableLayoutPanel
 {
@@ -10,7 +10,8 @@ internal sealed class DeleteStatus : TableLayoutPanel
     private readonly TableLayoutPanel _rows = new() { ColumnCount = 2, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Dock = DockStyle.Fill, Margin = Padding.Empty };
     private IReadOnlyList<(string Name, string Text, Color Colour)> _shown = [];
 
-    public DeleteStatus(string instance, Color colour)
+    /// <param name="heading">What it is about; "Status" if null.</param>
+    public DeleteStatus(string instance, Color colour, string? heading = null)
     {
         DoubleBuffered = true;
         ColumnCount = 2;
@@ -23,7 +24,7 @@ internal sealed class DeleteStatus : TableLayoutPanel
         _rows.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         _rows.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
 
-        var title = new Label { Text = T("Status"), AutoSize = true, Font = Ore.Label, ForeColor = Ore.Muted, Margin = new Padding(0, 0, 0, 6) };
+        var title = new Label { Text = heading ?? T("Status"), AutoSize = true, Font = Ore.Label, ForeColor = Ore.Muted, Margin = new Padding(0, 0, 0, 6) };
         Controls.Add(title, 0, 0);
         SetColumnSpan(title, 2);
         Controls.Add(new Swatch(colour) { Size = new Size(26, 26), Anchor = AnchorStyles.Left, Margin = new Padding(0, 2, 10, 6) }, 0, 1);

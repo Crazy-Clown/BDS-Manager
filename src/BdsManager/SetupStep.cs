@@ -68,6 +68,19 @@ internal sealed class SetupStep : TableLayoutPanel
         }
     }
 
+    /// <summary>Its choices can't be changed any more: it is folded, without its button.</summary>
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public bool Locked
+    {
+        get => _header.Locked;
+        set
+        {
+            if (value && Open) Open = false;
+            _header.Locked = value;
+            _header.Cursor = value || !Controls.Contains(Body) ? Cursors.Default : Cursors.Hand;
+        }
+    }
+
     public void Show(SetupState state, string summary) => _header.Set(state, summary);
 
     private sealed class StepHeader : Control
@@ -78,6 +91,18 @@ internal sealed class SetupStep : TableLayoutPanel
         public string Title { get; }
         public string Summary { get; private set; } = "";
         public SetupState State { get; private set; } = SetupState.Waiting;
+
+        [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+        public bool Locked
+        {
+            get;
+            set
+            {
+                field = value;
+                if (_edit != null) _edit.Visible = !value;
+                Invalidate();
+            }
+        }
 
         public StepHeader(string title, string[] picture, OreButton? edit)
         {
@@ -141,16 +166,18 @@ internal sealed class SetupStep : TableLayoutPanel
             var size = Math.Max(1, U(2));
             Ore.Pixels(g, _picture, OreIcons.Colour, new Point(U(56), (Height - OreIcons.Size * size) / 2), size);
             var left = U(102);
-            var width = (_edit?.Left ?? Width) - U(12) - left;
-            Ore.DrawText(g, Title, Ore.Label, new Rectangle(left, U(8), width, U(24)), State == SetupState.Waiting ? Ore.Muted : Ore.Text,
+            var width = (_edit == null || Locked ? Width : _edit.Left) - U(12) - left;
+            var flags = TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix;
+            var wraps = TextRenderer.MeasureText(g, Summary, Ore.Body, new Size(int.MaxValue, int.MaxValue), TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine).Width > width; // two lines then
+            Ore.DrawText(g, Title, Ore.Label, new Rectangle(left, U(wraps ? 2 : 8), width, U(24)), State == SetupState.Waiting ? Ore.Muted : Ore.Text,
                 TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
-            Ore.DrawText(g, Summary, Ore.Body, new Rectangle(left, U(31), width, U(22)), State switch
+            Ore.DrawText(g, Summary, Ore.Body, wraps ? new Rectangle(left, U(24), width, U(36)) : new Rectangle(left, U(31), width, U(22)), State switch
                 {
                     SetupState.Problem or SetupState.Failed => Ore.Red,
                     SetupState.Warning => Ore.Orange,
                     _ => Ore.Muted,
                 },
-                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+                flags | (wraps ? TextFormatFlags.WordBreak : TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine));
         }
     }
 }

@@ -135,6 +135,7 @@ internal sealed class OreNumberBox : Control
         };
         _text.MouseWheel += (_, e) =>
         {
+            if (!_text.Focused) return; // the page is being scrolled, and this happens to be under the mouse
             if (e is HandledMouseEventArgs handled) handled.Handled = true; // the page doesn't scroll as well
             Step(Math.Sign(e.Delta));
         };
