@@ -344,6 +344,155 @@ internal static class OreIcons
         "            kk  ",
     ];
 
+    // The sections of the Server page.
+
+    /// <summary>Two servers, one behind the other.</summary>
+    public static readonly string[] Instances =
+    [
+        "                ",
+        "     kkkkkkkkkk ",
+        "     kggggggggk ",
+        "     kgHggggdgk ",
+        "     kggggggggk ",
+        " kkkkkkkkkkkkgk ",
+        " kllllllllllkgk ",
+        " klGGlllgggdkgk ",
+        " klGGlllllldkgk ",
+        " kddddddddddkgk ",
+        " kllllllllllkgk ",
+        " klyylllgggdkkk ",
+        " klyylllllldk   ",
+        " kddddddddddk   ",
+        " kkkkkkkkkkkk   ",
+        "                ",
+    ];
+
+    /// <summary>A heartbeat on a screen.</summary>
+    public static readonly string[] Status =
+    [
+        "                ",
+        " llllllllllllll ",
+        " lkkkkkkkkkkkkd ",
+        " lkkkkkkkkkkkkd ",
+        " lkkkkGkkkkkkkd ",
+        " lkkkkGGkkkkkkd ",
+        " lkkkGGGkkkkkkd ",
+        " lkkkGkGkkGkkkd ",
+        " lGGGGkGkGGGGGd ",
+        " lkkkkkGGGkkkkd ",
+        " lkkkkkGGkkkkkd ",
+        " lkkkkkkGkkkkkd ",
+        " lkkkkkkkkkkkkd ",
+        " lkkkkkkkkkkkkd ",
+        " dddddddddddddd ",
+        "                ",
+    ];
+
+    /// <summary>A green arrow into a tray: a download.</summary>
+    public static readonly string[] Updater =
+    [
+        "                ",
+        "     kkkkkk     ",
+        "     kGGGHk     ",
+        "     kGGGHk     ",
+        "     kGGGHk     ",
+        "     kGGGHk     ",
+        "  kkkkGGGHkkkk  ",
+        "  kGGGGGGHHHHk  ",
+        "   kGGGGGHHHk   ",
+        "    kGGGGHHk    ",
+        " kkk kGGGHk kkk ",
+        " klk  kGHk  klk ",
+        " klk   kk   klk ",
+        " kllllllllllllk ",
+        " kddddddddddddk ",
+        " kkkkkkkkkkkkkk ",
+    ];
+
+    /// <summary>An arrow that goes round: starts again by itself.</summary>
+    public static readonly string[] KeepRunning =
+    [
+        "                ",
+        "    kkkkkk  kkk ",
+        "   kuuuuuukkuuk ",
+        "  kuuuuuuuuuuuk ",
+        " kuuuUkkkkuuuuk ",
+        " kuuUk   kuuuuk ",
+        " kuuk   kuuuuuk ",
+        " kuuk   kkkkkkk ",
+        " kkkkkkk   kuuk ",
+        " kuuuuuk   kuuk ",
+        " kuuuuk   kUuuk ",
+        " kuuuukkkkUuuuk ",
+        " kuuuuuuuuuuuk  ",
+        " kuukkuuuuuuk   ",
+        " kkk  kkkkkk    ",
+        "                ",
+    ];
+
+    /// <summary>A bell.</summary>
+    public static readonly string[] Notifications =
+    [
+        "                ",
+        "       kk       ",
+        "      kyyk      ",
+        "    kkyyyykk    ",
+        "   kyywyyyyok   ",
+        "   kywyyyyyok   ",
+        "   kywyyyyyok   ",
+        "   kywyyyyyok   ",
+        "   kywyyyyyok   ",
+        "  kyywyyyyyook  ",
+        " kyyyyyyyyyyook ",
+        " kooooooooooook ",
+        " kkkkkkkkkkkkkk ",
+        "      kyyk      ",
+        "       kk       ",
+        "                ",
+    ];
+
+    /// <summary>A cog.</summary>
+    public static readonly string[] Settings =
+    [
+        "                ",
+        "      kkkk      ",
+        "  kk  kllk  kk  ",
+        " kllkkkllkkkllk ",
+        " klllllllllllgk ",
+        "  kllllllllggk  ",
+        "  klllkkkkgggk  ",
+        " kkllk    kggkk ",
+        " kllk      kggk ",
+        " kkllk    kggkk ",
+        "  klllkkkkgggk  ",
+        "  kllllllggggk  ",
+        " kllllgggggggdk ",
+        " klgkkkggkkkgdk ",
+        "  kk  kggk  kk  ",
+        "      kkkk      ",
+    ];
+
+    /// <summary>Coloured bars.</summary>
+    public static readonly string[] Performance =
+    [
+        "                ",
+        " kk             ",
+        " lk        kkkk ",
+        " lk        kGGk ",
+        " lk        kGGk ",
+        " lk   kkkk kGGk ",
+        " lk   kyyk kGGk ",
+        " lk   kyyk kGGk ",
+        " lkkkkkyyk kGGk ",
+        " lkuukkyyk kGGk ",
+        " lkuukkyyk kGGk ",
+        " lkuukkyyk kGGk ",
+        " lkuukkyyk kGGk ",
+        " lllllllllllllk ",
+        " kkkkkkkkkkkkkk ",
+        "                ",
+    ];
+
     public static readonly string[] Server =
     [
         "                ",

@@ -21,6 +21,16 @@ Shown with a made-up server, players and addresses. The look is inspired by Ore 
 
 **BDS Instance Manager** creates, opens and manages your servers. Below it is the open one at a glance: installed and latest versions, who is online, uptime and the world that is loaded, with buttons to start and stop it. **Bedrock Server Updater** checks minecraft.net and installs new server versions, automatically if you like. **Keep the server running** starts it again after a crash, restarts it every day and starts it with Windows, each if you want it to. **Core server settings** are kept when the server updates; **Restore Settings…** brings back an earlier copy, and **Reset to Defaults…** puts them back to the standard ones.
 
+The other sections, **Bedrock Server Updater**, **Keep the server running**, **Discord notifications** and **Core server settings**, are folded in at first. Click a title bar to open or close one; BDS Manager remembers which ones you left open. While the updater is closed, its title bar still shows a running download or an available update.
+
+**Server Metrics**, at the bottom and open at first, shows how busy the server is, with graphs of the last 10 minutes. Point at a graph to see the value at that moment.
+- **Processor:** the server's share of all processors, as in Task Manager, and that of the whole PC in the bar below.
+- **Memory:** what the server uses, and the whole PC.
+- **Players:** how many are online, and the most at once in these 10 minutes. Not known for a server started outside BDS Manager.
+- **Storage:** the disk space of the instance's worlds, backups and server files, and what is free on the drive of the server. It is measured again every 5 minutes while the section is shown.
+
+A ⚠ appears when the memory of the PC or the drive is more than 90 % full. The graphs start empty when BDS Manager starts or another instance is opened; nothing of this is saved or sent anywhere.
+
 <img src="docs/screenshots/server.png" alt="BDS Manager: Server" width="700">
 
 **Console**
@@ -668,6 +678,10 @@ Run `BDS-Manager.exe --minimized` to start it in the tray. Add `--start-server` 
 | `src/BdsManager/GameRuleCard.cs` | One game rule on the page, and the scrolling list of them |
 | `src/BdsManager/GameRules.cs` | The known game rules, the search, and reading the server's answers |
 | `src/BdsManager/LogFiles.cs` | Lists, reads and filters the daily log files, and finds visits in them |
+| `src/BdsManager/MainForm.Sections.cs` | The sections of the Server page that fold in and out |
+| `src/BdsManager/MainForm.Performance.cs` | The Server Metrics section of the Server page |
+| `src/BdsManager/Metrics.cs` | Measures the server, this PC and the disk space used, and keeps the last 10 minutes |
+| `src/BdsManager/MetricsPanel.cs` | Draws the cards and graphs of the Server Metrics section |
 | `src/BdsManager/MainForm.KeepRunning.cs` | "Keep the server running" on the Server page: restarts after a crash, the daily restart and starting with Windows |
 | `src/BdsManager/MainForm.Discord.cs` | "Discord notifications" on the Server page, and the messages |
 | `src/BdsManager/DiscordWebhook.cs` | The webhook address (checked and encrypted) and the form messages are sent in |

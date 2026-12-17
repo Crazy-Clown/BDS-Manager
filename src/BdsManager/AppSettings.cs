@@ -134,6 +134,14 @@ public sealed class AppSettings
     /// </summary>
     public bool IncrementalBackups { get; set; } = true;
 
+    /// <summary>The sections of the Server page that the user folded out (see MainForm.Sections.cs).</summary>
+    [AppWide]
+    public List<string> OpenSections { get; set; } = [];
+
+    /// <summary>Those that are open at first, and that the user folded in.</summary>
+    [AppWide]
+    public List<string> ClosedSections { get; set; } = [];
+
     /// <summary>
     /// The activity and server console colours: true (the default) for white text on black, false for the usual
     /// black text on white. Set with the Dark console box under the console.

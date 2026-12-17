@@ -1,0 +1,198 @@
+namespace BdsManager;
+
+/// <summary>
+/// The cards of the Server Metrics section: the server's processor use, memory and players with a graph of the last
+/// minutes, and the disk space it takes. Each card also shows the whole PC (or the limit) as a bar underneath.
+/// </summary>
+internal sealed class MetricsPanel : Control
+{
+    // One colour for each thing, checked for colour blindness and contrast on the dark cards.
+    private static readonly Color CpuColour = Color.FromArgb(0x33, 0x8C, 0xED);
+    private static readonly Color MemoryColour = Color.FromArgb(0xE7, 0x66, 0x24);
+    private static readonly Color PlayersColour = Color.FromArgb(0x00, 0xA8, 0x88);
+    private static readonly Color WorldsColour = Color.FromArgb(0xD2, 0x8E, 0x05);
+    private static readonly Color BackupsColour = Color.FromArgb(0xE2, 0x4D, 0x8B);
+    private static readonly Color ServerColour = Color.FromArgb(0x98, 0x87, 0xEF);
+
+    private const int CardHeight = 166, Gap = 8, LeastCard = 168; // at 100% scaling
+    private const double Full = 0.9;                              // a bar this full gets a warning
+    private const TextFormatFlags Line = TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis | TextFormatFlags.VerticalCenter;
+
+    private readonly MetricHistory _history;
+    private readonly TimeSpan _between;
+    private readonly List<(Rectangle Graph, Func<MetricSample, double?> Value, Func<double, string> Text, double Top)> _graphs = [];
+    private Point? _mouse;
+
+    public MetricsPanel(MetricHistory history, TimeSpan between)
+    {
+        (_history, _between) = (history, between);
+        SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+        SetStyle(ControlStyles.Selectable, false);
+        Dock = DockStyle.Fill;
+        AccessibleRole = AccessibleRole.Chart;
+    }
+
+    private int? _maxPlayers;
+    private StorageUse? _storage;
+    private bool _running;
+
+    public void Show(bool running, int? maxPlayers, StorageUse? storage)
+    {
+        (_running, _maxPlayers, _storage) = (running, maxPlayers, storage);
+        Invalidate();
+    }
+
+    private int U(int units) => LogicalToDeviceUnits(units);
+
+    private int CardsPerRow(int width) => width >= 4 * U(LeastCard) + 3 * U(Gap) ? 4 : 2;
+
+    public override Size GetPreferredSize(Size proposedSize)
+    {
+        var rows = 4 / CardsPerRow(proposedSize.Width > 0 ? proposedSize.Width : Width);
+        return new Size(2 * U(LeastCard), rows * U(CardHeight) + (rows - 1) * U(Gap) + U(6));
+    }
+
+    protected override void OnMouseMove(MouseEventArgs e) { _mouse = e.Location; Invalidate(); base.OnMouseMove(e); }
+    protected override void OnMouseLeave(EventArgs e) { _mouse = null; Invalidate(); base.OnMouseLeave(e); }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics;
+        g.Clear(Parent?.BackColor ?? Ore.Panel);
+        _graphs.Clear();
+        var latest = _history.Latest;
+        var memory = SystemSummary.Memory();
+        var columns = CardsPerRow(Width);
+        var left = U(2);
+        var width = (Width - 2 * left - (columns - 1) * U(Gap)) / columns;
+        Rectangle Card(int i) => new(left + i % columns * (width + U(Gap)), U(4) + i / columns * (U(CardHeight) + U(Gap)), width, U(CardHeight));
+
+        var none = _running ? "…" : "—";
+        Graph(g, Card(0), T("Processor"), CpuColour, latest?.ServerCpu is { } cpu ? Percent(cpu) : none, s => s.ServerCpu, Percent, 10, 100);
+        var busy = latest?.PcCpu is { } pc ? Percent(pc) : "…";
+        Meter(g, Card(0), T($"Whole PC: {busy}"), (latest?.PcCpu ?? 0) / 100, warn: false, CpuColour);
+
+        Graph(g, Card(1), T("Memory"), MemoryColour, latest?.ServerMemory is { } bytes ? SystemSummary.FormatBytes((long)bytes) : none,
+            s => s.ServerMemory / (1 << 20), v => SystemSummary.FormatBytes((long)(v * (1 << 20))), 100, double.MaxValue);
+        if (memory is var (total, available) && total > 0)
+        {
+            var (used, size) = (SystemSummary.FormatBytes(total - available), SystemSummary.FormatBytes(total));
+            Meter(g, Card(1), T($"Whole PC: {used} of {size}"), (double)(total - available) / total, warn: true, MemoryColour);
+        }
+
+        var most = $"{_history.Samples.Max(s => s.Players) ?? 0:0}";
+        Graph(g, Card(2), T("Players"), PlayersColour, latest?.Players is { } players ? $"{players:0}" + (_maxPlayers is { } max ? $" / {max}" : "") : none,
+            s => s.Players, v => $"{v:0}", Math.Max(2, Math.Min(_maxPlayers ?? 4, 4)), double.MaxValue);
+        Meter(g, Card(2), T($"Most at once: {most}"), _maxPlayers is > 0 and var limit ? (latest?.Players ?? 0) / limit : 0, warn: false, PlayersColour);
+
+        Storage(g, Card(3));
+        Hover(g);
+        AccessibleName = $"{T("Processor")}: {(latest?.ServerCpu is { } c ? Percent(c) : none)}. {T("Memory")}: {(latest?.ServerMemory is { } m ? SystemSummary.FormatBytes((long)m) : none)}. " +
+                         $"{T("Players")}: {(latest?.Players is { } p ? $"{p:0}" : none)}.";
+    }
+
+    private static string Percent(double value) => value is > 0 and < 10 ? $"{value:0.0} %" : $"{value:0} %";
+
+    private Rectangle Frame(Graphics g, Rectangle card, string title, Color colour, string value)
+    {
+        Ore.Fill(g, Ore.FieldShade, card);
+        Ore.Fill(g, colour, card.X, card.Y, card.Width, U(3));
+        Ore.Frame(g, Ore.Outline, card, U(1));
+        var inside = new Rectangle(card.X + U(10), card.Y + U(8), card.Width - U(20), card.Height - U(16));
+        Ore.DrawText(g, title, Ore.Label, new Rectangle(inside.X, inside.Y, inside.Width, U(20)), Ore.Muted, Line);
+        Ore.DrawText(g, value, Ore.Heading, new Rectangle(inside.X, inside.Y + U(20), inside.Width, U(26)), Ore.Text, Line);
+        return inside;
+    }
+
+    private void Graph(Graphics g, Rectangle card, string title, Color colour, string value, Func<MetricSample, double?> read, Func<double, string> text, double least, double highest)
+    {
+        var inside = Frame(g, card, title, colour, value);
+        var area = new Rectangle(inside.X, inside.Y + U(50), inside.Width, U(60));
+        var dot = Math.Max(2, U(3)); // blocks, like everything else here
+        var values = _history.Columns(area.Width / dot, DateTime.Now, read, _between * 1.5);
+        var top = Math.Min(highest, MetricHistory.NiceTop(values.Max() ?? 0, least));
+        _graphs.Add((area, read, text, top));
+
+        Ore.Fill(g, Ore.Row, area.X, area.Y, area.Width, U(1));
+        Ore.Fill(g, Ore.Row, area.X, area.Y + area.Height / 2, area.Width, U(1));
+        var fill = Blend(colour, Ore.FieldShade, 0.4);
+        for (var i = 0; i < values.Length; i++)
+        {
+            if (values[i] is not { } v) continue;
+            var height = Math.Max(U(2), (int)Math.Round(Math.Clamp(v / top, 0, 1) * area.Height));
+            Ore.Fill(g, fill, area.X + i * dot, area.Bottom - height, dot, height);
+            Ore.Fill(g, colour, area.X + i * dot, area.Bottom - height, dot, U(2));
+        }
+        Ore.Fill(g, Ore.PanelLight, area.X, area.Bottom, area.Width, U(1));
+        Ore.DrawText(g, text(top), Ore.Body, new Rectangle(area.X, area.Y + U(1), area.Width, U(18)), Ore.Faint, Line);
+    }
+
+    private static Color Blend(Color a, Color b, double share) =>
+        Color.FromArgb((int)(a.R * share + b.R * (1 - share)), (int)(a.G * share + b.G * (1 - share)), (int)(a.B * share + b.B * (1 - share)));
+
+    private void Meter(Graphics g, Rectangle card, string text, double share, bool warn, Color colour)
+    {
+        share = Math.Clamp(share, 0, 1);
+        var full = warn && share >= Full;
+        var bar = new Rectangle(card.X + U(10), card.Bottom - U(16), card.Width - U(20), U(8));
+        Ore.DrawText(g, full ? text + "  ⚠" : text, Ore.Body, new Rectangle(bar.X, bar.Y - U(22), bar.Width, U(20)), full ? Ore.Orange : Ore.Muted, Line);
+        Ore.Fill(g, Ore.PanelLight, bar);
+        Ore.Fill(g, full ? Ore.Orange : colour, bar.X, bar.Y, (int)Math.Round(bar.Width * share), bar.Height);
+    }
+
+    private void Storage(Graphics g, Rectangle card)
+    {
+        var inside = Frame(g, card, T("Storage"), WorldsColour, _storage is { } s ? SystemSummary.FormatBytes(s.Total) : "…");
+        if (_storage is not { } use) return;
+        (string Name, long Size, Color Colour)[] parts = [(T("Worlds"), use.Worlds, WorldsColour), (T("Backups"), use.Backups, BackupsColour), (T("Server"), use.Server, ServerColour)];
+
+        var bar = new Rectangle(inside.X, inside.Y + U(50), inside.Width, U(12));
+        var gap = U(2);
+        var shown = parts.Where(p => p.Size > 0).ToList();
+        if (shown.Count == 0) Ore.Fill(g, Ore.PanelLight, bar);
+        var room = bar.Width - gap * (shown.Count - 1);
+        var x = bar.X;
+        for (var i = 0; i < shown.Count; i++)
+        {
+            // Small parts stay visible; the last one ends where the bar does.
+            var width = i == shown.Count - 1 ? bar.Right - x : Math.Clamp((int)(room * (double)shown[i].Size / use.Total), U(3), Math.Max(U(3), room - U(3) * (shown.Count - 1)));
+            Ore.Fill(g, shown[i].Colour, x, bar.Y, width, bar.Height);
+            x += width + gap;
+        }
+
+        var y = bar.Bottom + U(3);
+        foreach (var (name, size, colour) in parts)
+        {
+            Ore.Fill(g, colour, inside.X, y + U(5), U(8), U(8));
+            var bytes = SystemSummary.FormatBytes(size);
+            var right = TextRenderer.MeasureText(bytes, Ore.Body, Size.Empty, TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix).Width;
+            Ore.DrawText(g, name, Ore.Body, new Rectangle(inside.X + U(13), y, inside.Width - U(13) - right, U(18)), Ore.Muted, Line);
+            Ore.DrawText(g, bytes, Ore.Body, new Rectangle(inside.Right - right, y, right, U(18)), Ore.Text, Line | TextFormatFlags.Right);
+            y += U(18);
+        }
+        var (drive, free) = (use.Drive, SystemSummary.FormatBytes(use.DriveFree));
+        Meter(g, card, T($"Drive {drive} {free} free"), use.DriveSize > 0 ? 1 - (double)use.DriveFree / use.DriveSize : 0, warn: true, Ore.Muted);
+    }
+
+    /// <summary>The value at the mouse: a line through the graph, and what it was then.</summary>
+    private void Hover(Graphics g)
+    {
+        if (_mouse is not { } at || _graphs.FirstOrDefault(x => x.Graph.Contains(at)) is not { Value: not null } graph) return;
+        var area = graph.Graph;
+        var ago = MetricHistory.Span * (1 - (double)(at.X - area.X) / Math.Max(1, area.Width - 1));
+        var when = DateTime.Now - ago;
+        if (_history.Samples.Where(s => graph.Value(s) != null).MinBy(s => Math.Abs((s.At - when).TotalSeconds)) is not { } nearest ||
+            Math.Abs((nearest.At - when).TotalSeconds) > 3 * _between.TotalSeconds) return;
+        var value = graph.Value(nearest)!.Value;
+        Ore.Fill(g, Ore.Muted, at.X, area.Y, U(1), area.Height);
+        var y = area.Bottom - (int)(Math.Clamp(value / graph.Top, 0, 1) * area.Height);
+        Ore.Fill(g, Color.White, at.X - U(2), y - U(2), U(5), U(5));
+
+        var text = $"{graph.Text(value)}  {nearest.At:T}";
+        var size = TextRenderer.MeasureText(text, Ore.Body, Size.Empty, TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix) + new Size(U(10), U(4));
+        var box = new Rectangle(new Point(Math.Clamp(at.X - size.Width / 2, 0, Math.Max(0, Width - size.Width)), area.Y - size.Height - U(2)), size);
+        Ore.Fill(g, Ore.Notice, box);
+        Ore.Frame(g, Ore.NoticeLight, box, U(1));
+        Ore.DrawText(g, text, Ore.Body, box, Color.White, Line | TextFormatFlags.HorizontalCenter);
+    }
+}

@@ -17,6 +17,7 @@ internal static class Ore
     public static readonly Color Page = Hex(0x313233);        // behind the sections, the sidebar, inside text boxes
     public static readonly Color PageLight = Hex(0x454647);
     public static readonly Color Panel = Hex(0x48494A);       // sections
+    public static readonly Color PanelHover = Hex(0x535456);  // the title bar of a section that folds, under the mouse
     public static readonly Color PanelLight = Hex(0x5A5B5C);
     public static readonly Color PanelDark = Hex(0x333334);
     public static readonly Color FieldShade = Hex(0x242425);  // the dark strip at the top of a text box

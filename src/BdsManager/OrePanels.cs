@@ -20,7 +20,145 @@ internal sealed class OreSection : GroupBox
     protected override void OnControlAdded(ControlEventArgs e)
     {
         base.OnControlAdded(e);
-        if (e.Control != null) e.Control.Font = Ore.Body;
+        if (e.Control is { } added && added != _header) added.Font = Ore.Body;
+    }
+
+    private SectionHeader? _header;
+    private string _summary = "";
+    private Color _summaryColour = Ore.Muted;
+
+    /// <summary>The user folded the section in or out.</summary>
+    public event EventHandler? CollapsedChanged;
+
+    /// <summary>Lets the user fold the section in and out with a click on its title bar. It has one control inside, which fills it.</summary>
+    public void MakeCollapsible()
+    {
+        if (_header != null) return;
+        _header = new SectionHeader(this) { AccessibleName = Text };
+        _header.Click += (_, _) =>
+        {
+            Collapsed = !Collapsed;
+            CollapsedChanged?.Invoke(this, EventArgs.Empty);
+        };
+        Controls.Add(_header);
+        _header.BringToFront();
+        Collapsed = false;
+    }
+
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public bool Collapsed
+    {
+        get;
+        set
+        {
+            if (_header == null) return;
+            field = value;
+            _header.AccessibleDescription = value ? T("Collapsed") : T("Expanded"); // for screen readers
+            foreach (Control c in Controls) if (c != _header) c.Visible = !value;
+            _header.Invalidate();
+            Parent?.PerformLayout(this, nameof(Collapsed));
+            Invalidate();
+        }
+    }
+
+    /// <summary>Shown in the title bar while the section is folded in: what is going on inside.</summary>
+    public void SetSummary(string text, Color colour)
+    {
+        if ((_summary, _summaryColour) == (text, colour)) return;
+        (_summary, _summaryColour) = (text, colour);
+        _header?.Invalidate();
+    }
+
+    private int HeaderHeight => Padding.Top + FontHeight;
+
+    public override Size GetPreferredSize(Size proposedSize)
+    {
+        if (_header == null) return base.GetPreferredSize(proposedSize);
+        if (Collapsed) return new Size(MinimumSize.Width, HeaderHeight + LogicalToDeviceUnits(4));
+        var around = new Size(Padding.Horizontal, HeaderHeight + Padding.Bottom);
+        var size = around;
+        foreach (Control c in Controls)
+        {
+            if (c == _header) continue;
+            var inside = c.GetPreferredSize(new Size(Math.Max(0, proposedSize.Width - around.Width), 0));
+            size = inside + around; // docked, so without margins
+        }
+        return size;
+    }
+
+    protected override void OnLayout(LayoutEventArgs e)
+    {
+        base.OnLayout(e);
+        // Below the light edge at the top, and above the dark one at the bottom when folded in.
+        var t = LogicalToDeviceUnits(2);
+        _header?.SetBounds(0, t, Width, HeaderHeight - t);
+    }
+
+    protected override void OnTextChanged(EventArgs e)
+    {
+        base.OnTextChanged(e);
+        _header?.Invalidate();
+    }
+
+    /// <summary>A pixel picture left of the title (see OreIcons).</summary>
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public string[]? Picture
+    {
+        get;
+        set { field = value; Invalidate(invalidateChildren: true); }
+    }
+
+    private int Dot => Math.Max(1, (int)Math.Round(LogicalToDeviceUnits(OreIcons.Size) / (double)OreIcons.Size));
+
+    /// <summary>Where the title starts: after the picture, if there is one.</summary>
+    private int TitleLeft => Padding.Left + LogicalToDeviceUnits(Picture == null ? 1 : 3) + (Picture == null ? 0 : OreIcons.Size * Dot + LogicalToDeviceUnits(8));
+
+    private void PaintTitle(Graphics g, int y, int room)
+    {
+        var height = FontHeight + LogicalToDeviceUnits(2);
+        if (Picture != null)
+            Ore.Pixels(g, Picture, OreIcons.Colour, new Point(Padding.Left + LogicalToDeviceUnits(3), y + (height - OreIcons.Size * Dot) / 2), Dot);
+        Ore.DrawText(g, Text, Font, new Rectangle(TitleLeft, y, room, height), Ore.Text,
+            TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+    }
+
+    /// <summary>The title bar of a section that folds: a button as wide as the section, with a chevron at the right (down: folded in, up: folded out).</summary>
+    private sealed class SectionHeader : Button
+    {
+        private static readonly string[] Up = [.. Ore.Chevron.Reverse()];
+        private readonly OreSection _section;
+        private bool _hover;
+
+        public SectionHeader(OreSection section)
+        {
+            _section = section;
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+            FlatStyle = FlatStyle.Flat;
+            Cursor = Cursors.Hand;
+            TabIndex = 0;
+        }
+
+        private int U(int units) => LogicalToDeviceUnits(units);
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.Clear(_hover ? Ore.PanelHover : _section.BackColor);
+            var chevron = new Rectangle(Width - U(44), 0, U(32), Height);
+            Ore.Glyph(g, _section.Collapsed ? Ore.Chevron : Up, Ore.Text, chevron, U(2));
+
+            const TextFormatFlags flags = TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.VerticalCenter;
+            var left = _section.TitleLeft;
+            var title = Math.Min(TextRenderer.MeasureText(_section.Text, _section.Font, Size.Empty, TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix).Width, chevron.X - left);
+            _section.PaintTitle(g, U(8) - Top, title);
+            if (_section.Collapsed && _section._summary.Length > 0)
+                Ore.DrawText(g, _section._summary, Ore.Body, new Rectangle(left + title + U(16), 0, Math.Max(0, chevron.X - left - title - U(20)), Height),
+                    _section._summaryColour, flags | TextFormatFlags.Right);
+            if (Focused && KeyboardFocus.Shown) Ore.Frame(g, Color.White, ClientRectangle, U(2));
+        }
+
+        protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { _hover = false; Invalidate(); base.OnMouseLeave(e); }
     }
 
     protected override void OnPaint(PaintEventArgs e)
@@ -31,8 +169,7 @@ internal sealed class OreSection : GroupBox
         Ore.Fill(g, Ore.PanelLight, 0, 0, Width, t);
         Ore.Fill(g, Ore.PanelDark, 0, Height - 2 * t, Width, t);
         Ore.Fill(g, Ore.Outline, 0, Height - t, Width, t);
-        Ore.DrawText(g, Text, Font, new Rectangle(Padding.Left + t / 2, LogicalToDeviceUnits(8), Width - Padding.Horizontal, FontHeight + t), Ore.Text,
-            TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+        if (_header == null) PaintTitle(g, LogicalToDeviceUnits(8), Width - TitleLeft - Padding.Right);
     }
 }
 

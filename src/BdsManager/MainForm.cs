@@ -105,6 +105,7 @@ public sealed partial class MainForm : OreForm
         }));
         BuildLayout();
         ResumeLayout(performLayout: true);
+        FoldSections(); // once everything inside has its size
         _tray = BuildTray();
         WireEvents();
         SetUpAutoInstall();
@@ -252,9 +253,14 @@ public sealed partial class MainForm : OreForm
         var installRow = Row(_autoInstallBox, _quietTimeValue, _quietTimeUnit);
         updateGrid.Controls.Add(installRow, 0, 2);
         updateGrid.SetColumnSpan(installRow, 3);
-        var updateGroup = Group(T("Bedrock Server Updater"), updateGrid);
+        var updateGroup = _updateSection = Group(T("Bedrock Server Updater"), updateGrid);
 
-        _tabs.Add(TabWith(T("Server"), OreIcons.Server, folderGroup, statusGroup, updateGroup, BuildKeepRunningGroup(), BuildDiscordGroup(), BuildSettingsGroup()));
+        folderGroup.Picture = OreIcons.Instances;
+        statusGroup.Picture = OreIcons.Status;
+        _tabs.Add(TabWith(T("Server"), OreIcons.Server, folderGroup, statusGroup,
+            Foldable("updater", updateGroup, OreIcons.Updater), Foldable("keep-running", BuildKeepRunningGroup(), OreIcons.KeepRunning),
+            Foldable("discord", BuildDiscordGroup(), OreIcons.Notifications), Foldable("core-settings", BuildSettingsGroup(), OreIcons.Settings),
+            Foldable("performance", BuildPerformanceGroup(), OreIcons.Performance, openAtFirst: true)));
         _tabs.Add(_consoleTab = new OrePage(T("Console"), OreIcons.Console));
         _tabs.Add(_worldsTab = BuildWorldsTab());
         _tabs.Add(BuildGameRulesTab());
@@ -454,6 +460,7 @@ public sealed partial class MainForm : OreForm
         _historyTimer.Dispose();
         _logSearchTimer.Dispose();
         _exeStatusTimer.Dispose();
+        _metricsTimer.Dispose();
         _exePlayersTip.Dispose();
         _backupTimer.Dispose();
         FinishDiscord();
@@ -1301,6 +1308,7 @@ public sealed partial class MainForm : OreForm
                                 _autoInstallTarget != null && AutoInstallOn ? T($"   ← update available; installs automatically when no players have been on for {_settings.AutoInstallQuietTime}") :
                 T("   ← update available"));
         _updateButton.Text = IsUpdateAvailable() ? T("Update Available") : T("Check for Updates"); // either way it checks, then offers the update
+        ShowUpdateSummary();
         _latestValue.ForeColor = IsUpdateAvailable() ? Ore.Green : Ore.Text;
         _tray.Text = IsUpdateAvailable() ? T($"BDS Manager: update {_latest!.DisplayText} available") : ServerIsPreview ? "BDS Manager (Preview)" : "BDS Manager";
 
@@ -1346,6 +1354,7 @@ public sealed partial class MainForm : OreForm
     private void SetStatus(string text, bool marquee = false, int? percent = null)
     {
         _progressLabel.Text = text;
+        ShowUpdateSummary();
         if (marquee)
         {
             _progress.Style = ProgressBarStyle.Marquee;

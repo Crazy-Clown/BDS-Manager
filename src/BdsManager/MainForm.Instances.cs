@@ -156,6 +156,7 @@ public sealed partial class MainForm
             EnableUpdateSettings();
             ShowKeepRunning();
             ShowDiscord();
+            ResetPerformance();
             _autoBackupBox.Checked = _settings.AutoBackupEnabled;
             _autoBackupMinutes.Value = Math.Clamp(_settings.AutoBackupMinutes, 5, 1440);
             _keepBackups.Value = Math.Clamp(_settings.BackupsToKeep, 1, 999);
