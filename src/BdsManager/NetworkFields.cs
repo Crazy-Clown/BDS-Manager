@@ -41,6 +41,7 @@ internal sealed class NetworkFields
 
     public readonly OreComboBox AdapterBox = new() { Width = 300, DropDownStyle = ComboBoxStyle.DropDownList, AccessibleName = T("Network interface") };
     public readonly Label AdapterHint = new() { AutoSize = true, UseMnemonic = false, Margin = new Padding(6, 9, 3, 3) };
+    public readonly NoticeBox PathNotice = new(); // another internet connection than the one Windows uses
     public readonly FactTiles AdapterFacts = new() { PerLine = 3 };
     public readonly OreButton AdapterIpButton = new() { Text = T("Change IP Settings…"), AutoSize = true };
     public readonly OreButton AdapterTestButton = new() { Text = T("Test Connection"), AutoSize = true };

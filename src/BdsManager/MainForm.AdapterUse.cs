@@ -168,6 +168,7 @@ public sealed partial class MainForm
             RefreshInternet();
         }
         finally { _watchingAdapters = false; }
+        await CheckInternetPathsAsync();
     }
 
     private void CheckChosenAdapter()

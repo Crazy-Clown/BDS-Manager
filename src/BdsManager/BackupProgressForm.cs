@@ -27,7 +27,7 @@ public sealed class BackupProgressForm : OreForm, IProgress<BackupProgress>
 
     /// <summary>A progress window for other work (such as importing add-ons). Without <paramref name="cancel"/> there is no Cancel button.</summary>
     public BackupProgressForm(string title, string firstStep, string note, Icon icon, Action? cancel, Action<BackupProgress>? mirror = null,
-        (string Name, Color Colour)? instance = null)
+        (string Name, Color Colour)? instance = null, string[]? picture = null)
     {
         _mirror = mirror;
         SuspendLayout();
@@ -56,6 +56,7 @@ public sealed class BackupProgressForm : OreForm, IProgress<BackupProgress>
         if (cancel != null) layout.Controls.Add(_cancel);
         Controls.Add(layout);
         ResumeLayout(performLayout: true);
+        if (instance == null) TitleStrip.OnTopOf(this, picture ?? OreIcons.Backups);
 
         _cancel.Click += (_, _) =>
         {

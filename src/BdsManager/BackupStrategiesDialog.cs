@@ -107,7 +107,7 @@ internal sealed class BackupStrategiesDialog : OreForm
 
     private void Add()
     {
-        using var dialog = new BackupStrategyDialog(_strategies, null, Icon!);
+        using var dialog = TitleStrip.OnTopOf(new BackupStrategyDialog(_strategies, null, Icon!), OreIcons.Backups);
         if (dialog.ShowDialog(this) != DialogResult.OK) return;
         _strategies.Add(dialog.Strategy);
         Changed($"Added the backup strategy \"{dialog.Strategy.Name}\".", dialog.Strategy);
@@ -116,7 +116,8 @@ internal sealed class BackupStrategiesDialog : OreForm
     private void EditSelected()
     {
         if (Selected is not { } strategy) return;
-        using var dialog = new BackupStrategyDialog(_strategies, strategy, Icon!);
+        using var dialog = TitleStrip.OnTopOf(new BackupStrategyDialog(_strategies, strategy, Icon!), OreIcons.Backups,
+            about: [.. _instances.Where(i => BackupStrategies.Of(_strategies, i) == strategy).Select(i => (i.Name, InstanceColours.Of(i)))]);
         if (dialog.ShowDialog(this) != DialogResult.OK) return;
         BackupStrategies.Change(strategy, dialog.Strategy, _instances);
         Changed($"Changed the backup strategy \"{strategy.Name}\".", strategy);
@@ -232,7 +233,7 @@ internal sealed class BackupStrategyDialog : OreForm
         ResumeLayout(performLayout: true);
     }
 
-    private void FitHeight() => ClientSize = new Size(ClientSize.Width, _grid.GetPreferredSize(new Size(ClientSize.Width, 0)).Height);
+    private void FitHeight() => ClientSize = new Size(ClientSize.Width, _grid.Top + _grid.GetPreferredSize(new Size(ClientSize.Width, 0)).Height);
 
     protected override void OnLoad(EventArgs e)
     {

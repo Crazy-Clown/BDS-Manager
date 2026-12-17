@@ -91,7 +91,7 @@ public sealed partial class MainForm
             _adapterMenu.Dispose();
             _adapterAssignMenu.Dispose();
         };
-        return _adaptersSection = Foldable("network-adapters", Group(T("Advanced Network Settings (Beta)"), all), OreIcons.ThisPc, openAtFirst: true);
+        return _adaptersSection = Foldable("network-adapters", Group(T("Advanced Network Settings (Experimental)"), all), OreIcons.ThisPc, openAtFirst: true);
     }
 
     private void BuildAdapterMenu()
@@ -264,6 +264,7 @@ public sealed partial class MainForm
     {
         var net = Net;
         addRow(T("Network interface:"), Row(net.AdapterBox, net.AdapterHint));
+        addBelow(net.PathNotice);
         addBelow(net.AdapterFacts);
         addBelow(Row(net.AdapterIpButton, net.AdapterTestButton));
         net.AdapterBox.SelectedIndexChanged += async (_, _) =>
@@ -287,6 +288,7 @@ public sealed partial class MainForm
         if (UsesFirewall) await UpdateFirewallAsync();
         ShowAdapterHere();
         if (_settings.AutoUpdatePublicIp && HasInternetHere) await KeepPublicIpAsync();
+        await WarnAboutSeparateInternetAsync();
     }
 
     /// <summary>Notes the choice for the instance at hand; the firewall rules come after it. False if it is the one it has.</summary>
@@ -345,6 +347,7 @@ public sealed partial class MainForm
         // Without a choice it only says which one it is: what is shown and changed below belongs to that adapter.
         (net.AdapterHint.Text, net.AdapterHint.ForeColor) = SeveralAdapters ? AdapterUseShown() : (DefaultInterface, Ore.Text);
         ShowSectionSummary();
+        ShowInternetPath();
         net.AdapterIpButton.Enabled = net.AdapterTestButton.Enabled = adapter != null;
         var colour = Here.Instance is { } instance ? InstanceColours.Of(instance) : MetricsPanel.ServerColour;
         net.AdapterFacts.Set([
@@ -358,10 +361,14 @@ public sealed partial class MainForm
 
     private static bool CanUseDhcp(NetworkAdapter adapter) => !adapter.Configured.Dhcp || adapter.Configured.Dns.Count > 0;
 
+    /// <summary>Puts a strip on top of the window that names the instances which chose the adapter.</summary>
+    private T AboutAdapter<T>(T window, NetworkAdapter adapter) where T : Form => TitleStrip.OnTopOf(window, OreIcons.ThisPc,
+        about: [.. AllInstances.Where(i => For(RunOf(i), () => AdapterHere) == adapter.Id).Select(i => (i.Name, InstanceColours.Of(i)))]);
+
     private async Task ChangeIpAsync(NetworkAdapter? adapter)
     {
         if (adapter == null) return;
-        using var dialog = new IpSettingsDialog(adapter, _adapters, startStatic: true, _runs.Values.Any(r => r.Server.IsRunning), _appIcon);
+        using var dialog = AboutAdapter(new IpSettingsDialog(adapter, _adapters, startStatic: true, _runs.Values.Any(r => r.Server.IsRunning), _appIcon), adapter);
         if (dialog.ShowDialog(this) == DialogResult.OK && dialog.Settings is { } settings) await SetIpAsync(adapter, settings);
     }
 
@@ -375,7 +382,7 @@ public sealed partial class MainForm
     private async Task SetIpAsync(NetworkAdapter adapter, IpSettings settings)
     {
         string? outcome;
-        using (var window = new ConnectionWindow(adapter, settings, _appIcon))
+        using (var window = AboutAdapter(new ConnectionWindow(adapter, settings, _appIcon), adapter))
         {
             window.ShowDialog(this);
             outcome = window.Outcome;
@@ -388,7 +395,7 @@ public sealed partial class MainForm
     private void TestAdapter(NetworkAdapter? adapter)
     {
         if (adapter == null) return;
-        using var window = new ConnectionWindow(adapter, null, _appIcon);
+        using var window = AboutAdapter(new ConnectionWindow(adapter, null, _appIcon), adapter);
         window.ShowDialog(this);
     }
 }

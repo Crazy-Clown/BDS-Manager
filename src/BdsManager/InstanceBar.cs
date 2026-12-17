@@ -29,22 +29,9 @@ internal sealed class InstanceMark : Control
             TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
     }
 
-    /// <summary>Puts one on top of a window: what fills the window gets less room at the top, and what has a place of its own moves down.</summary>
-    public static T OnTopOf<T>(T window, (string Name, Color Colour)? instance) where T : Form
-    {
-        if (instance is not { } about) return window;
-        var mark = new InstanceMark(about.Name, about.Colour) { Dock = DockStyle.Top };
-        var scale = Math.Max(1f, window.AutoScaleDimensions.Height / 96f);
-        mark.Height = (int)(MarkHeight * scale);
-        window.SuspendLayout();
-        foreach (Control control in window.Controls)
-            if (control.Dock == DockStyle.None) control.Top += mark.Height;
-        window.Controls.Add(mark); // last, so it is docked first
-        if (!window.MinimumSize.IsEmpty) window.MinimumSize += new Size(0, mark.Height);
-        if (!window.AutoSize) window.ClientSize += new Size(0, mark.Height);
-        window.ResumeLayout(performLayout: true);
-        return window;
-    }
+    /// <summary>Puts one on top of a window. With only one instance there is nothing to tell apart: it gets a title strip with the picture.</summary>
+    public static T OnTopOf<T>(T window, (string Name, Color Colour)? instance, string[] picture) where T : Form =>
+        instance is { } about ? TitleStrip.Place(window, new InstanceMark(about.Name, about.Colour)) : TitleStrip.OnTopOf(window, picture);
 }
 
 /// <summary>The list to choose an instance in: each with its colour, and whether it runs.</summary>

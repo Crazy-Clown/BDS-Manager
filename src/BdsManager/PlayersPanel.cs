@@ -1108,7 +1108,8 @@ internal sealed class KickDialog : OreForm
 
     public static KickAnswer? Ask(IWin32Window? owner, string player, bool onAllowlist, bool disallow, bool? allowlistOn, bool offerRemoval)
     {
-        using var dialog = new KickDialog(player, onAllowlist, disallow, allowlistOn, offerRemoval, (owner as Form)?.Icon);
+        using var dialog = InstanceMark.OnTopOf(new KickDialog(player, onAllowlist, disallow, allowlistOn, offerRemoval, (owner as Form)?.Icon),
+            Prompt.AboutInstance?.Invoke(new TaskDialogPage()), OreIcons.Players);
         return dialog.ShowDialog(owner) == DialogResult.OK ? new KickAnswer(dialog._reason.Text.Trim(), onAllowlist && dialog._disallow.Checked, dialog._remove.Checked) : null;
     }
 }

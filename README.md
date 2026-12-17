@@ -442,7 +442,7 @@ If the local ports differ, both ranges are written (`server-udp-ports=21200-2122
 
 #### Network adapters and static IP addresses
 
-**Advanced Network Settings (Beta)** only has a switch at first, **Let each instance use its own network interface**. Turning it on first warns that this is a beta feature to use at your own risk, for which advanced networking knowledge is recommended; turning it off folds the section in again. While it is on, the section lists the network adapters of this PC that can have an IPv4 address: whether they are connected, their IP address, whether it comes from the router (DHCP) or is static, the subnet mask, the gateway and the DNS servers. Select one for its device, hardware address, link speed and current throughput. The buttons below, or a right-click on an adapter, do the following:
+**Advanced Network Settings (Experimental)** only has a switch at first, **Let each instance use its own network interface**. Turning it on first warns that this is an experimental feature to use at your own risk, for which advanced networking knowledge is recommended; turning it off folds the section in again. While it is on, the section lists the network adapters of this PC that can have an IPv4 address: whether they are connected, their IP address, whether it comes from the router (DHCP) or is static, the subnet mask, the gateway and the DNS servers. Select one for its device, hardware address, link speed and current throughput. The buttons below, or a right-click on an adapter, do the following:
 
 - **Change IP Settings…** sets a static address, subnet mask, gateway and DNS servers, or goes back to DHCP. Settings that can't work are refused, and so is an address that another device already answers to.
   - Windows asks for an administrator. BDS Manager then tests the connection. If it works, the new settings are kept. If not, you choose between **Go Back** and **Keep Anyway**; without an answer within a minute, the earlier settings come back. They also come back if BDS Manager is closed or the change cuts you off.
@@ -454,7 +454,7 @@ If the local ports differ, both ranges are written (`server-udp-ports=21200-2122
 
 #### A network interface for an instance
 
-Most PCs have one network, so this is off at first: every instance uses the default interface of the PC, and players can join through every adapter. If the PC has several networks, turn on **Let each instance use its own network interface** under **Advanced Network Settings (Beta)**. Turning it off again puts all instances back on the default interface, but keeps what was chosen for each. All servers have to be stopped for that: if any are running, BDS Manager says which, and stops them if you agree.
+Most PCs have one network, so this is off at first: every instance uses the default interface of the PC, and players can join through every adapter. If the PC has several networks, turn on **Let each instance use its own network interface** under **Advanced Network Settings (Experimental)**. Turning it off again puts all instances back on the default interface, but keeps what was chosen for each. All servers have to be stopped for that: if any are running, BDS Manager says which, and stops them if you agree.
 
 While it is on, choose an adapter as the **Network interface** of an instance, or when you create it with **New Instance**, to keep its server to that network:
 
@@ -464,7 +464,7 @@ While it is on, choose an adapter as the **Network interface** of an instance, o
 - **Everything is logged:** adapters that are connected, disconnected or get another address, refused starts, firewall rules and public IP addresses. Search for `Network` on the [Logs](#logs-player-history-and-log-files) page to find these lines; those about one instance start with `Network [name]`.
 - **Router configuration requirements** shows the private and the public IP address of each instance. The public IP of an instance with its own adapter is looked up through that adapter.
 
-Every instance still needs its own ports. With adapters on two different internet connections, Windows can send the answers of a server out through the other one, and players from the internet then can't join; on one network with one router this doesn't matter.
+Every instance still needs its own ports. With adapters on two different internet connections, Windows can send the answers of a server out through the other one, and players from the internet then can't join; on one network with one router this doesn't matter. BDS Manager finds this out by itself: it compares the routers of the adapters and, if they differ, the public IP addresses. If the connections seem to be separate, it warns you when you choose the adapter and in the section of the instance. It is only a warning: with a VPN, or a router that shares several internet connections, it can be wrong.
 
 #### Windows Firewall
 
@@ -758,6 +758,7 @@ Run `BDS-Manager.exe --minimized` to start it in the tray. Add `--start-server` 
 | `src/BdsManager/ActiveBackups.cs`, `MainForm.ActiveBackups.cs` | The window with the backups that are running, and the notice about them; the update notices of the instances |
 | `src/BdsManager/ServerActions.cs` | The list that the Server Actions button opens |
 | `src/BdsManager/InstanceBar.cs` | The bar that says which instance a page is about, and the mark on top of windows |
+| `src/BdsManager/TitleStrip.cs` | The strip with a picture and the instances' colours on top of the other windows, and the pictures next to messages |
 | `src/BdsManager/BackupProgressForm.cs` | The progress window for copying, importing and exporting |
 | `src/BdsManager/MainForm.AutoInstall.cs` | Installing updates automatically once no players have been online for the chosen time, and the durations in the Bedrock Server Updater section |
 | `src/BdsManager/MainForm.Logs.cs` | The Logs page, and its log files |
@@ -798,6 +799,7 @@ Run `BDS-Manager.exe --minimized` to start it in the tray. Add `--start-server` 
 | `src/BdsManager/AddonPacks.cs` | Reads pack manifests, extracts `.mcaddon` / `.mcpack` files, and reads and writes `world_resource_packs.json` / `world_behavior_packs.json` |
 | `src/BdsManager/MainForm.Adapters.cs`, `NetworkAdapters.cs` | The network adapters of this PC, and the one chosen for each instance |
 | `src/BdsManager/MainForm.SeveralAdapters.cs` | The switch that lets each instance use its own network interface, and going back to the default one |
+| `src/BdsManager/MainForm.InternetPaths.cs` | Finds out whether the adapter of an instance has another internet connection than the default one, and warns |
 | `src/BdsManager/MainForm.AdapterUse.cs`, `InstanceNetwork.cs` | What that choice does: the check before a start, the addresses for the router, and the network settings in backups |
 | `src/BdsManager/IpChange.cs`, `IpSettingsDialog.cs` | Sets a static IP address or DHCP, and puts the earlier settings back if they aren't kept |
 | `src/BdsManager/ConnectionTest.cs`, `ConnectionWindow.cs` | Tests the connection of an adapter |

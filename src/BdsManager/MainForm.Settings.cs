@@ -52,7 +52,7 @@ public sealed partial class MainForm
         SettingsRestorePlan Plan(SettingsBackup b, IReadOnlySet<string>? only = null) => SettingsBackups.Plan(b, dir, names, only);
         SettingsBackup backup;
         IReadOnlySet<string> wanted;
-        using (var dialog = InstanceMark.OnTopOf(new RestoreSettingsDialog(_appIcon, SettingsBackups.List(SettingsBackupsDirectory), b => Plan(b), OpenSettingsBackups), HereMark))
+        using (var dialog = InstanceMark.OnTopOf(new RestoreSettingsDialog(_appIcon, SettingsBackups.List(SettingsBackupsDirectory), b => Plan(b), OpenSettingsBackups), HereMark, OreIcons.Settings))
         {
             if (dialog.ShowDialog(this) != DialogResult.OK || dialog.Selected is not { } chosen) return;
             backup = chosen;
@@ -124,7 +124,7 @@ public sealed partial class MainForm
             return;
         }
         IReadOnlyList<string> files, names;
-        using (var dialog = InstanceMark.OnTopOf(new ResetSettingsDialog(_appIcon), HereMark))
+        using (var dialog = InstanceMark.OnTopOf(new ResetSettingsDialog(_appIcon), HereMark, OreIcons.Settings))
         {
             if (dialog.ShowDialog(this) != DialogResult.OK || dialog.Files.Count == 0) return;
             files = dialog.Files;

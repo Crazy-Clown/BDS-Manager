@@ -48,7 +48,7 @@ public sealed partial class MainForm
             Info(T("Please wait for the current task to finish."));
             return;
         }
-        if (several && !ConfirmBeta())
+        if (several && !ConfirmExperimental())
         {
             ShowSeveralAdapters();
             return;
@@ -96,14 +96,14 @@ public sealed partial class MainForm
             });
     }
 
-    /// <summary>Before anything about adapters is shown: that this is a beta feature, and what to know for it.</summary>
-    private bool ConfirmBeta()
+    /// <summary>Before anything about adapters is shown: that this is an experimental feature, and what to know for it.</summary>
+    private bool ConfirmExperimental()
     {
         var on = new TaskDialogButton(T("Turn On"));
         var page = new TaskDialogPage
         {
             Caption = T("BDS Manager: Network"),
-            Heading = T("This is a beta feature"),
+            Heading = T("This is an experimental feature"),
             Text = T("You may have problems with the network configuration and the connections of your servers or this PC. Use it at your own risk.") + "\n\n" +
                    T("Advanced knowledge of networking is recommended: IP addresses, gateways, firewall rules and port forwarding.") + "\n\n" +
                    T("If something doesn't work, turn it off again: every instance then uses the default interface. IP settings you changed for an adapter stay as you set them."),

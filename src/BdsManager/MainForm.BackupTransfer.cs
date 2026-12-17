@@ -76,7 +76,7 @@ public sealed partial class MainForm
             if (found.Count == 0) return;
         }
 
-        using var dialog = InstanceMark.OnTopOf(new BackupSetsDialog(_appIcon, import: true, combine => BackupTransfer.PlanImport(found, root, WorldsDirectory, combine)), HereMark);
+        using var dialog = InstanceMark.OnTopOf(new BackupSetsDialog(_appIcon, import: true, combine => BackupTransfer.PlanImport(found, root, WorldsDirectory, combine)), HereMark, OreIcons.Backups);
         if (dialog.ShowDialog(this) != DialogResult.OK || dialog.Chosen is not { Count: > 0 } chosen) return;
         Log($"Importing backups from {folder}…");
         if (await CopyBackupsAsync(chosen, root, import: true) is not { } result) return;
@@ -103,7 +103,7 @@ public sealed partial class MainForm
         // Nothing is there yet as far as the window knows: where they go is asked afterwards.
         using var dialog = InstanceMark.OnTopOf(new BackupSetsDialog(_appIcon, import: false, _ => found.Select(s => new BackupTransferPlan(s, s.World, Present: 0)).ToList(),
             set => selected.Count > 0 ? set.Backups.Any(b => selected.Contains(b.Path))
-                : shown == null || set.World.Equals(shown, StringComparison.OrdinalIgnoreCase)), HereMark);
+                : shown == null || set.World.Equals(shown, StringComparison.OrdinalIgnoreCase)), HereMark, OreIcons.Backups);
         if (dialog.ShowDialog(this) != DialogResult.OK || dialog.Chosen is not { Count: > 0 } chosen) return;
 
         using var picker = new FolderBrowserDialog

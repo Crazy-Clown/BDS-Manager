@@ -9,6 +9,7 @@ namespace BdsManager;
 internal sealed class OreMessage : OreForm
 {
     private const int TextWidth = 500;
+    private const int PictureWidth = 44; // next to the text, with the room around it
 
     private readonly TaskDialogPage _page;
     private readonly Dictionary<OreRadioButton, TaskDialogRadioButton> _choices = [];
@@ -45,7 +46,8 @@ internal sealed class OreMessage : OreForm
         };
         stack.Controls.Add(BuildHeader());
         if (about is { } instance) stack.Controls.Add(new InstanceMark(instance.Name, instance.Colour) { Size = new Size(TextWidth + 40, InstanceMark.MarkHeight) });
-        stack.Controls.Add(BuildBody());
+        else stack.Controls.Add(new ColourLine(LineColours()) { Size = new Size(TextWidth + 40, 4), Margin = Padding.Empty });
+        stack.Controls.Add(about == null ? BuildDressedBody() : BuildBody(_page.Heading, _page.Text));
         if (!string.IsNullOrEmpty(page.Verification?.Text)) stack.Controls.Add(BuildVerification(page.Verification));
         stack.Controls.Add(BuildButtons());
         Controls.Add(stack);
@@ -68,26 +70,52 @@ internal sealed class OreMessage : OreForm
         return header;
     }
 
-    private Control BuildBody()
+    /// <summary>In the colour of what it says; a plain message has those of all instances.</summary>
+    private IReadOnlyList<Color> LineColours() =>
+        HeadingColour() is var colour && colour != Ore.Text ? [colour]
+        : _page.Icon == TaskDialogIcon.ShieldWarningYellowBar ? [Ore.Orange]
+        : TitleStrip.AllColours?.Invoke() is { Count: > 0 } all ? all : [Ore.Green];
+
+    /// <summary>A message about no instance: a picture of what kind it is, and a short first paragraph as the heading if it has none.</summary>
+    private Control BuildDressedBody()
     {
+        var (heading, text) = SplitHeading(_page.Heading, _page.Text);
+        var both = new TableLayoutPanel { ColumnCount = 2, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Margin = Padding.Empty };
+        both.Controls.Add(new MessagePicture(MessagePicture.For(_page.Icon, _page.Buttons.Count > 1)) { Margin = new Padding(20, 16, 0, 12) }, 0, 0);
+        both.Controls.Add(BuildBody(heading, text, PictureWidth), 1, 0);
+        return both;
+    }
+
+    internal static (string? Heading, string? Text) SplitHeading(string? heading, string? text)
+    {
+        const int most = 110;
+        if (!string.IsNullOrEmpty(heading) || text == null) return (heading, text);
+        var unified = text.ReplaceLineEndings("\n");
+        var end = unified.IndexOf("\n\n", StringComparison.Ordinal);
+        return end is <= 0 or > most || unified[..end].Contains('\n') || unified[end - 1] == ':' ? (heading, text) : (unified[..end], unified[(end + 2)..].TrimStart('\n'));
+    }
+
+    private Control BuildBody(string? heading, string? text, int less = 0)
+    {
+        var width = TextWidth - less;
         var body = new TableLayoutPanel
         {
-            ColumnCount = 1, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(20, 14, 20, 12), Margin = Padding.Empty,
+            ColumnCount = 1, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(less > 0 ? 14 : 20, 14, 20, 12), Margin = Padding.Empty,
         };
-        if (!string.IsNullOrEmpty(_page.Heading))
-            body.Controls.Add(new WrappedText { Text = _page.Heading, Font = Ore.Heading, ForeColor = HeadingColour(), MaximumSize = new Size(TextWidth, 0), Margin = new Padding(0, 0, 0, 10) });
-        if (!string.IsNullOrEmpty(_page.Text))
-            body.Controls.Add(new WrappedText { Text = _page.Text, Font = Ore.Body, ForeColor = Ore.Text, MaximumSize = new Size(TextWidth, 0), Margin = new Padding(0, 0, 0, 6) });
+        if (!string.IsNullOrEmpty(heading))
+            body.Controls.Add(new WrappedText { Text = heading, Font = Ore.Heading, ForeColor = HeadingColour(), MaximumSize = new Size(width, 0), Margin = new Padding(0, 0, 0, 10) });
+        if (!string.IsNullOrEmpty(text))
+            body.Controls.Add(new WrappedText { Text = text, Font = Ore.Body, ForeColor = Ore.Text, MaximumSize = new Size(width, 0), Margin = new Padding(0, 0, 0, 6) });
         if (_players != null)
         {
-            body.Controls.Add(new PlayerTiles(_players.Players) { MaximumSize = new Size(TextWidth, 0), Margin = new Padding(0, 6, 0, 6) });
-            body.Controls.Add(new WrappedText { Text = _players.After, Font = Ore.Body, ForeColor = Ore.Muted, MaximumSize = new Size(TextWidth, 0), Margin = new Padding(0, 0, 0, 6) });
+            body.Controls.Add(new PlayerTiles(_players.Players) { MaximumSize = new Size(width, 0), Margin = new Padding(0, 6, 0, 6) });
+            body.Controls.Add(new WrappedText { Text = _players.After, Font = Ore.Body, ForeColor = Ore.Muted, MaximumSize = new Size(width, 0), Margin = new Padding(0, 0, 0, 6) });
         }
         foreach (var choice in _page.RadioButtons)
         {
             var radio = new OreRadioButton
             {
-                Text = choice.Text ?? "", Checked = choice.Checked, AutoSize = true, MaximumSize = new Size(TextWidth, 0), Margin = new Padding(0, 4, 0, 2),
+                Text = choice.Text ?? "", Checked = choice.Checked, AutoSize = true, MaximumSize = new Size(width, 0), Margin = new Padding(0, 4, 0, 2),
             };
             radio.CheckedChanged += (_, _) => { if (radio.Checked) _choices[radio].Checked = true; };
             _choices[radio] = choice;
@@ -96,7 +124,7 @@ internal sealed class OreMessage : OreForm
         if (_input != null)
         {
             body.Controls.Add(new Label { Text = _input.Label, AutoSize = true, ForeColor = Ore.Text, Margin = new Padding(0, 10, 0, 2) });
-            _inputBox = new OreTextBox { Text = _input.Text, MaxLength = _input.MaxLength, Width = TextWidth, AccessibleName = _input.Label, Margin = new Padding(0, 0, 0, 6) };
+            _inputBox = new OreTextBox { Text = _input.Text, MaxLength = _input.MaxLength, Width = width, AccessibleName = _input.Label, Margin = new Padding(0, 0, 0, 6) };
             _inputBox.TextChanged += (_, _) => _input.Text = _inputBox.Text;
             body.Controls.Add(_inputBox);
         }

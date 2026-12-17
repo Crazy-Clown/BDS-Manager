@@ -859,7 +859,7 @@ public sealed partial class MainForm
     /// <param name="cancel">Called by the window's Cancel button; without it the window has no Cancel button.</param>
     private BackupProgressForm ShowAddonProgress(string title, string firstStep, string note, Action? cancel = null)
     {
-        var window = new BackupProgressForm(title, firstStep, note, _appIcon, cancel, instance: HereMark);
+        var window = new BackupProgressForm(title, firstStep, note, _appIcon, cancel, instance: HereMark, picture: OreIcons.Worlds);
         window.Show(this);
         return window;
     }

@@ -241,12 +241,16 @@ public sealed partial class MainForm
         if (_busy || _startChecking) return false;
         FindNewInstances();
         await ReadAdaptersNowAsync();
-        using var dialog = new NewInstanceDialog(AllInstances, AppSettings.InstancesDirectory, _appIcon, _settings.CurrentInstance?.Name, interfaces: InterfaceChoices());
+        using var dialog = InColourOfNext(new NewInstanceDialog(AllInstances, AppSettings.InstancesDirectory, _appIcon, _settings.CurrentInstance?.Name, interfaces: InterfaceChoices()));
         if (dialog.ShowDialog(this) != DialogResult.OK) return false;
         if (dialog.OpenExisting) await OpenInstanceAsync();
         else await SetUpInstanceAsync(dialog.Folder, dialog.InstanceName, dialog.Preview, dialog.Adapter);
         return true;
     }
+
+    /// <summary>Puts a strip on top of the window in the colour the new instance will get.</summary>
+    private NewInstanceDialog InColourOfNext(NewInstanceDialog dialog) =>
+        TitleStrip.OnTopOf(dialog, OreIcons.Instances, [InstanceColours.All[InstanceColours.Next(AllInstances)]]);
 
     /// <summary>
     /// Downloads a server, installs it in a new folder and opens it. It is downloaded before anything is changed, and if
@@ -299,6 +303,7 @@ public sealed partial class MainForm
             RefreshAll();
             if (problem != null) Error(problem);
             else SetStatus(T($"Bedrock Dedicated Server {installed.DisplayText} is set up."), percent: 100);
+            if (adapter != null) await WarnAboutSeparateInternetAsync();
             if (!forImport) await ShowSetupCompleteAsync(installed, started);
             return true;
         }
@@ -352,12 +357,12 @@ public sealed partial class MainForm
     {
         FindNewInstances();
         foreach (var instance in AllInstances) For(RunOf(instance), FindExternal); // servers started outside BDS Manager
-        return new InstancesDialog(DescribeAll(), manage, AppSettings.InstancesDirectory, _appIcon, select, _instanceSizes, ConfirmDeleteInstance)
+        return TitleStrip.OnTopOf(new InstancesDialog(DescribeAll(), manage, AppSettings.InstancesDirectory, _appIcon, select, _instanceSizes, ConfirmDeleteInstance)
         {
             Refreshed = DescribeAll,
             SetColour = (row, colour) => { if (Instances.Find(AllInstances, row.Folder) is { } instance) SetInstanceColour(instance, colour); },
             SetTags = (row, tags) => { if (Instances.Find(AllInstances, row.Folder) is { } instance) SetInstanceTags(instance, tags); },
-        };
+        }, OreIcons.Instances);
     }
 
     private void SetInstanceTags(Instance instance, List<string> tags)
@@ -552,7 +557,7 @@ public sealed partial class MainForm
         }
         string target, copyName;
         using (var dialog = InstanceMark.OnTopOf(new NewInstanceDialog(AllInstances, AppSettings.InstancesDirectory, _appIcon, null,
-                   copy: new CopySource(name, _server.IsRunning, stop => InstanceCopy.PlanFor(from, parts, stop).Size)), (name, InstanceColours.Of(source))))
+                   copy: new CopySource(name, _server.IsRunning, stop => InstanceCopy.PlanFor(from, parts, stop).Size)), (name, InstanceColours.Of(source)), OreIcons.Instances))
         {
             if (dialog.ShowDialog(this) != DialogResult.OK) return null;
             (target, copyName) = (dialog.Folder, dialog.InstanceName);

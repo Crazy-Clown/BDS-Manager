@@ -89,6 +89,9 @@ public sealed record NetworkAdapter(string Id, string Name, string Description, 
 /// <summary>NoAddress: no router gave it one.</summary>
 public enum AdapterProblem { None, Missing, NotConnected, NoAddress }
 
+/// <summary>Whether two adapters reach the internet through the same connection.</summary>
+public enum InternetPath { Unknown, Same, Separate }
+
 /// <summary>Reads the network adapters of this PC. Needs no special rights.</summary>
 public static class NetworkAdapters
 {
@@ -162,6 +165,17 @@ public static class NetworkAdapters
         adapters.FirstOrDefault(a => a.Id == id) is not { } adapter ? AdapterProblem.Missing
         : !adapter.Up ? AdapterProblem.NotConnected
         : adapter.Ip is null || adapter.Ip.StartsWith("169.254.") ? AdapterProblem.NoAddress : AdapterProblem.None;
+
+    /// <summary>
+    /// The same router means the same connection. Two can still share one, such as two networks of one router: then the public
+    /// address is the same. Addresses in the local network say nothing: many routers are 192.168.1.1.
+    /// </summary>
+    /// <param name="router">The hardware address of the router of one adapter; null if it isn't known.</param>
+    /// <param name="publicIp">The public address seen through that adapter; null if it isn't known.</param>
+    public static InternetPath ComparePaths(string? router, string? otherRouter, string? publicIp, string? otherPublicIp) =>
+        router != null && router == otherRouter ? InternetPath.Same
+        : publicIp == null || otherPublicIp == null ? InternetPath.Unknown
+        : publicIp == otherPublicIp ? InternetPath.Same : InternetPath.Separate;
 
     /// <summary>The address of an adapter on the internet over IPv6. Null if it has none.</summary>
     public static IPAddress? PublicIpv6Of(string id)

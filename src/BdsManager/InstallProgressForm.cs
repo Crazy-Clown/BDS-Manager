@@ -56,6 +56,7 @@ public sealed class InstallProgressForm : OreForm, IProgress<InstallProgress>
         layout.Controls.Add(_file);
         Controls.Add(layout);
         ResumeLayout(performLayout: true);
+        if (instance == null) TitleStrip.OnTopOf(this, OreIcons.Updater);
 
         Display(new InstallProgress(InstallStage.Checking, 0, 0, null));
         _timer.Tick += (_, _) => Flush();

@@ -196,7 +196,7 @@ public sealed partial class MainForm
             Log($"Downloading BDS Manager {release.Text}…");
             using (var cancel = new CancellationTokenSource())
             using (var window = new BackupProgressForm(T($"Updating BDS Manager to {release.Text}"), T("Downloading the new version…"),
-                       T("Nothing is changed until the download is complete and has been checked."), _appIcon, cancel.Cancel))
+                       T("Nothing is changed until the download is complete and has been checked."), _appIcon, cancel.Cancel, picture: OreIcons.Updater))
             {
                 window.Show(this);
                 try { await AppUpdate.DownloadAsync(Http, release, exe, new DownloadSteps(window), cancel.Token); }

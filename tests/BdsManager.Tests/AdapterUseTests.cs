@@ -22,6 +22,17 @@ public sealed class AdapterUseTests : IDisposable
 
     private static FirewallState Check(string? adapter, params FirewallRuleInfo[] rules) => FirewallRules.Check(rules, Exe, 19132, Udp, "One", adapter).State;
 
+    [Theory]
+    [InlineData("AA", "AA", null, null, InternetPath.Same)]
+    [InlineData("AA", "AA", "203.0.113.1", "203.0.113.2", InternetPath.Same)]
+    [InlineData("AA", "BB", "203.0.113.1", "203.0.113.1", InternetPath.Same)]
+    [InlineData("AA", "BB", "203.0.113.1", "203.0.113.2", InternetPath.Separate)]
+    [InlineData(null, null, "203.0.113.1", "203.0.113.2", InternetPath.Separate)]
+    [InlineData("AA", "BB", null, "203.0.113.2", InternetPath.Unknown)]
+    [InlineData(null, null, null, null, InternetPath.Unknown)]
+    public void Only_another_router_with_another_public_address_is_a_separate_connection(string? router, string? other, string? ip, string? otherIp, InternetPath path) =>
+        Assert.Equal(path, NetworkAdapters.ComparePaths(router, other, ip, otherIp));
+
     // ───────────────────────────── The rules ─────────────────────────────
 
     [Fact]

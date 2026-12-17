@@ -90,6 +90,8 @@ public sealed class ServerWarningsForm : OreForm
     private readonly string _logFolder;
     private readonly Action _ignore;
     private readonly List<ServerProblem> _problems = [];
+    private readonly TitleStrip _strip = new(OreIcons.Console);
+    private readonly List<(string Name, Color Colour)> _instances = []; // whose warnings are listed
 
     public IReadOnlyList<ServerProblem> Problems => _problems;
 
@@ -168,12 +170,20 @@ public sealed class ServerWarningsForm : OreForm
         AcceptButton = close;
         CancelButton = close;
         ResumeLayout(performLayout: true);
+        TitleStrip.Place(this, _strip);
         UpdateHeading();
     }
 
     /// <summary>Adds a warning or error to the list.</summary>
-    public void Add(ServerProblem problem)
+    /// <param name="instance">The instance it comes from; null if there is only one.</param>
+    public void Add(ServerProblem problem, (string Name, Color Colour)? instance = null)
     {
+        if (instance is { } about)
+        {
+            _instances.RemoveAll(i => i.Name == about.Name); // its colour may have changed
+            _instances.Add(about);
+            _strip.ShowInstances(_instances);
+        }
         _problems.Add(problem);
         var item = new ListViewItem([problem.Time.ToString("HH:mm:ss", CultureInfo.CurrentCulture), problem.LevelText, problem.Message])
         {
@@ -190,6 +200,8 @@ public sealed class ServerWarningsForm : OreForm
     public void Clear()
     {
         _problems.Clear();
+        _instances.Clear();
+        _strip.ShowInstances(_instances);
         _list.Items.Clear();
         UpdateHeading();
     }

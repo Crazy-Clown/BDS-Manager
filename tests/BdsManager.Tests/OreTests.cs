@@ -95,6 +95,26 @@ public sealed class OreTests
     });
 
     [Theory]
+    [InlineData(null, "Delete it?\n\nIt can't be undone.\n\nReally.", "Delete it?", "It can't be undone.\n\nReally.")]
+    [InlineData("Heading", "One\n\nTwo", "Heading", "One\n\nTwo")]
+    [InlineData(null, "These are kept:\n\nWorlds", null, "These are kept:\n\nWorlds")] // a list starts here
+    [InlineData(null, "One paragraph.", null, "One paragraph.")]
+    [InlineData(null, "One\nTwo\n\nThree", null, "One\nTwo\n\nThree")]
+    public void A_short_first_paragraph_becomes_the_heading(string? heading, string text, string? newHeading, string newText) =>
+        Assert.Equal((newHeading, newText), OreMessage.SplitHeading(heading, text));
+
+    [Fact]
+    public void A_strip_on_top_moves_the_window_down() => OnUiThread(() =>
+    {
+        using var window = new Form { AutoScaleDimensions = new System.Drawing.SizeF(96, 96), AutoScaleMode = AutoScaleMode.Dpi, ClientSize = new System.Drawing.Size(400, 200) };
+        var (free, filling) = (new Panel { Top = 10 }, new Panel { Dock = DockStyle.Fill });
+        window.Controls.AddRange([free, filling]);
+        TitleStrip.OnTopOf(window, OreIcons.Worlds);
+        Assert.Equal(200 + TitleStrip.StripHeight, window.ClientSize.Height);
+        Assert.Equal((10 + TitleStrip.StripHeight, TitleStrip.StripHeight), (free.Top, filling.Top));
+    });
+
+    [Theory]
     [InlineData(false, "Destructive", "Secondary")] // No is the safe default: Yes is red
     [InlineData(true, "Primary", "Secondary")]
     public void Message_colours_the_button_that_cannot_be_undone(bool yesIsDefault, string yes, string no) => OnUiThread(() =>

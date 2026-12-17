@@ -252,7 +252,7 @@ public sealed partial class MainForm
         }
 
         using var dialog = InstanceMark.OnTopOf(new NewWorldDialog(worldsDir, _appIcon, current,
-            _network.Udp, _network.Local, editWorld: name), HereMark);
+            _network.Udp, _network.Local, editWorld: name), HereMark, OreIcons.Worlds);
         if (dialog.ShowDialog(this) != DialogResult.OK) return;
 
         var values = new Dictionary<string, string>(dialog.Settings);

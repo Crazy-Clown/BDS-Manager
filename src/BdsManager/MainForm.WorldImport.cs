@@ -126,7 +126,7 @@ public sealed partial class MainForm
             {
                 helper = await OtherUsersWorlds.StartAsync();
                 return helper?.Worlds;
-            }), HereMark);
+            }), HereMark, OreIcons.Worlds);
             if (dialog.ShowDialog(this) != DialogResult.OK || dialog.Chosen is not { } world) return;
             if (world.Owner == null) await ImportWorldAsync(world.Folder, world.Name, local: true, world.Preview);
             else if (helper != null) await ImportFromOtherUserAsync(helper, world);

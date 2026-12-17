@@ -29,7 +29,7 @@ public sealed partial class MainForm
         };
         _manageStrategiesButton.Click += (_, _) =>
         {
-            using var dialog = new BackupStrategiesDialog(Strategies, AllInstances, _appIcon, StrategiesChanged);
+            using var dialog = TitleStrip.OnTopOf(new BackupStrategiesDialog(Strategies, AllInstances, _appIcon, StrategiesChanged), OreIcons.Backups);
             dialog.ShowDialog(this);
         };
         return Row(NameLabel(T("Default strategy:")), _defaultStrategyBox, _manageStrategiesButton);

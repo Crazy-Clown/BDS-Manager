@@ -96,6 +96,7 @@ public sealed partial class MainForm : OreForm
             ShowDiscord();
         }));
         Prompt.AboutInstance = InstanceOf;
+        TitleStrip.AllColours = () => [.. AllInstances.Select(InstanceColours.Of)];
         BuildLayout();
         ResumeLayout(performLayout: true);
         FoldSections(); // once everything inside has its size
@@ -1059,7 +1060,7 @@ public sealed partial class MainForm : OreForm
         List<string> taken = [.. NewWorlds.Names(_settings.NewWorlds, worldsDir)];
         if (!afterSetUp && !string.IsNullOrEmpty(oldName)) taken.Add(oldName); // in the list too, even if the server hasn't created it
         using var dialog = InstanceMark.OnTopOf(new NewWorldDialog(worldsDir, _appIcon, start,
-            _network.Udp, _network.Local, remembered, taken: taken), HereMark);
+            _network.Udp, _network.Local, remembered, taken: taken), HereMark, OreIcons.Worlds);
         if (dialog.ShowDialog(this) != DialogResult.OK) return;
         var name = dialog.WorldName;
         var folder = Path.Combine(worldsDir, name);
@@ -1468,7 +1469,7 @@ public sealed partial class MainForm : OreForm
             foreach (var run in _runs.Values) run.WarningsIgnored = true;
             Log("Server warnings and errors won't open a window again until the server is next started. They are still logged here.");
         });
-        _warningsForm.Add(RunningRuns.Count > 1 ? problem with { Message = $"[{HereName}] {problem.Message}" } : problem);
+        _warningsForm.Add(RunningRuns.Count > 1 ? problem with { Message = $"[{HereName}] {problem.Message}" } : problem, HereMark);
         if (_warningsIgnored || _warningsForm.Visible) return;
         if (_portsWindow is { IsDisposed: false, Visible: true }) _ = ShowWarningsAfterPortsAsync();
         else _warningsForm.Show();

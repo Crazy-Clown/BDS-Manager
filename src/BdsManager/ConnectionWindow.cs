@@ -76,7 +76,7 @@ internal sealed class ConnectionWindow : OreForm
         WindowPlacement.Center(this);
     }
 
-    private void Fit() => ClientSize = new Size(ClientSize.Width, _grid.GetPreferredSize(new Size(ClientSize.Width, 0)).Height);
+    private void Fit() => ClientSize = new Size(ClientSize.Width, _grid.Top + _grid.GetPreferredSize(new Size(ClientSize.Width, 0)).Height);
 
     private void Say(string text, Color colour)
     {
