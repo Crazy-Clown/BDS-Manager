@@ -151,7 +151,8 @@ public sealed partial class MainForm
 
     private void BuildWorldMenus()
     {
-        _worldMenu.Items.AddRange([_menuStartWorld, _menuStopWorld, new ToolStripSeparator(), _menuLoadWorld, new ToolStripSeparator(), _menuOpenFolder, _menuEditWorld, _menuBackUpWorld, _menuExportWorld, new ToolStripSeparator(), _menuImportLocalHere, _menuImportHere, new ToolStripSeparator(), _menuDeleteWorld]);
+        _worldMenu.Items.AddRange([_menuStartWorld, _menuStopWorld, _menuLoadWorld, _menuOpenFolder, new ToolStripSeparator(), _menuEditWorld, _menuBackUpWorld, new ToolStripSeparator(),
+            _menuImportHere, _menuImportLocalHere, _menuExportWorld, new ToolStripSeparator(), _menuDeleteWorld]);
         _worldListMenu.Items.AddRange([_menuNewWorld, _menuImportLocal, _menuImportWorld]);
         _menuStartWorld.Click += async (_, _) => await StartSelectedWorldAsync();
         _menuStopWorld.Click += async (_, _) => await StopServerAsync();

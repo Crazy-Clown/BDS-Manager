@@ -19,11 +19,11 @@ Shown with a made-up server, players and addresses. The look is inspired by Ore 
 
 **Server**
 
-**BDS Instance Manager** creates, opens and manages your servers. Below it is the open one at a glance: installed and latest versions, who is online, uptime and the world that is loaded, with buttons to start and stop it. **Bedrock Server Updater** checks minecraft.net and installs new server versions, automatically if you like. **Keep the server running** starts it again after a crash, restarts it every day and starts it with Windows, each if you want it to. **Core server settings** are kept when the server updates; **Restore Settings…** brings back an earlier copy, and **Reset to Defaults…** puts them back to the standard ones.
+**BDS Instance Manager** creates, opens and manages your servers. Below it is the open one at a glance: installed and latest versions, who is online, uptime and the world that is loaded, with buttons to start and stop it. **Bedrock Server Updater** checks minecraft.net and installs new server versions, automatically if you like. **Uptime Settings** starts it again after a crash, restarts it every day and starts it with Windows, each if you want it to. **Reset Server Configurations** are kept when the server updates; **Restore Settings…** brings back an earlier copy, and **Reset to Defaults…** puts them back to the standard ones.
 
-The other sections, **Bedrock Server Updater**, **Keep the server running**, **Discord notifications** and **Core server settings**, are folded in at first. Click a title bar to open or close one; BDS Manager remembers which ones you left open. While the updater is closed, its title bar still shows a running download or an available update.
+The other sections, **Bedrock Server Updater**, **Uptime Settings**, **Discord Webhook Integration** and **Reset Server Configurations**, are folded in at first. Click a title bar to open or close one; BDS Manager remembers which ones you left open. While the updater is closed, its title bar still shows a running download or an available update.
 
-**Server Metrics**, at the bottom and open at first, shows how busy the server is, with graphs of the last 10 minutes. Point at a graph to see the value at that moment.
+**Server Metrics**, at the bottom and open at first, shows how busy the server is, with graphs of the last 10 minutes. Point at a graph to see the value at that moment. The small button in the corner of a card pauses it: it is dimmed, marked **Paused** and follows nothing until you click play. BDS Manager remembers which ones you paused.
 - **Processor:** the server's share of all processors, as in Task Manager, and that of the whole PC in the bar below.
 - **Memory:** what the server uses, and the whole PC.
 - **Players:** how many are online, and the most at once in these 10 minutes. Not known for a server started outside BDS Manager.
@@ -35,7 +35,7 @@ A ⚠ appears when the memory of the PC or the drive is more than 90 % full. The
 
 **Console**
 
-The server's live console together with BDS Manager's own activity log. Type server commands at the bottom and click **Send**. The [Logs](#logs-player-history-and-log-files) page has everything from the last 30 days.
+The server's live console together with BDS Manager's own activity log. Type server commands at the bottom and click **Send**. The [Logs](#logs-player-history-and-log-files) page has everything for as long as you keep it, 30 days at first.
 
 <img src="docs/screenshots/console.png" alt="BDS Manager: Console" width="700">
 
@@ -130,13 +130,13 @@ BDS Manager in English, German, French or Spanish, switched straight away with t
   - **`server.properties` is merged:** you get the new version's file, with its current comments and any new settings, and your settings put back in exactly as you had them. Settings the new version doesn't list are kept at the end of the file. The log lists the new settings and where yours differ from the new defaults. Comments you added yourself aren't carried over, and a setting you deleted comes back with its default; the previous file is in the backup. Renamed settings can't be converted automatically.
   - **`packetlimitconfig.json` and `profanity_filter.wlist` are updated only if you never changed them,** that is, if yours is exactly what an earlier server version shipped. Otherwise yours is kept.
   - **`permissions.json` and `allowlist.json` are always kept.**
-- **Resets settings when you ask for it.** **Reset to Defaults…**, under **Core server settings** on the Server page, opens a window where you tick what to reset: server settings, player permissions, the allowlist, network packet limits or blocked words. Nothing is ticked at first.
+- **Resets settings when you ask for it.** **Reset to Defaults…**, under **Reset Server Configurations** on the Server page, opens a window where you tick what to reset: server settings, player permissions, the allowlist, network packet limits or blocked words. Nothing is ticked at first.
   - It happens straight away. If the server is running, it's stopped safely first (with the usual warning if players are online), and you're asked whether to start it again.
   - The defaults come from the package of your installed version in `Data\downloads`. If it isn't there any more, it's downloaded again (about 90 MB).
   - Resetting the server settings keeps the loaded world (`level-name`, `level-seed`), the ports and the public address. The active world's gameplay settings are reset with it; those of your other worlds aren't.
   - New servers come with the allowlist on, so after resetting the server settings only players on the list can join. If you also empty the allowlist, nobody can join until you add players.
   - The previous files are copied to `Data\instances\<instance>\backups\<timestamp>-reset-settings` first, so **Restore Settings…** can bring them back. If a file can't be written, all of them are put back.
-- **Brings back earlier settings.** BDS Manager copies a settings file to `Data\instances\<instance>\backups` before every change it makes. **Restore Settings…**, under **Core server settings** on the Server page, lists these copies: when each was saved, what's in it, what was about to change, and how many differences there are with your settings now.
+- **Brings back earlier settings.** BDS Manager copies a settings file to `Data\instances\<instance>\backups` before every change it makes. **Restore Settings…**, under **Reset Server Configurations** on the Server page, lists these copies: when each was saved, what's in it, what was about to change, and how many differences there are with your settings now.
   - Select a copy to see each setting, player permission and allowlist entry it would change, now and after restoring. Everything is ticked at first; untick what you want to leave as it is now, or use **Untick All** and tick just what you want. With several lines selected (Ctrl+click or Shift+click), Space ticks or unticks them together. Network packet limits and blocked words are restored as whole files. A copy that's the same as now is gray.
   - Restoring server settings keeps the loaded world, the ports, the public address and any options a newer server added.
   - The server reloads a restored allowlist or permissions while it runs. For other settings it has to stop; you're asked first.
@@ -153,8 +153,8 @@ BDS Manager in English, German, French or Spanish, switched straight away with t
 
 Each Bedrock Dedicated Server you run with BDS Manager is an instance. **BDS Instance Manager**, at the top of the Server page, shows the name of the open one and has three buttons:
 - **New Instance** asks for a name (the next free one, such as `Instance 2`, is filled in), and whether you want the official release or the Preview version. The server goes into a folder with that name in `Instances`, next to `BDS-Manager.exe`; **Other Place…** puts it somewhere else. BDS Manager then downloads it, sets it up and opens it. If that fails, it goes back to the instance you had.
-- **Open Instance** lists your instances with their folder, official or Preview, the server version and when they were created. **Browse Folder…** or **Choose bedrock_server.exe…** opens a server that isn't in the list, wherever it is: it stays there, gets the name of its folder and is remembered. BDS Manager then offers to set the Windows Firewall rules for that server if they don't allow it yet, looks on minecraft.net for a newer version of its kind, official or Preview, and asks whether to update if there is one.
-- **Manage Instances** lists them all with the path of their `bedrock_server.exe`, official or Preview, and the server version. Instances whose `bedrock_server.exe` is missing are shown in red.
+- **Open Instance** lists your instances with their folder, official or Preview, the server version, their size and when they were created. **Browse Folder…** or **Choose bedrock_server.exe…** opens a server that isn't in the list, wherever it is: it stays there, gets the name of its folder and is remembered. BDS Manager then offers to set the Windows Firewall rules for that server if they don't allow it yet, looks on minecraft.net for a newer version of its kind, official or Preview, and asks whether to update if there is one.
+- **Manage Instances** lists them all with the path of their `bedrock_server.exe`, official or Preview, the server version and their size. It can also rename and duplicate them. Instances whose `bedrock_server.exe` is missing are shown in red.
 
 In both windows, the **Open Instance** button (or a double-click) opens the selected one, and **New Instance** next to it creates one. With no instances in the list, **New Instance** takes its place.
 
@@ -164,7 +164,11 @@ In both windows, the **Open Instance** button (or a double-click) opens the sele
 - **Remove from List** deletes no files. If you open the instance again later, it gets its settings back.
 - **Delete Server Files…** moves the server folder, with its worlds and settings, to the Recycle Bin, after asking once more. A drive without a Recycle Bin, such as a network drive, deletes them for good, and the question says so. World backups are always kept, and so are BDS Manager itself and other instances if they are in that folder.
 
-The right-click menu can also open the instance or its folder, copy its path, and create a new instance.
+**To rename an instance,** select it in **Manage Instances** and click **Rename…** (or press F2, or right-click it). Its settings, player history and backups stay with it; the folder of the server keeps its name.
+
+**To duplicate an instance,** click **Duplicate…** there, or right-click it. Choose a name and a place; the window says how much is copied and how much room there is. The copy gets the server files, worlds, add-ons and settings, but not the backups, the player history or the Discord webhook. If the server is running, BDS Manager stops it safely for the copy and starts it again afterwards. If you cancel, nothing of the copy stays.
+
+The right-click menu can also open the instance or its folder, copy its path, and create a new instance. In **Manage Instances** it also has **Rename…** and **Duplicate…**.
 
 **What each instance has of its own:** everything in its server folder (worlds, `server.properties`, allowlist, permissions, add-ons), its backups, and every choice you make in BDS Manager: update checks and automatic installs, the backup folder and schedule, public access, the settings and players of each world, known players, and the saved copies of its settings files. Only the language, the console colours, the updates of BDS Manager itself and the log files are shared. To take players from one instance to another, use **Export…** and **Import…** on the [Permissions](#permissions-allowlist-players-and-kicking) page.
 
@@ -174,7 +178,7 @@ BDS Manager runs one server at a time: opening another instance first stops the 
 
 ### Keeping the server running
 
-Three switches under **Keep the server running** on the Server page, all off until you turn them on. The first two are set for each instance.
+Three switches under **Uptime Settings** on the Server page, all off until you turn them on. The first two are set for each instance.
 
 - **Start the server again if it stops unexpectedly.** After a crash, BDS Manager starts the server again within a few seconds and shows a notification. If it has already done so 3 times within an hour, it leaves the server stopped and says so. Stopping the server yourself, also with `stop` in the console, doesn't count as a crash. A server that hangs but doesn't close isn't noticed.
 - **Restart the server every day at** a time you choose, in steps of half an hour. If players are online, it can:
@@ -185,15 +189,15 @@ Three switches under **Keep the server running** on the Server page, all off unt
   A server that is stopped at that time isn't started. If the time passed more than half an hour ago, because the PC was asleep for example, the restart is left for the next day.
 - **Start BDS Manager and the server when you sign in to Windows.** BDS Manager starts in the notification area and starts the server of the instance that was open last, also if you had stopped it. After a power cut or a Windows update, the server comes back once you have signed in. This is a normal start-up entry for your Windows account: you can also turn it off in Task Manager, and the switch follows. If you move BDS Manager, start it once from its new folder.
 
-### Discord notifications
+### Discord Webhook Integration
 
-BDS Manager can post what happens with your server in a channel of your own Discord server. It is off until you set it up, under **Discord notifications** on the Server page, and each instance has its own: another channel, another Discord server, or none.
+BDS Manager can post what happens with your server in a channel of your own Discord server. It is off until you set it up, under **Discord Webhook Integration** on the Server page, and each instance has its own: another channel, another Discord server, or none.
 
 1. In Discord, on a PC or in a browser, point at the channel and click its gear (**Edit Channel**). Click **Integrations**, **Webhooks**, then **New Webhook**. You need the **Manage Webhooks** permission on that Discord server.
 2. Click the new webhook, then **Copy Webhook URL**.
 3. In BDS Manager, click **Set Up Discord…**, paste the URL and click **Save and Send Test Message**. The message appears in the channel straight away.
 
-<img src="docs/screenshots/discord.png" alt="BDS Manager: Discord notifications" width="700">
+<img src="docs/screenshots/discord.png" alt="BDS Manager: Discord Webhook Integration" width="700">
 
 Then switch on what you want to hear about:
 
@@ -209,10 +213,10 @@ Then switch on what you want to hear about:
 | First-time players (off at first) | 🎉 **Alex** joined for the first time (1/10 online). |
 | Console "say" messages (off at first) | 📢 Build contest tonight at 8! |
 
-**Your own announcements:** click **Announce…** on the Console page, type your message and choose where it appears: in the game chat, on Discord, or both. While the server is stopped you can still post on Discord, to say why for example. With the last switch on, whatever you type in the Console with `say` is posted too.
+**Your own announcements:** click **Announce…** on the Console page, type your message and send it. It appears in the game chat, and on Discord too if that is set up; then you can also choose just one of them. While the server is stopped you can still post on Discord, to say why for example. With the last switch on, whatever you type in the Console with `say` is posted too.
 
 - **Each update is mentioned once,** when the automatic checks (or yours) find it, and again when it is installed. With **Check for updates** or **Automatic updates** switched off, only your own checks find them.
-- **Post messages on Discord** is the main switch: off pauses everything, announcements too, and keeps the webhook and your choices.
+- **Enable module** is the main switch: off pauses everything, announcements too, and keeps the webhook and your choices.
 - **No bot, account or open port is needed.** Messages go straight from your PC to Discord. They only go out: nothing can be controlled from Discord.
 - **A first-time player** is one BDS Manager hasn't seen on any world of the instance before. Anyone who only played before you used BDS Manager counts as new once.
 - **Player names are only posted if you switch that on.** IP addresses, XUIDs and folders are never posted, and a name can't notify anyone, whatever is in it.
@@ -295,7 +299,7 @@ The buttons under the list are in two rows of equal width:
 **Right-click menus:**
 - Right-click a world to select it and choose **Start World**, **Stop World**, **Load World**, **Open World Folder**, **Edit World…**, **Back Up World**, **Export World…** or **Delete World…**. **Load World** is greyed out for the world that's already loaded. **Edit World…** is available only for the active world, because it edits `server.properties`.
 - **Start World** starts the server with that world. If it isn't the active world, it's loaded first with its own settings; if the server is running another world, you're asked before that one is stopped. **Stop World** is available for the world the server is running, and stops the server safely, with the usual warning if players are online.
-- Right-click the empty area of the list, or anywhere else on the page, for **New World…**, **Import Local World…** and **Import World…**. Both import items are in a world's own menu too.
+- Right-click the empty area of the list, or anywhere else on the page, for **New World…**, **Import Local World…** and **Import World…**. Both import items are in a world's own menu too, above **Export World…**.
 - The keyboard's menu key (or Shift+F10) opens the same menus.
 
 **To import a world**, click **Import World…** (at the top right) and choose a `.mcworld` file, or a `.zip` of a world.
@@ -415,7 +419,9 @@ After every port change (**Apply Port**, **Apply Ports**, **Apply Settings**, or
 - **Status:** the page shows the rules last created, and flags them **Out of date** when the ports no longer match.
 - **Checked before every start:** before the server starts, BDS Manager reads the rules from Windows. If they are missing, turned off, made for a different `bedrock_server.exe` (another folder), or don't cover the ports, it asks: **Repair and Start** sets the rules again and turns them on (Windows asks for permission) and then starts the server, **Start Anyway** starts without changing them, and **Cancel** doesn't start. A rule that blocks the server is reported too; remove it or turn it off in Windows Defender Firewall. Restarts after an automatic update don't wait for an answer: the server starts, and a notification offers the repair. If the rules can't be read, the server starts and the activity log says so.
 
-On your router, forward TCP `server-port` and the UDP range to this PC. The **Router configuration requirements** section of the page lists exactly what to forward, to which local address, and the address and port players connect to.
+On your router, forward TCP `server-port` and the UDP range to this PC. The **Router configuration requirements** section of the page lists exactly what to forward, to which local address, and the address and port players connect to. It also shows the steps, opens your router's page, and links to help for port forwarding: guides by router model on [portforward.com](https://portforward.com/) and a [step-by-step guide on wikiHow](https://www.wikihow.com/Set-Up-Port-Forwarding-on-a-Router).
+
+> Be careful with your router's rules: an open port can be reached by anyone on the internet, and a wrong rule can expose your PC or other devices. Forward only the ports listed, only to this PC. If you aren't sure, ask someone who knows about networks to do it for you.
 
 ### Permissions: allowlist, players and kicking
 
@@ -449,7 +455,7 @@ Changes are only marked at first, and saved to the file when you click **Apply C
 - **Nothing is saved until you click Apply Changes.** Until then the list shows each change in orange, for example **Member → Operator**, and the orange **Discard Changes** button forgets them all. **Apply Changes** saves them together, with one backup and one reload of the server. If you go to another page, close the window or quit with changes you haven't applied, BDS Manager asks whether to apply or discard them, or to stay (**Cancel**). Minimizing the window keeps them waiting.
 - **To change several players at once,** select them with Ctrl+click or Shift+click (Ctrl+A selects everyone). The **Player** box then says **Multiple Selected**, and **Modify**, **Set Default Permission**, **Add to Allowlist**, **Remove Player** and the right-click menu apply to all of them. Kicking is one player at a time.
 - **Right-click a player** to set **Operator**, **Member** or **Visitor**, set the default permission, put them on the allowlist or take them off it, remove or kick them.
-- **Kick…** (the button, or the right-click menu) removes an online player from the server, while BDS Manager runs it. One window asks for a reason, which the player sees (optional), and whether to take the player off the allowlist too; below that it says whether they can join again. **Kick** then does both at once, without **Apply Changes**: the allowlist is saved first (the previous one is backed up), the player is kicked, and the server reloads the allowlist. Their permission is kept, and they stay in the players list. It sends, for example, `kick "Steve" Breaking server rules` to the server console. A kicked player can join again unless the allowlist is on and they are no longer on it.
+- **Kick…** (the button, or the right-click menu) removes an online player from the server, while BDS Manager runs it. One window asks for a reason, which the player sees (optional), and, while the allowlist is on, whether to take the player off it too; below that it says whether they can join again. **Kick** then does both at once, without **Apply Changes**: the allowlist is saved first (the previous one is backed up), the player is kicked, and the server reloads the allowlist. Their permission is kept, and they stay in the players list. It sends, for example, `kick "Steve" Breaking server rules` to the server console. A kicked player can join again unless the allowlist is on and they are no longer on it.
 - **Export…** (at the bottom right) saves everyone with a permission or on the allowlist to one `.json` file: gamertag, XUID, permission, and whether they're on the allowlist. Permissions waiting for players who haven't joined yet are in it too. Changes you haven't applied are not.
 - **Import…** reads such a file. It also reads `permissions.json` and `allowlist.json` from any server; select both to import them together. One window says which players are new, which differ and which aren't in the file:
   - **Merge** adds the players from the file and uses the file's permissions where they differ. Players who aren't in it keep theirs.
@@ -530,7 +536,7 @@ The **Logs** page has two parts, chosen at the top.
 
 ### Log files and server warnings
 
-Everything shown in the activity and server console is also written to a log file in BDS Manager's data folder: `Data\logs\<date>.log`, for example `Data\logs\2026-12-13.log`. Each day starts a new file, and files older than 30 days are deleted automatically. The first lines of the console say where today's file is.
+Everything shown in the activity and server console is also written to a log file in BDS Manager's data folder: `Data\logs\<date>.log`, for example `Data\logs\2026-12-13.log`. Each day starts a new file, and **Keep log files for** on the Logs page sets how long they are kept: 30 days (the default), 90 days, 1 year or without a limit. BDS Manager asks before a shorter time deletes any. Beside it you see the size of the file shown and of all log files together. The first lines of the console say where today's file is.
 
 When the server prints a warning or an error (a `WARN` or `ERROR` line in its console), a **Server warnings and errors** window opens. It lists the time, the level and the message of each one; errors are shown in red, and hovering over a line shows the full console line. More warnings are added to the same window while it's open, so you don't get a window for each one.
 - **Close** hides the window. It opens again, with the full list, if the server reports another warning.
@@ -606,7 +612,7 @@ The server loads packs when it starts. If it's running, changes take effect the 
 
 ### About
 
-The **About** page is an overview of the whole setup. It's filled in the background just after BDS Manager starts, so it's ready when you open it, and refreshed whenever you open the page (and every few seconds while it's open):
+The **About** page is an overview of the whole setup. It's filled in the background just after BDS Manager starts, so it's ready when you open it, and refreshed whenever you open the page (and every few seconds while it's open). Below **BDS Manager**, the sections are folded in at first: click a title bar to open or close one, and BDS Manager remembers it:
 
 - **BDS Manager:** its version, where it's running from, its `Data` folder, whether a newer BDS Manager is available, whether server update checks are automatic, and whether it's running as administrator.
 - **Bedrock Dedicated Server:** the server folder, the installed server version (and whether an update is available), whether the server is running and for how long, the server name, its ports, and the backups (how many, their total size, the newest, and whether automatic backups are on).
@@ -651,6 +657,7 @@ Run `BDS-Manager.exe --minimized` to start it in the tray. Add `--start-server` 
 | `src/BdsManager/Instances.cs` | The list of instances: names, folders, and what can be one |
 | `src/BdsManager/FolderTracker.cs` | Finds the folder of an instance again after it was moved |
 | `src/BdsManager/SettingsStore.cs` | Saves the settings of BDS Manager and of each instance, and turns older settings into instances |
+| `src/BdsManager/InstanceCopy.cs` | Copies the files of a server for Duplicate Instance |
 | `src/BdsManager/InstanceBackups.cs` | The backups folder of each instance |
 | `src/BdsManager/MainForm.Setup.cs` | Setting up a new server: download, install, quiet first run, then New World |
 | `src/BdsManager/MainForm.ServerStatus.cs` | The executable path and server status, and the firewall check before each start |
@@ -663,7 +670,7 @@ Run `BDS-Manager.exe --minimized` to start it in the tray. Add `--start-server` 
 | `src/BdsManager/InstallProgressForm.cs` | The progress window shown while installing |
 | `src/BdsManager/ServerController.cs` | Starts and stops `bedrock_server.exe` |
 | `src/BdsManager/ConsoleCommandSender.cs` | Sends `stop` to a server running in its own console window |
-| `src/BdsManager/ActivityLog.cs` | Writes the activity and server console to `Data\logs`, one file per day, kept 30 days |
+| `src/BdsManager/ActivityLog.cs` | Writes the activity and server console to `Data\logs`, one file per day, and deletes old ones |
 | `src/BdsManager/ServerWarningsForm.cs` | Finds WARN and ERROR lines in the server console and lists them in the Server warnings and errors window |
 | `src/BdsManager/PropertiesMerge.cs` | What merging `server.properties` with a new version's file produced (the merge itself is in `ServerProperties.cs`) |
 | `src/BdsManager/ProtectedFiles.cs` | The list of configuration files kept by default |
@@ -682,8 +689,8 @@ Run `BDS-Manager.exe --minimized` to start it in the tray. Add `--start-server` 
 | `src/BdsManager/MainForm.Performance.cs` | The Server Metrics section of the Server page |
 | `src/BdsManager/Metrics.cs` | Measures the server, this PC and the disk space used, and keeps the last 10 minutes |
 | `src/BdsManager/MetricsPanel.cs` | Draws the cards and graphs of the Server Metrics section |
-| `src/BdsManager/MainForm.KeepRunning.cs` | "Keep the server running" on the Server page: restarts after a crash, the daily restart and starting with Windows |
-| `src/BdsManager/MainForm.Discord.cs` | "Discord notifications" on the Server page, and the messages |
+| `src/BdsManager/MainForm.KeepRunning.cs` | "Uptime Settings" on the Server page: restarts after a crash, the daily restart and starting with Windows |
+| `src/BdsManager/MainForm.Discord.cs` | "Discord Webhook Integration" on the Server page, and the messages |
 | `src/BdsManager/DiscordWebhook.cs` | The webhook address (checked and encrypted) and the form messages are sent in |
 | `src/BdsManager/DiscordSender.cs` | Posts messages in the background, in order, and tries again if needed |
 | `src/BdsManager/CrashRestarts.cs` | Decides whether a server that crashed is started again |
@@ -698,7 +705,7 @@ Run `BDS-Manager.exe --minimized` to start it in the tray. Add `--start-server` 
 | `src/BdsManager/Languages` | The official language files, one `.json` per language |
 | `src/BdsManager/DurationSetting.cs` | A number of minutes, hours or days, as chosen in the Bedrock Server Updater section |
 | `src/BdsManager/PlayerActivity.cs` | Follows players joining and leaving, and reads the server's `list` reply |
-| `src/BdsManager/MainForm.Settings.cs` | Core server settings on the Server page: restoring and resetting them, and noting each world's own |
+| `src/BdsManager/MainForm.Settings.cs` | "Reset Server Configurations" on the Server page: restoring and resetting them, and noting each world's own |
 | `src/BdsManager/WorldSettings.cs` | Remembers the gameplay settings of each world |
 | `src/BdsManager/WorldPlayers.cs` | Keeps each world's own allowlist and permissions, if that's turned on |
 | `src/BdsManager/WaitingPermissions.cs` | Permissions chosen for players who haven't joined yet |
@@ -707,6 +714,7 @@ Run `BDS-Manager.exe --minimized` to start it in the tray. Add `--start-server` 
 | `src/BdsManager/MainForm.PreviewServer.cs`, `PreviewServers.cs` | Preview servers: creating an instance for a Minecraft Preview world, and telling the two kinds apart |
 | `src/BdsManager/MainForm.Addons.cs` | The Add-ons page: importing packs, load order and removing packs |
 | `src/BdsManager/AddonPacks.cs` | Reads pack manifests, extracts `.mcaddon` / `.mcpack` files, and reads and writes `world_resource_packs.json` / `world_behavior_packs.json` |
+| `src/BdsManager/MainForm.Router.cs` | The router section of the Public Access page: what to forward, the steps, help and the warning |
 | `src/BdsManager/MainForm.About.cs` | The About page: overview of BDS Manager, the server, the world, the network and this PC |
 | `src/BdsManager/LiveScroll.cs` | Scrolling areas that move while the scroll bar is dragged, also over Remote Desktop |
 | `src/BdsManager/AboutInfo.cs` | Opens a file in a text editor, and reads facts about this PC for the About page |

@@ -45,7 +45,7 @@ public sealed class LangTests : IDisposable
                 if (!known.Contains(text.Trim())) missing.Add($"{Path.GetFileName(file)}: {text.Trim()}");
             }
         Assert.True(count > 800);
-        Assert.Empty(missing);
+        Assert.True(missing.Count == 0, string.Join("\n", missing));
     }
 
     private static string SourceFolder([CallerFilePath] string here = "") =>

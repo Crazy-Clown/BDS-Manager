@@ -15,7 +15,13 @@ public sealed partial class MainForm
 
     private OreSection BuildPerformanceGroup()
     {
-        _metricsPanel = new MetricsPanel(_metrics, MetricsEvery);
+        _metricsPanel = new MetricsPanel(_metrics, MetricsEvery, _settings.PausedMetrics);
+        _metricsPanel.PauseChanged += (_, _) =>
+        {
+            _settings.PausedMetrics = [.. _metricsPanel.Paused];
+            SaveSettings();
+            ShowPerformance(); // the storage may be out of date
+        };
         _metricsTimer.Tick += (_, _) => MeasurePerformance();
         _metricsTimer.Start();
         return Group(T("Server Metrics"), _metricsPanel);
@@ -25,7 +31,10 @@ public sealed partial class MainForm
     {
         // For a server started outside BDS Manager, who is online isn't known.
         var (cpu, memory) = _metricReader.Server(_server.ProcessId ?? _external?.Id);
-        _metrics.Add(new MetricSample(DateTime.Now, cpu, memory, _server.IsRunning ? _players.OnlineCount : null, _metricReader.Pc()));
+        var pc = _metricReader.Pc();
+        bool Follows(string card) => _metricsPanel?.IsPaused(card) != true;
+        _metrics.Add(new MetricSample(DateTime.Now, Follows(MetricsPanel.Cpu) ? cpu : null, Follows(MetricsPanel.Memory) ? memory : null,
+            Follows(MetricsPanel.Players) && _server.IsRunning ? _players.OnlineCount : null, Follows(MetricsPanel.Cpu) ? pc : null));
         ShowPerformance();
     }
 
@@ -39,7 +48,7 @@ public sealed partial class MainForm
     /// <summary>The sizes of the folders, read in the background now and then while the section is shown.</summary>
     private async Task ReadStorageAsync()
     {
-        if (_readingStorage || ServerDirectory is not { } folder || !Directory.Exists(folder)) return;
+        if (_readingStorage || _metricsPanel?.IsPaused(MetricsPanel.Storage) == true || ServerDirectory is not { } folder || !Directory.Exists(folder)) return;
         if (_storage is { } known && known.Folder == folder && DateTime.Now - known.At < StorageEvery) return;
         _readingStorage = true;
         try
@@ -55,6 +64,7 @@ public sealed partial class MainForm
     private void ResetPerformance()
     {
         _metrics.Clear();
+        _metricsPanel?.Forget();
         ShowPerformance();
     }
 }

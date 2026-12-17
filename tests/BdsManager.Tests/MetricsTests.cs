@@ -113,4 +113,30 @@ public class MetricsTests
             panel.DrawToBitmap(picture, new Rectangle(0, 0, width, 400));
         }
     }
+
+    [Fact]
+    public void A_paused_card_stays_paused_and_says_when_that_changes() => OreTests.OnUiThread(() =>
+    {
+        var history = new MetricHistory();
+        history.Add(new(DateTime.Now, 12, 5e8, 3, 40));
+        using var panel = new MetricsPanel(history, TimeSpan.FromSeconds(2), [MetricsPanel.Storage, "gone"]) { Dock = System.Windows.Forms.DockStyle.None, Size = new Size(1200, 400) };
+        Assert.Equal([MetricsPanel.Storage], panel.Paused);
+        var changes = 0;
+        panel.PauseChanged += (_, _) => changes++;
+        var buttons = panel.Controls.OfType<System.Windows.Forms.Button>().ToList();
+        Assert.Equal(4, buttons.Count);
+        using var picture = new Bitmap(1200, 400);
+        Assert.True(buttons[0].Left > 0 && buttons[0].Right < buttons[1].Left);
+
+        static void Click(System.Windows.Forms.Button button) =>
+            typeof(System.Windows.Forms.Button).GetMethod("OnClick", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.Invoke(button, [EventArgs.Empty]);
+        Click(buttons[0]);
+        Assert.Equal([MetricsPanel.Cpu, MetricsPanel.Storage], panel.Paused);
+        panel.DrawToBitmap(picture, new Rectangle(0, 0, 1200, 400));
+        Click(buttons[3]);
+        Click(buttons[0]);
+        Assert.Empty(panel.Paused);
+        Assert.Equal(3, changes);
+        panel.DrawToBitmap(picture, new Rectangle(0, 0, 1200, 400));
+    });
 }

@@ -17,6 +17,8 @@ public sealed partial class MainForm
     private readonly OreButton _logFolderButton = new() { Text = T("Open Folder"), AutoSize = true };
     private readonly OreButton _logRefreshButton = new() { Text = T("Refresh"), AutoSize = true };
     private readonly Label _logSummary = new() { AutoSize = true, Margin = new Padding(3, 8, 3, 3) };
+    private readonly OreComboBox _logKeepBox = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 140, AccessibleName = T("How long log files are kept") };
+    private string _logSizes = ""; // of the file shown and of all of them
     private readonly TextBox _logFileBox = new()
     {
         Multiline = true,
@@ -69,11 +71,12 @@ public sealed partial class MainForm
 
     private OreSection BuildLogFilesGroup()
     {
-        var grid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 3 };
+        var grid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 4 };
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 220));
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         grid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         grid.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        grid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         grid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         _logFilterBox.Items.AddRange([T("Everything"), T("Server only"), T("BDS Manager only"), T("Warnings and errors")]); // as LogFilter
         _logFilterBox.SelectedIndex = 0;
@@ -83,6 +86,7 @@ public sealed partial class MainForm
             c.Anchor = AnchorStyles.Left; // centred on the line
             top.Controls.Add(c);
         }
+        SameHeight(top);
         grid.Controls.Add(top, 0, 0);
         grid.SetColumnSpan(top, 2);
         _logDays.Columns.Add(T("Day"), 110);
@@ -91,6 +95,12 @@ public sealed partial class MainForm
         grid.Controls.Add(new OreFrame(_logFileBox), 1, 1);
         grid.Controls.Add(_logSummary, 0, 2);
         grid.SetColumnSpan(_logSummary, 2);
+        _logKeepBox.Items.AddRange([T("30 days"), T("90 days"), T("1 year"), T("No limit")]); // as HistoryDays
+        ShowLogDays();
+        _logKeepBox.SelectedIndexChanged += (_, _) => SetLogDays();
+        var keep = Row(new Label { Text = T("Keep log files for"), AutoSize = true, Font = Ore.Label, Margin = new Padding(3, 3, 8, 3) }, _logKeepBox);
+        grid.Controls.Add(keep, 0, 3);
+        grid.SetColumnSpan(keep, 2);
 
         _logDays.SelectedIndexChanged += async (_, _) => { if (!_fillingLogDays && SelectedLog != null) await ReadLogAsync(toEnd: false); };
         _logDays.DoubleClick += (_, _) => OpenLogInWindows();
@@ -103,6 +113,27 @@ public sealed partial class MainForm
         var group = Group(T("Log files"), grid);
         group.AutoSize = false; // fills the page
         return group;
+    }
+
+    private void ShowLogDays() => _logKeepBox.SelectedIndex = Math.Max(0, Array.IndexOf(HistoryDays, _settings.LogDays));
+
+    private void SetLogDays()
+    {
+        if (_logKeepBox.SelectedIndex < 0 || HistoryDays[_logKeepBox.SelectedIndex] is var days && days == _settings.LogDays) return;
+        var count = 0;
+        try { count = _activityLog.OlderThan(days).Count; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        if (count > 0 && Ask(T($"{count} log file(s) are older than that and will be deleted.\n\nDelete them?"), MessageBoxIcon.Warning) != DialogResult.Yes)
+        {
+            ShowLogDays();
+            return;
+        }
+        _settings.LogDays = _activityLog.DaysToKeep = days;
+        SaveSettings();
+        try { _activityLog.Prune(); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Log($"Older log files could not be deleted: {ex.Message}"); }
+        Log((days == 0 ? "Log files are kept without a limit." : $"Log files are kept for {days} days.") + (count > 0 ? $" Deleted {count} older file(s)." : ""));
+        RefreshLogsPage();
     }
 
     private LogDay? SelectedLog => _logDays.SelectedItems.Count > 0 ? (LogDay)_logDays.SelectedItems[0].Tag! : null;
@@ -127,6 +158,8 @@ public sealed partial class MainForm
         _logDays.FitColumns();
         _logDays.EndUpdate();
         _fillingLogDays = false;
+        var (files, total) = (days.Count, FormatSize(days.Sum(d => d.Size)));
+        _logSizes = files == 0 ? "" : T($"all {files} log file(s): {total}");
         await ReadLogAsync(toEnd: SelectedLog?.Day == DateTime.Today); // today's newest lines are the interesting ones
     }
 
@@ -155,8 +188,10 @@ public sealed partial class MainForm
         _logFileBox.Text = string.Join(Environment.NewLine, shown);
         _logFileBox.SelectionStart = toEnd ? _logFileBox.TextLength : 0;
         _logFileBox.ScrollToCaret();
+        var size = FormatSize(SelectedLog?.Size ?? 0);
         _logSummary.Text = (lines.Count == _logLines.Length ? T($"{lines.Count} line(s)") : T($"{lines.Count} of {_logLines.Length} lines")) +
-            (shown.Count < lines.Count ? " · " + T($"the last {MaxLogLinesShown} are shown, Open in Windows has them all") : "");
+            (shown.Count < lines.Count ? " · " + T($"the last {MaxLogLinesShown} are shown, Open in Windows has them all") : "") +
+            (SelectedLog != null ? " · " + T($"this file: {size}") : "") + (_logSizes.Length > 0 ? " · " + _logSizes : "");
     }
 
     /// <summary>Opens the file in the program Windows uses for .log files.</summary>

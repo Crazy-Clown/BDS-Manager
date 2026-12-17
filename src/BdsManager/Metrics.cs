@@ -28,6 +28,13 @@ public sealed class MetricHistory
 
     public void Clear() => _samples.Clear();
 
+    public MetricHistory Copy()
+    {
+        var copy = new MetricHistory();
+        copy._samples.AddRange(_samples);
+        return copy;
+    }
+
     /// <summary>
     /// The highest value in each of <paramref name="columns"/> equal parts of the last minutes, oldest first; null where
     /// nothing is known. Parts between two samples take the one before, so there are no holes in a wide graph.

@@ -3,7 +3,7 @@ namespace BdsManager;
 // Permissions page: the allowlist switch and the players list, with their permissions and who is on the allowlist.
 public sealed partial class MainForm : IPlayerListHost
 {
-    private readonly Label _allowlistDot = new() { Text = "■", AutoSize = true, Margin = new Padding(3, 3, 0, 0) }; // like the server's status in the sidebar
+    private readonly Label _allowlistDot = new() { Text = "■", AutoSize = true, Margin = new Padding(3, 0, 0, 3) }; // like the server's status in the sidebar; level with the text
     private readonly OreCheckBox _allowlistSwitch = new() { AutoSize = true, Switch = true, AutoCheck = false }; // changes once server.properties is written
     private readonly Label _allowlistSummary = PlainLabel("");
     private readonly OreCheckBox _playersPerWorldBox = new() { Text = T("Separate allowlist and permissions for each world"), AutoSize = true, Switch = true, Margin = new Padding(3, 10, 3, 3) };

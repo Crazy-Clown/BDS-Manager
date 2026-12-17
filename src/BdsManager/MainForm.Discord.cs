@@ -1,6 +1,6 @@
 namespace BdsManager;
 
-// "Discord notifications" on the Server page: posts what happens with the server in a channel of the user's own Discord
+// "Discord Webhook Integration" on the Server page: posts what happens with the server in a channel of the user's own Discord
 // server, through a webhook. Each instance has its own. Messages never have IP addresses, XUIDs or folders in them.
 public sealed partial class MainForm
 {
@@ -12,7 +12,7 @@ public sealed partial class MainForm
     private readonly OreButton _discordSetUpButton = new() { AutoSize = true };
     private readonly OreButton _discordTestButton = new() { Text = T("Send Test Message"), AutoSize = true };
     private readonly OreButton _discordRemoveButton = new() { Text = T("Disconnect Discord"), AutoSize = true };
-    private readonly OreCheckBox _discordEnabledBox = KeepRunningSwitch(T("Post messages on Discord"));
+    private readonly OreCheckBox _discordEnabledBox = KeepRunningSwitch(T("Enable module"));
     private readonly OreCheckBox _discordStartStopBox = KeepRunningSwitch(T("Server start and stop"));
     private readonly OreCheckBox _discordCrashBox = KeepRunningSwitch(T("Crashes"));
     private readonly OreCheckBox _discordPlayersBox = KeepRunningSwitch(T("Players joining and leaving"));
@@ -40,6 +40,7 @@ public sealed partial class MainForm
     {
         var grid = Grid(1);
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        grid.Controls.Add(new Label { Text = T("Configure a Discord channel to receive various supported BDS Manager notifications."), AutoSize = true, Margin = new Padding(4, 4, 4, 2) });
         grid.Controls.Add(_discordStatus);
         grid.Controls.Add(Row(_discordSetUpButton, _discordTestButton, _discordRemoveButton));
         grid.Controls.Add(Row(_discordEnabledBox));
@@ -61,7 +62,7 @@ public sealed partial class MainForm
         _discordSetUpButton.Click += async (_, _) => await SetUpDiscordAsync();
         _discordTestButton.Click += async (_, _) => await TestDiscordAsync(_settings.Discord.ReadAddress());
         _discordRemoveButton.Click += (_, _) => DisconnectDiscord();
-        return Group(T("Discord notifications"), grid);
+        return Group(T("Discord Webhook Integration"), grid);
     }
 
     // ───────────────────────────── The settings ─────────────────────────────
@@ -91,7 +92,8 @@ public sealed partial class MainForm
             : ready && !discord.Enabled ? T("Paused. Nothing is posted until you switch this on again; the webhook and your choices are kept.")
             : ready ? T("Connected. Messages about this server are posted in the Discord channel you chose.")
             : unreadable ? T("The webhook address was saved on another PC or by another Windows user, so it can't be read here. Set up Discord again.")
-            : T("Posts what happens with this server in a channel of your own Discord server. Messages only go out: nothing can be controlled from Discord.");
+            : "";
+        _discordStatus.Visible = _discordStatus.Text.Length > 0;
         _discordSetUpButton.Text = ready ? T("Change Webhook…") : T("Set Up Discord…");
         _discordSetUpButton.Kind = ready ? ButtonKind.Secondary : ButtonKind.Primary;
         _discordSetUpButton.Enabled = _settings.CurrentInstance != null && !_discordTesting;
@@ -134,7 +136,7 @@ public sealed partial class MainForm
             var save = new TaskDialogButton(T("Save and Send Test Message")); // a button belongs to one question only
             var answer = Prompt.Show(this, new TaskDialogPage
             {
-                Heading = T("Set up Discord notifications"),
+                Heading = T("Set up Discord Webhook Integration"),
                 Text = T("In Discord, on a PC or in a browser:\n\n" +
                          "1. Point at the channel for the messages and click its gear (Edit Channel).\n" +
                          "2. Click Integrations, then Webhooks, then New Webhook.\n" +
@@ -342,9 +344,8 @@ public sealed partial class MainForm
         var page = new TaskDialogPage
         {
             Heading = T("Announce something"),
-            Text = inGame && address != null ? T("Where should it appear?")
-                : inGame ? T("It appears in the game chat. To post it on Discord too, set up Discord on the Server page or switch it on there.")
-                : T("It is posted on Discord. The server isn't running, so it can't appear in the game chat."),
+            Text = T("This message will be posted within the in-game server chat, and also to your Discord Channel if your Discord Webhook Integration is set up.") +
+                (inGame ? "" : "\n\n" + T("The server isn't running, so it can't appear in the game chat now.")),
             Buttons = { send, TaskDialogButton.Cancel },
             DefaultButton = send,
             AllowCancel = true,

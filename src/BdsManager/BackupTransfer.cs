@@ -339,7 +339,7 @@ public static class BackupTransfer
         }
     }
 
-    private static void CheckSpace(string folder, long needed)
+    internal static void CheckSpace(string folder, long needed)
     {
         DriveInfo drive;
         try { drive = new DriveInfo(Path.GetFullPath(folder)); }

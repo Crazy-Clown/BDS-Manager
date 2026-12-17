@@ -7,14 +7,14 @@ namespace BdsManager;
 internal sealed class MetricsPanel : Control
 {
     // One colour for each thing, checked for colour blindness and contrast on the dark cards.
-    private static readonly Color CpuColour = Color.FromArgb(0x33, 0x8C, 0xED);
-    private static readonly Color MemoryColour = Color.FromArgb(0xE7, 0x66, 0x24);
-    private static readonly Color PlayersColour = Color.FromArgb(0x00, 0xA8, 0x88);
+    public static readonly Color CpuColour = Color.FromArgb(0x33, 0x8C, 0xED);
+    public static readonly Color MemoryColour = Color.FromArgb(0xE7, 0x66, 0x24);
+    public static readonly Color PlayersColour = Color.FromArgb(0x00, 0xA8, 0x88);
     private static readonly Color WorldsColour = Color.FromArgb(0xD2, 0x8E, 0x05);
     private static readonly Color BackupsColour = Color.FromArgb(0xE2, 0x4D, 0x8B);
-    private static readonly Color ServerColour = Color.FromArgb(0x98, 0x87, 0xEF);
+    public static readonly Color ServerColour = Color.FromArgb(0x98, 0x87, 0xEF);
 
-    private const int CardHeight = 166, Gap = 8, LeastCard = 168; // at 100% scaling
+    private const int CardHeight = 166, Gap = 8, LeastCard = 168, ButtonSize = 24; // at 100% scaling
     private const double Full = 0.9;                              // a bar this full gets a warning
     private const TextFormatFlags Line = TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis | TextFormatFlags.VerticalCenter;
 
@@ -23,13 +23,98 @@ internal sealed class MetricsPanel : Control
     private readonly List<(Rectangle Graph, Func<MetricSample, double?> Value, Func<double, string> Text, double Top)> _graphs = [];
     private Point? _mouse;
 
-    public MetricsPanel(MetricHistory history, TimeSpan between)
+    // The cards, in order; also how the paused ones are saved.
+    public const string Cpu = "cpu", Memory = "memory", Players = "players", Storage = "storage";
+    private static readonly string[] Cards = [Cpu, Memory, Players, Storage];
+    private readonly PauseButton[] _buttons;
+    private readonly ToolTip _tips = Ore.NewToolTip();
+    private readonly HashSet<string> _paused;
+
+    /// <summary>What a paused card goes on showing.</summary>
+    private sealed record Snapshot(MetricHistory History, DateTime At, (long Total, long Available)? Memory);
+    private readonly Dictionary<string, Snapshot> _snapshots = [];
+
+    /// <summary>The user paused a card or resumed it.</summary>
+    public event EventHandler? PauseChanged;
+
+    public IEnumerable<string> Paused => Cards.Where(_paused.Contains);
+
+    public bool IsPaused(string card) => _paused.Contains(card);
+
+    public MetricsPanel(MetricHistory history, TimeSpan between, IEnumerable<string>? paused = null)
     {
+        _paused = [.. (paused ?? []).Where(Cards.Contains)];
+        _buttons = [.. Cards.Select((card, i) =>
+        {
+            var button = new PauseButton { TabIndex = i };
+            button.Click += (_, _) => SetPaused(card, !IsPaused(card));
+            return button;
+        })];
+        Controls.AddRange(_buttons); // laid out as soon as they are added, so all of them have to be there
+        NameButtons();
         (_history, _between) = (history, between);
         SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
         SetStyle(ControlStyles.Selectable, false);
         Dock = DockStyle.Fill;
         AccessibleRole = AccessibleRole.Chart;
+    }
+
+    private void SetPaused(string card, bool paused)
+    {
+        if (!paused)
+        {
+            _paused.Remove(card);
+            _snapshots.Remove(card);
+        }
+        else if (_paused.Add(card)) _snapshots[card] = new Snapshot(_history.Copy(), DateTime.Now, MemoryNow());
+        NameButtons();
+        Invalidate();
+        PauseChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>Another instance was opened: paused cards stay paused, but no longer show the last one.</summary>
+    public void Forget() => _snapshots.Clear();
+
+    private static (long Total, long Available)? MemoryNow() => SystemSummary.Memory() is var (total, available) && total > 0 ? (total, available) : null;
+
+    private void NameButtons()
+    {
+        string[] names = [T("Processor"), T("Memory"), T("Players"), T("Storage")];
+        for (var i = 0; i < Cards.Length; i++)
+        {
+            var (button, name, paused) = (_buttons[i], names[i], IsPaused(Cards[i]));
+            button.Paused = paused;
+            button.AccessibleName = paused ? T($"Resume monitoring: {name}") : T($"Pause monitoring: {name}");
+            _tips.SetToolTip(button, paused ? T("Resume monitoring") : T("Pause monitoring"));
+        }
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            Ore.ToolTips.Remove(_tips);
+            _tips.Dispose();
+        }
+        base.Dispose(disposing);
+    }
+
+    private Rectangle CardAt(int i)
+    {
+        var columns = CardsPerRow(Width);
+        var left = U(2);
+        var width = (Width - 2 * left - (columns - 1) * U(Gap)) / columns;
+        return new(left + i % columns * (width + U(Gap)), U(4) + i / columns * (U(CardHeight) + U(Gap)), width, U(CardHeight));
+    }
+
+    protected override void OnLayout(LayoutEventArgs e)
+    {
+        base.OnLayout(e);
+        for (var i = 0; i < _buttons.Length; i++)
+        {
+            var card = CardAt(i);
+            _buttons[i].SetBounds(card.Right - U(ButtonSize + 7), card.Y + U(9), U(ButtonSize), U(ButtonSize));
+        }
     }
 
     private int? _maxPlayers;
@@ -60,35 +145,55 @@ internal sealed class MetricsPanel : Control
         var g = e.Graphics;
         g.Clear(Parent?.BackColor ?? Ore.Panel);
         _graphs.Clear();
-        var latest = _history.Latest;
-        var memory = SystemSummary.Memory();
-        var columns = CardsPerRow(Width);
-        var left = U(2);
-        var width = (Width - 2 * left - (columns - 1) * U(Gap)) / columns;
-        Rectangle Card(int i) => new(left + i % columns * (width + U(Gap)), U(4) + i / columns * (U(CardHeight) + U(Gap)), width, U(CardHeight));
+        Rectangle Card(int i) => CardAt(i);
+        Snapshot Seen(string card) => !IsPaused(card) ? new Snapshot(_history, DateTime.Now, MemoryNow())
+            : _snapshots.TryGetValue(card, out var then) ? then : new Snapshot(new MetricHistory(), DateTime.Now, null);
 
-        var none = _running ? "…" : "—";
-        Graph(g, Card(0), T("Processor"), CpuColour, latest?.ServerCpu is { } cpu ? Percent(cpu) : none, s => s.ServerCpu, Percent, 10, 100);
-        var busy = latest?.PcCpu is { } pc ? Percent(pc) : "…";
+        string None(string card) => _running && !IsPaused(card) ? "…" : "—";
+        var latest = Seen(Cpu).History.Latest;
+        Graph(g, Card(0), T("Processor"), CpuColour, latest?.ServerCpu is { } cpu ? Percent(cpu) : None(Cpu), Seen(Cpu), s => s.ServerCpu, Percent, 10, 100);
+        var busy = latest?.PcCpu is { } pc ? Percent(pc) : IsPaused(Cpu) ? "—" : "…";
         Meter(g, Card(0), T($"Whole PC: {busy}"), (latest?.PcCpu ?? 0) / 100, warn: false, CpuColour);
 
-        Graph(g, Card(1), T("Memory"), MemoryColour, latest?.ServerMemory is { } bytes ? SystemSummary.FormatBytes((long)bytes) : none,
+        var memory = Seen(Memory);
+        latest = memory.History.Latest;
+        Graph(g, Card(1), T("Memory"), MemoryColour, latest?.ServerMemory is { } bytes ? SystemSummary.FormatBytes((long)bytes) : None(Memory), memory,
             s => s.ServerMemory / (1 << 20), v => SystemSummary.FormatBytes((long)(v * (1 << 20))), 100, double.MaxValue);
-        if (memory is var (total, available) && total > 0)
+        if (memory.Memory is var (total, available))
         {
             var (used, size) = (SystemSummary.FormatBytes(total - available), SystemSummary.FormatBytes(total));
             Meter(g, Card(1), T($"Whole PC: {used} of {size}"), (double)(total - available) / total, warn: true, MemoryColour);
         }
 
-        var most = $"{_history.Samples.Max(s => s.Players) ?? 0:0}";
-        Graph(g, Card(2), T("Players"), PlayersColour, latest?.Players is { } players ? $"{players:0}" + (_maxPlayers is { } max ? $" / {max}" : "") : none,
+        var players = Seen(Players);
+        latest = players.History.Latest;
+        var most = $"{players.History.Samples.Max(s => s.Players) ?? 0:0}";
+        Graph(g, Card(2), T("Players"), PlayersColour, latest?.Players is { } online ? $"{online:0}" + (_maxPlayers is { } max ? $" / {max}" : "") : None(Players), players,
             s => s.Players, v => $"{v:0}", Math.Max(2, Math.Min(_maxPlayers ?? 4, 4)), double.MaxValue);
         Meter(g, Card(2), T($"Most at once: {most}"), _maxPlayers is > 0 and var limit ? (latest?.Players ?? 0) / limit : 0, warn: false, PlayersColour);
 
-        Storage(g, Card(3));
+        DrawStorage(g, Card(3));
         Hover(g);
-        AccessibleName = $"{T("Processor")}: {(latest?.ServerCpu is { } c ? Percent(c) : none)}. {T("Memory")}: {(latest?.ServerMemory is { } m ? SystemSummary.FormatBytes((long)m) : none)}. " +
-                         $"{T("Players")}: {(latest?.Players is { } p ? $"{p:0}" : none)}.";
+        for (var i = 0; i < Cards.Length; i++)
+            if (IsPaused(Cards[i])) Overlay(g, Card(i));
+        latest = _history.Latest;
+        AccessibleName = $"{T("Processor")}: {(latest?.ServerCpu is { } c ? Percent(c) : None(Cpu))}. {T("Memory")}: {(latest?.ServerMemory is { } m ? SystemSummary.FormatBytes((long)m) : None(Memory))}. " +
+                         $"{T("Players")}: {(latest?.Players is { } p ? $"{p:0}" : None(Players))}.";
+    }
+
+    /// <summary>Dims a paused card and says so across it.</summary>
+    private void Overlay(Graphics g, Rectangle card)
+    {
+        var t = U(1);
+        Ore.Fill(g, Color.FromArgb(165, Ore.FieldShade), card.X + t, card.Y + U(3), card.Width - 2 * t, card.Height - U(3) - t);
+        var text = T("Paused");
+        var words = TextRenderer.MeasureText(text, Ore.Title, Size.Empty, TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix).Width;
+        var sign = U(22);
+        var plate = new Rectangle(card.X + (card.Width - words - sign - U(20)) / 2, card.Y + U(72), words + sign + U(20), U(38));
+        Ore.Fill(g, Ore.Page, plate);
+        Ore.Frame(g, Ore.Outline, plate, U(2));
+        Ore.Glyph(g, PauseButton.PauseSign, Ore.Text, new Rectangle(plate.X + U(8), plate.Y, sign, plate.Height), Math.Max(1, U(2)));
+        Ore.DrawText(g, text, Ore.Title, new Rectangle(plate.X + U(10) + sign, plate.Y, words, plate.Height), Ore.Text, TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.VerticalCenter);
     }
 
     private static string Percent(double value) => value is > 0 and < 10 ? $"{value:0.0} %" : $"{value:0} %";
@@ -99,19 +204,19 @@ internal sealed class MetricsPanel : Control
         Ore.Fill(g, colour, card.X, card.Y, card.Width, U(3));
         Ore.Frame(g, Ore.Outline, card, U(1));
         var inside = new Rectangle(card.X + U(10), card.Y + U(8), card.Width - U(20), card.Height - U(16));
-        Ore.DrawText(g, title, Ore.Label, new Rectangle(inside.X, inside.Y, inside.Width, U(20)), Ore.Muted, Line);
-        Ore.DrawText(g, value, Ore.Heading, new Rectangle(inside.X, inside.Y + U(20), inside.Width, U(26)), Ore.Text, Line);
+        Ore.DrawText(g, title, Ore.Label, new Rectangle(inside.X, inside.Y, inside.Width - U(ButtonSize), U(20)), Ore.Muted, Line);
+        Ore.DrawText(g, value, Ore.Heading, new Rectangle(inside.X, inside.Y + U(20), inside.Width - U(ButtonSize), U(26)), Ore.Text, Line);
         return inside;
     }
 
-    private void Graph(Graphics g, Rectangle card, string title, Color colour, string value, Func<MetricSample, double?> read, Func<double, string> text, double least, double highest)
+    private void Graph(Graphics g, Rectangle card, string title, Color colour, string value, Snapshot seen, Func<MetricSample, double?> read, Func<double, string> text, double least, double highest)
     {
         var inside = Frame(g, card, title, colour, value);
         var area = new Rectangle(inside.X, inside.Y + U(50), inside.Width, U(60));
         var dot = Math.Max(2, U(3)); // blocks, like everything else here
-        var values = _history.Columns(area.Width / dot, DateTime.Now, read, _between * 1.5);
+        var values = seen.History.Columns(area.Width / dot, seen.At, read, _between * 1.5);
         var top = Math.Min(highest, MetricHistory.NiceTop(values.Max() ?? 0, least));
-        _graphs.Add((area, read, text, top));
+        if (seen.History == _history) _graphs.Add((area, read, text, top)); // not for a paused one
 
         Ore.Fill(g, Ore.Row, area.X, area.Y, area.Width, U(1));
         Ore.Fill(g, Ore.Row, area.X, area.Y + area.Height / 2, area.Width, U(1));
@@ -140,9 +245,9 @@ internal sealed class MetricsPanel : Control
         Ore.Fill(g, full ? Ore.Orange : colour, bar.X, bar.Y, (int)Math.Round(bar.Width * share), bar.Height);
     }
 
-    private void Storage(Graphics g, Rectangle card)
+    private void DrawStorage(Graphics g, Rectangle card)
     {
-        var inside = Frame(g, card, T("Storage"), WorldsColour, _storage is { } s ? SystemSummary.FormatBytes(s.Total) : "…");
+        var inside = Frame(g, card, T("Storage"), WorldsColour, _storage is { } s ? SystemSummary.FormatBytes(s.Total) : IsPaused(Storage) ? "—" : "…");
         if (_storage is not { } use) return;
         (string Name, long Size, Color Colour)[] parts = [(T("Worlds"), use.Worlds, WorldsColour), (T("Backups"), use.Backups, BackupsColour), (T("Server"), use.Server, ServerColour)];
 
@@ -172,6 +277,35 @@ internal sealed class MetricsPanel : Control
         }
         var (drive, free) = (use.Drive, SystemSummary.FormatBytes(use.DriveFree));
         Meter(g, card, T($"Drive {drive} {free} free"), use.DriveSize > 0 ? 1 - (double)use.DriveFree / use.DriveSize : 0, warn: true, Ore.Muted);
+    }
+
+    /// <summary>The little button in the corner of a card: pause, or play while it is paused.</summary>
+    private sealed class PauseButton : Button
+    {
+        public static readonly string[] PauseSign = ["## ##", "## ##", "## ##", "## ##", "## ##", "## ##"];
+        private static readonly string[] PlaySign = ["#    ", "###  ", "#### ", "#### ", "###  ", "#    "];
+        private bool _hover;
+
+        public PauseButton()
+        {
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
+            FlatStyle = FlatStyle.Flat;
+            Cursor = Cursors.Hand;
+        }
+
+        [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+        public bool Paused { get; set { field = value; Invalidate(); } }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var (g, t) = (e.Graphics, LogicalToDeviceUnits(2));
+            Ore.Fill(g, Paused ? _hover ? Ore.GreenHover.Face : Ore.GreenSkin.Face : _hover ? Ore.PanelHover : Ore.Panel, ClientRectangle);
+            Ore.Frame(g, Focused && KeyboardFocus.Shown ? Color.White : Ore.Outline, ClientRectangle, Math.Max(1, t / 2));
+            Ore.Glyph(g, Paused ? PlaySign : PauseSign, Color.White, ClientRectangle, t);
+        }
+
+        protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { _hover = false; Invalidate(); base.OnMouseLeave(e); }
     }
 
     /// <summary>The value at the mouse: a line through the graph, and what it was then.</summary>

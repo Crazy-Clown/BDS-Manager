@@ -1,6 +1,6 @@
 namespace BdsManager;
 
-// The sections of the Server page that fold in and out. Most are folded in until the user opens them, and BDS Manager
+// The sections of the Server and About pages that fold in and out. Most are folded in until the user opens them, and BDS Manager
 // remembers which ones are open.
 public sealed partial class MainForm
 {

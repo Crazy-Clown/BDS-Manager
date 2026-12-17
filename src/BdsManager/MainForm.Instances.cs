@@ -304,13 +304,16 @@ public sealed partial class MainForm
         DetectInstalledVersion(instance.Folder) ?? (instance == _settings.CurrentInstance ? _settings : Store.ReadInstance(instance)).InstalledVersion,
         instance.Created, instance == _settings.CurrentInstance);
 
+    /// <summary>Shown at once when the window opens again, until they are measured again.</summary>
+    private readonly Dictionary<string, long> _instanceSizes = new(StringComparer.OrdinalIgnoreCase);
+
     /// <summary>The window with the instances: the open one first, then the ones opened last.</summary>
     private InstancesDialog InstancesWindow(bool manage, string? select)
     {
         FindNewInstances();
         var rows = AllInstances.OrderByDescending(i => i == _settings.CurrentInstance).ThenByDescending(i => i.LastOpened ?? DateTime.MinValue)
             .ThenBy(i => i.Name, StringComparer.CurrentCultureIgnoreCase).Select(Describe).ToList();
-        return new InstancesDialog(rows, manage, AppSettings.InstancesDirectory, _appIcon, select, ConfirmDeleteInstance);
+        return new InstancesDialog(rows, manage, AppSettings.InstancesDirectory, _appIcon, select, _instanceSizes, ConfirmDeleteInstance);
     }
 
     /// <summary>Shows Open Instance or Manage Instances until an instance is chosen to open, which is returned, or the window is closed.</summary>
@@ -341,6 +344,13 @@ public sealed partial class MainForm
                         await LocateInstanceAsync(missing, located);
                         select = missing.Folder;
                     }
+                    break;
+                case InstancesDialog.Choice.Rename:
+                    if (Instances.Find(AllInstances, folder) is { } named) RenameInstance(named);
+                    select = folder;
+                    break;
+                case InstancesDialog.Choice.Duplicate:
+                    select = Instances.Find(AllInstances, folder) is { } source && await DuplicateInstanceAsync(source) is { } copied ? copied : folder;
                     break;
                 case InstancesDialog.Choice.Add:
                     try { Store.Add(_settings, folder); }
@@ -422,6 +432,115 @@ public sealed partial class MainForm
     {
         if (_busy || _startChecking) return;
         if (await ChooseInstanceAsync(manage: true) is { } folder) await OpenInstanceAsync(folder);
+    }
+
+    // ───────────────────────────── Renaming and duplicating ─────────────────────────────
+
+    /// <summary>Asks for another name for an instance until it can be used, or the question is cancelled.</summary>
+    private void RenameInstance(Instance instance)
+    {
+        if (_busy || _startChecking) return;
+        var old = instance.Name;
+        var input = new PromptInput(T("New name:"), 80) { Text = old };
+        for (string? problem = null; ;)
+        {
+            var rename = new TaskDialogButton(T("Rename"));
+            if (Prompt.Show(this, new TaskDialogPage
+            {
+                Heading = T($"Rename the instance \"{old}\""),
+                Text = problem ?? T("Its settings, player history and backups stay with it. The server's folder on the drive keeps its name."),
+                Icon = problem == null ? TaskDialogIcon.Information : TaskDialogIcon.Warning,
+                Buttons = { rename, TaskDialogButton.Cancel },
+                DefaultButton = rename,
+                AllowCancel = true,
+            }, input) != rename) return;
+            var name = input.Text.Trim();
+            if (name == old) return;
+            if ((problem = Instances.NameProblem(AllInstances, name, instance)) != null) continue;
+            try
+            {
+                Store.Rename(_settings, instance, name);
+                if (instance == _settings.CurrentInstance)
+                {
+                    _history?.MovedTo(Store.FolderOf(instance));
+                    RefreshAll();
+                }
+                Log($"The instance \"{old}\" is called \"{name}\" now.");
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Log($"The instance \"{old}\" could not be renamed: {ex.Message}");
+                Error(T($"The instance could not be renamed.\n\n{ex.Message}"));
+            }
+            return;
+        }
+    }
+
+    /// <summary>
+    /// Copies an instance with its server, worlds and settings to a new one, which isn't opened. If it is running, it is
+    /// stopped for the copy and started again. Returns the folder of the copy; null if there is none.
+    /// </summary>
+    private async Task<string?> DuplicateInstanceAsync(Instance source)
+    {
+        if (_busy || _startChecking) return null;
+        var (name, from) = (source.Name, source.Folder);
+        if (FilesToDelete(from) is not { } parts)
+        {
+            Error(T($"\"{name}\" can't be duplicated, because its folder isn't only a server folder:\n{from}"));
+            return null;
+        }
+        string target, copyName;
+        using (var dialog = new NewInstanceDialog(AllInstances, AppSettings.InstancesDirectory, _appIcon, null,
+                   copy: new CopySource(name, source == _settings.CurrentInstance && _server.IsRunning, stop => InstanceCopy.PlanFor(from, parts, stop).Size)))
+        {
+            if (dialog.ShowDialog(this) != DialogResult.OK) return null;
+            (target, copyName) = (dialog.Folder, dialog.InstanceName);
+        }
+
+        using var cancel = new CancellationTokenSource();
+        BackupProgressForm? window = null;
+        var restart = false;
+        string? problem = null;
+        SetBusy(true);
+        try
+        {
+            SetStatus(T($"Duplicating the instance \"{name}\""), marquee: true);
+            // Looked at before the server is stopped, or it would be stopped for nothing.
+            var size = await Task.Run(() => InstanceCopy.PlanFor(from, parts).Size);
+            BackupTransfer.CheckSpace(target, size);
+            if (source == _settings.CurrentInstance && _server.IsRunning)
+            {
+                if (!await StopServerAsync(T($"Duplicating the instance \"{name}\""))) return null;
+                restart = true;
+            }
+            if (!await StopExternalServersAsync(from)) return null;
+
+            window = new BackupProgressForm(T($"Duplicating \"{name}\""), T("Preparing the copy…"), T($"The copy is called \"{copyName}\"."), _appIcon, cancel.Cancel);
+            window.Show(this);
+            await Task.Run(() => InstanceCopy.Copy(InstanceCopy.PlanFor(from, parts, cancel.Token), target, window, cancel.Token));
+            Store.Duplicate(_settings, source, target, copyName);
+            Log($"Duplicated the instance \"{name}\" as \"{copyName}\" in {target} ({SystemSummary.FormatBytes(size)}).");
+            return target;
+        }
+        catch (OperationCanceledException)
+        {
+            Log($"Duplicating the instance \"{name}\" was cancelled. Nothing of the copy was kept.");
+            return null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Log($"Duplicating the instance \"{name}\" failed: {ex.Message}");
+            problem = ex.Message;
+            return null;
+        }
+        finally
+        {
+            window?.Finish();
+            SetStatus(T("Idle"));
+            SetBusy(false);
+            if (restart && !_server.IsRunning) StartServer(interactive: false);
+            if (problem != null) Error(T($"The instance \"{name}\" could not be duplicated.\n\n{problem}"));
+        }
     }
 
     // ───────────────────────────── Deleting ─────────────────────────────

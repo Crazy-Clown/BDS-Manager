@@ -57,13 +57,18 @@ public sealed partial class MainForm
         buttonsGrid.Controls.Add(buttons, 0, 0);
 
         var page = TabWith(T("About"), OreIcons.About,
-            Group(T("Quick links"), buttonsGrid),
-            AboutGroup("BDS Manager", "Version", "Software updates", "Program", "Data folder", "Server update checks", "Administrator"),
-            AboutGroup("Bedrock Dedicated Server", "Server folder", "Server version", "Status", "Server name", "Ports", "Backups"),
-            AboutGroup("World and game", "Loaded world", "World folder", "Seed", "Last played", "Game mode", "Difficulty",
-                "Cheats", "Max players", "Allowlist", "Operators", "Default permission", "View distance"),
-            AboutGroup("Network", "Computer name", "Private IP", "Public IP", "Players connect to", "Firewall"),
-            AboutGroup("This PC", "Windows", "Processor", "Memory", "Disk space", "Running for"));
+            WithPicture(Group(T("Quick links"), buttonsGrid), OreIcons.Links),
+            WithPicture(AboutGroup("BDS Manager", "Version", "Software updates", "Program", "Data folder", "Server update checks", "Administrator"), OreIcons.About),
+            Foldable("about-server", AboutGroup("Bedrock Dedicated Server", "Server folder", "Server version", "Status", "Server name", "Ports", "Backups"), OreIcons.Server),
+            Foldable("about-world", AboutGroup("World and game", "Loaded world", "World folder", "Seed", "Last played", "Game mode", "Difficulty",
+                "Cheats", "Max players", "Allowlist", "Operators", "Default permission", "View distance"), OreIcons.Worlds),
+            Foldable("about-network", AboutGroup("Network", "Computer name", "Private IP", "Public IP", "Players connect to", "Firewall"), OreIcons.PublicAccess),
+            Foldable("about-pc", AboutGroup("This PC", "Windows", "Processor", "Memory", "Disk space", "Running for"), OreIcons.ThisPc));
+        static OreSection WithPicture(OreSection section, string[] picture)
+        {
+            section.Picture = picture;
+            return section;
+        }
 
         _aboutOpenServerButton.Click += (_, _) => OpenServerFolder();
         _aboutOpenWorldButton.Click += (_, _) => OpenActiveWorldFolder();

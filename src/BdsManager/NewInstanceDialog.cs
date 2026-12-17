@@ -1,6 +1,10 @@
 namespace BdsManager;
 
-/// <summary>Asks for the name, version and place of a new instance.</summary>
+/// <summary>The instance that is duplicated.</summary>
+/// <param name="Size">Measures what is copied; called in the background.</param>
+internal sealed record CopySource(string Name, bool Running, Func<CancellationToken, long> Size);
+
+/// <summary>Asks for the name, version and place of a new instance, or for the name and place of a copy of one.</summary>
 internal sealed class NewInstanceDialog : OreForm
 {
     private readonly IReadOnlyCollection<Instance> _all;
@@ -11,7 +15,11 @@ internal sealed class NewInstanceDialog : OreForm
     private readonly Label _path = new() { AutoSize = true, MaximumSize = new Size(560, 0), UseMnemonic = false, Margin = new Padding(3, 2, 3, 6) };
     private readonly Label _problem = new() { AutoSize = true, MaximumSize = new Size(600, 0), UseMnemonic = false, ForeColor = Ore.Red, Margin = new Padding(6, 6, 3, 0) };
     private readonly OreButton _create = new() { Text = T("Create Instance"), AutoSize = true, Kind = ButtonKind.Primary };
+    private readonly Label _size = new() { AutoSize = true, MaximumSize = new Size(560, 0), UseMnemonic = false, ForeColor = Ore.Muted, Margin = new Padding(3, 6, 3, 2) };
+    private readonly CancellationTokenSource _closed = new();
+    private readonly CopySource? _copy;
     private string _place;
+    private long? _bytes;
 
     public string InstanceName => _name.Text.Trim();
     public string Folder => Path.Combine(_place, InstanceName);
@@ -22,14 +30,16 @@ internal sealed class NewInstanceDialog : OreForm
 
     /// <param name="current">The name of the instance that is open, if any.</param>
     /// <param name="forWorld">A world of Minecraft Preview that is to be imported into the new instance: then it has to be a Preview server.</param>
-    public NewInstanceDialog(IReadOnlyCollection<Instance> all, string instancesFolder, Icon icon, string? current, string? forWorld = null)
+    /// <param name="copy">The instance to duplicate, instead of installing a new server.</param>
+    public NewInstanceDialog(IReadOnlyCollection<Instance> all, string instancesFolder, Icon icon, string? current, string? forWorld = null, CopySource? copy = null)
     {
+        _copy = copy;
         _all = all;
         _place = _instancesFolder = instancesFolder;
         SuspendLayout();
         AutoScaleDimensions = new SizeF(96F, 96F);
         AutoScaleMode = AutoScaleMode.Dpi;
-        Text = T("New Instance");
+        Text = copy == null ? T("New Instance") : T("Duplicate Instance");
         Icon = icon;
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = MinimizeBox = ShowInTaskbar = false;
@@ -37,7 +47,7 @@ internal sealed class NewInstanceDialog : OreForm
         AutoSize = true;
         AutoSizeMode = AutoSizeMode.GrowAndShrink;
 
-        _name.Text = Instances.SuggestName(all, instancesFolder);
+        _name.Text = copy == null ? Instances.SuggestName(all, instancesFolder) : Instances.SuggestCopyName(all, copy.Name, instancesFolder);
         _preview.Checked = forWorld != null;
         _release.Checked = forWorld == null;
         _release.Enabled = forWorld == null;
@@ -48,15 +58,21 @@ internal sealed class NewInstanceDialog : OreForm
         if (forWorld != null)
             stack.Controls.Add(Note(T($"\"{forWorld}\" needs a Preview server. BDS Manager creates one as a new instance, opens it and then shows the import again."), new Padding(6, 0, 3, 10)));
         stack.Controls.Add(Section(T("Instance name"), _name));
-        stack.Controls.Add(Section(T("Version"), _release, _preview));
-        stack.Controls.Add(Section(T("Installed in this folder"), _path, change));
-        stack.Controls.Add(Note(T("BDS Manager downloads the latest version from minecraft.net, sets it up and opens it. Its worlds, settings, permissions and backups are separate from those of your other instances.") +
+        if (copy == null) stack.Controls.Add(Section(T("Version"), _release, _preview));
+        stack.Controls.Add(copy == null ? Section(T("Installed in this folder"), _path, change) : Section(T("Copied to this folder"), _path, change, _size));
+        if (copy is { Name: var original })
+        {
+            _create.Text = T("Duplicate Instance");
+            stack.Controls.Add(Note(T($"\"{original}\" is copied with its server files, worlds, add-ons and settings. Its backups and player history are not copied, and the Discord Webhook Integration is not set up in the copy.") +
+                (copy.Running ? " " + T($"\"{original}\" is running: it is stopped safely first and started again afterwards.") : ""), new Padding(6, 6, 3, 0)));
+        }
+        else stack.Controls.Add(Note(T("BDS Manager downloads the latest version from minecraft.net, sets it up and opens it. Its worlds, settings, permissions and backups are separate from those of your other instances.") +
             (current == null ? "" : " " + T($"\"{current}\" stays as it is. It is stopped first if it's running, because BDS Manager runs one server at a time.")), new Padding(6, 6, 3, 0)));
-        stack.Controls.Add(Note(T("During the set-up, Windows asks whether Windows PowerShell may make changes. That is BDS Manager setting the Windows Firewall rules, so players can connect to the new server."), new Padding(6, 8, 3, 0)));
+        if (copy == null) stack.Controls.Add(Note(T("During the set-up, Windows asks whether Windows PowerShell may make changes. That is BDS Manager setting the Windows Firewall rules, so players can connect to the new server."), new Padding(6, 8, 3, 0)));
         stack.Controls.Add(_problem);
 
         var cancel = new OreButton { Text = T("Cancel"), AutoSize = true, DialogResult = DialogResult.Cancel };
-        var existing = new OreButton { Text = T("Open Existing…"), AutoSize = true, Visible = forWorld == null, AccessibleDescription = T("Open a server you already have instead") };
+        var existing = new OreButton { Text = T("Open Existing…"), AutoSize = true, Visible = forWorld == null && copy == null, AccessibleDescription = T("Open a server you already have instead") };
         existing.Click += (_, _) =>
         {
             OpenExisting = true;
@@ -108,6 +124,53 @@ internal sealed class NewInstanceDialog : OreForm
         _problem.Text = problem ?? "";
         _problem.Visible = problem != null;
         _create.Enabled = problem == null;
+        if (_copy != null) ShowSize();
+    }
+
+    /// <summary>How much is copied, and how much room there is for it.</summary>
+    private void ShowSize()
+    {
+        if (_bytes is not { } bytes)
+        {
+            _size.Text = T("Measuring its size…");
+            return;
+        }
+        var size = SystemSummary.FormatBytes(bytes);
+        try
+        {
+            var drive = new DriveInfo(Path.GetPathRoot(Path.GetFullPath(_place))!);
+            if (drive.IsReady)
+            {
+                var (free, letter) = (SystemSummary.FormatBytes(drive.AvailableFreeSpace), drive.Name.TrimEnd('\\'));
+                _size.Text = T($"{size} to copy, {free} free on {letter}");
+                _size.ForeColor = drive.AvailableFreeSpace < bytes ? Ore.Red : Ore.Muted;
+                return;
+            }
+        }
+        catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException) { } // a network folder
+        _size.Text = T($"{size} to copy");
+        _size.ForeColor = Ore.Muted;
+    }
+
+    private async void MeasureCopy(CopySource copy)
+    {
+        try
+        {
+            var bytes = await Task.Run(() => copy.Size(_closed.Token), _closed.Token);
+            if (IsDisposed) return;
+            _bytes = bytes;
+            ShowSize();
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or IOException or UnauthorizedAccessException)
+        {
+            if (!IsDisposed && !_closed.IsCancellationRequested) _size.Text = ""; // copying it says what is wrong
+        }
+    }
+
+    protected override void OnFormClosed(FormClosedEventArgs e)
+    {
+        _closed.Cancel();
+        base.OnFormClosed(e);
     }
 
     private void ChoosePlace()
@@ -136,5 +199,6 @@ internal sealed class NewInstanceDialog : OreForm
     {
         base.OnLoad(e);
         WindowPlacement.Center(this); // over BDS Manager, or mid-screen when it's in the tray
+        if (_copy != null) MeasureCopy(_copy);
     }
 }

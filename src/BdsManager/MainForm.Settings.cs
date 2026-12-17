@@ -1,6 +1,6 @@
 namespace BdsManager;
 
-// "Core server settings" on the Server page: says that updates keep them, and restores or resets them when asked. Also keeps each world's
+// "Reset Server Configurations" on the Server page: says that updates keep them, and restores or resets them when asked. Also keeps each world's
 // own gameplay settings (see WorldSettings).
 public sealed partial class MainForm
 {
@@ -30,7 +30,7 @@ public sealed partial class MainForm
 
         _resetSettingsButton.Click += async (_, _) => await ResetSettingsAsync();
         _restoreSettingsButton.Click += async (_, _) => await RestoreSettingsAsync();
-        return Group(T("Core server settings"), grid);
+        return Group(T("Reset Server Configurations"), grid);
     }
 
     private void OpenSettingsBackups()

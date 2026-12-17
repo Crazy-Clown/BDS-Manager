@@ -254,7 +254,28 @@ internal sealed class OreComboBox : ComboBox
     private void ScaleItems()
     {
         if (IsHandleCreated && ItemHeight != U(RowUnits)) ItemHeight = U(RowUnits);
+        FitBox();
         PlaceEdit();
+    }
+
+    private int _boxHeight;
+
+    /// <summary>Makes the box itself this high, to match what is beside it. The rows of its list stay as they are.</summary>
+    public void SetBoxHeight(int height)
+    {
+        if (_boxHeight == height) return;
+        _boxHeight = height;
+        Height = height; // for the layout of the line it is on; the box itself follows only with the message
+        FitBox();
+        Parent?.PerformLayout(this, nameof(Height));
+    }
+
+    private void FitBox()
+    {
+        const int setItemHeight = 0x0153, theBox = -1;
+        if (!IsHandleCreated || _boxHeight == 0 || Height == _boxHeight) return;
+        var around = Height - (int)SendMessage(Handle, 0x0154, theBox, 0); // CB_GETITEMHEIGHT
+        _ = SendMessage(Handle, setItemHeight, theBox, _boxHeight - around);
     }
 
     protected override void OnHandleCreated(EventArgs e)
@@ -421,6 +442,12 @@ internal sealed class OreComboBox : ComboBox
         var r = e.Bounds;
         Ore.Fill(e.Graphics, (e.State & DrawItemState.Selected) != 0 ? Ore.HeaderLip : Ore.ListItem, r);
         Ore.Fill(e.Graphics, Ore.HeaderLip, r.X, r.Bottom - 1, r.Width, 1);
+        // The frame of the open list.
+        var t = U(2);
+        Ore.Fill(e.Graphics, Ore.Outline, r.X, r.Y, t, r.Height);
+        Ore.Fill(e.Graphics, Ore.Outline, r.Right - t, r.Y, t, r.Height);
+        if (e.Index == 0) Ore.Fill(e.Graphics, Ore.Outline, r.X, r.Y, r.Width, t);
+        if (e.Index == Items.Count - 1) Ore.Fill(e.Graphics, Ore.Outline, r.X, r.Bottom - t, r.Width, t);
         if (e.Index == _chosen)
             Ore.Glyph(e.Graphics, Ore.Tick, Ore.Text, new Rectangle(r.Right - U(26), r.Y, U(22), r.Height), Math.Max(1, U(3) / 2));
         Ore.DrawText(e.Graphics, GetItemText(Items[e.Index]) ?? "", Font, new Rectangle(r.X + U(8), r.Y, r.Width - U(36), r.Height), Ore.Text,

@@ -5,11 +5,10 @@ namespace BdsManager;
 
 /// <summary>
 /// Writes the activity and server console to the disk as it appears on screen: one file per day in the logs folder
-/// (for example logs\2026-12-13.log), keeping the last <see cref="DaysToKeep"/> days.
+/// (for example logs\2026-12-13.log), keeping those of the last <see cref="DaysToKeep"/> days.
 /// </summary>
 public sealed class ActivityLog : IDisposable
 {
-    public const int DaysToKeep = 30;
     private const string Extension = ".log";
 
     private readonly Func<DateTime> _clock;
@@ -19,6 +18,9 @@ public sealed class ActivityLog : IDisposable
     private bool _failed;
 
     public string Directory { get; }
+
+    /// <summary>How many days files are kept, today included; 0 for no limit.</summary>
+    public int DaysToKeep { get; set; } = 30;
 
     /// <summary>The file lines are written to today.</summary>
     public string TodayPath => PathFor(_clock().Date);
@@ -67,16 +69,20 @@ public sealed class ActivityLog : IDisposable
     /// <summary>Deletes daily log files older than <see cref="DaysToKeep"/> days. Other files are left alone.</summary>
     public void Prune()
     {
-        var oldest = _clock().Date.AddDays(-(DaysToKeep - 1));
-        if (!System.IO.Directory.Exists(Directory)) return;
-        foreach (var file in System.IO.Directory.GetFiles(Directory, "*" + Extension))
+        foreach (var file in OlderThan(DaysToKeep))
         {
-            if (!DateTime.TryParseExact(Path.GetFileNameWithoutExtension(file), "yyyy-MM-dd", CultureInfo.InvariantCulture,
-                    DateTimeStyles.None, out var day) || day >= oldest)
-                continue;
             try { File.Delete(file); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         }
+    }
+
+    /// <summary>The daily files that are too old when they are kept for this many days.</summary>
+    public IReadOnlyList<string> OlderThan(int days)
+    {
+        if (days <= 0 || !System.IO.Directory.Exists(Directory)) return [];
+        var oldest = _clock().Date.AddDays(-(days - 1));
+        return [.. System.IO.Directory.GetFiles(Directory, "*" + Extension).Where(file =>
+            DateTime.TryParseExact(Path.GetFileNameWithoutExtension(file), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day) && day < oldest)];
     }
 
     public void Dispose()

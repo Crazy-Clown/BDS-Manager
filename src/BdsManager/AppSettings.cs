@@ -103,6 +103,10 @@ public sealed class AppSettings
     /// <summary>After how many days visits are deleted; 0 for never.</summary>
     public int PlayerHistoryDays { get; set; } = 365;
 
+    /// <summary>For how many days the daily log files are kept; 0 for no limit.</summary>
+    [AppWide]
+    public int LogDays { get; set; } = 30;
+
     /// <summary>The histories were filled from the log files, which is done once.</summary>
     [AppWide]
     public bool PlayerHistoryFromLogs { get; set; }
@@ -134,13 +138,17 @@ public sealed class AppSettings
     /// </summary>
     public bool IncrementalBackups { get; set; } = true;
 
-    /// <summary>The sections of the Server page that the user folded out (see MainForm.Sections.cs).</summary>
+    /// <summary>The sections of the Server and About pages that the user folded out (see MainForm.Sections.cs).</summary>
     [AppWide]
     public List<string> OpenSections { get; set; } = [];
 
     /// <summary>Those that are open at first, and that the user folded in.</summary>
     [AppWide]
     public List<string> ClosedSections { get; set; } = [];
+
+    /// <summary>The cards of Server Metrics that are paused (see MetricCard).</summary>
+    [AppWide]
+    public List<string> PausedMetrics { get; set; } = [];
 
     /// <summary>
     /// The activity and server console colours: true (the default) for white text on black, false for the usual

@@ -25,6 +25,9 @@ public sealed class BackupTransferTests : IDisposable
         File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddSeconds(Interlocked.Increment(ref _tick)));
     }
 
+    /// <summary>Another world: made in the same second, its backup must not have the same size too, or it would be taken for the same one.</summary>
+    private const string Mine = "mine, 0123456789 abcdefghijklmnopqrstuvwxyz ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+
     /// <summary>A full backup and <paramref name="incrementals"/> more; level.dat holds "name-0", "name-1" and so on.</summary>
     private static List<string> Chain(string worlds, string backups, string world, int incrementals, string text = "level")
     {
@@ -138,7 +141,7 @@ public sealed class BackupTransferTests : IDisposable
     [Fact]
     public void A_world_name_in_use_gets_a_name_of_its_own_and_restores_under_it()
     {
-        Chain(Worlds, Backups, "Survival", 0, "mine");
+        Chain(Worlds, Backups, "Survival", 0, Mine);
         var mine = Here("Survival");
         Chain(OtherWorlds, OtherBackups, "Survival", 1);
         Assert.Equal(["Survival (imported)"], Import(OtherBackups).Worlds);
@@ -147,13 +150,13 @@ public sealed class BackupTransferTests : IDisposable
 
         WorldBackup.Restore(WorldBackup.ListAllBackups(Backups).First(b => b.World == "Survival (imported)"), Worlds, Backups);
         Assert.Equal("level-1", File.ReadAllText(Path.Combine(Worlds, "Survival (imported)", "level.dat")));
-        Assert.Equal("mine-0", File.ReadAllText(Path.Combine(Worlds, "Survival", "level.dat")));
+        Assert.Equal(Mine + "-0", File.ReadAllText(Path.Combine(Worlds, "Survival", "level.dat")));
     }
 
     [Fact]
     public void A_third_world_of_the_same_name_is_numbered()
     {
-        Chain(Worlds, Backups, "Survival", 0, "mine");
+        Chain(Worlds, Backups, "Survival", 0, Mine);
         Chain(OtherWorlds, OtherBackups, "Survival", 0);
         Import(OtherBackups);
         var third = Path.Combine(_root, "third");
@@ -164,7 +167,7 @@ public sealed class BackupTransferTests : IDisposable
     [Fact]
     public void Importing_again_adds_only_what_is_new()
     {
-        Chain(Worlds, Backups, "Survival", 0, "mine");
+        Chain(Worlds, Backups, "Survival", 0, Mine);
         Chain(OtherWorlds, OtherBackups, "Survival", 1);
         Import(OtherBackups);
         Assert.Equal(0, Import(OtherBackups).Added);
@@ -180,7 +183,7 @@ public sealed class BackupTransferTests : IDisposable
     [Fact]
     public void Combining_puts_them_with_the_world_of_the_same_name()
     {
-        Chain(Worlds, Backups, "Survival", 0, "mine");
+        Chain(Worlds, Backups, "Survival", 0, Mine);
         Thread.Sleep(1100); // backups are named after the second they are made in
         Chain(OtherWorlds, OtherBackups, "Survival", 1);
         Assert.Equal(["Survival"], Import(OtherBackups, combine: true).Worlds);

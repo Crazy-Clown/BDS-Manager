@@ -35,12 +35,6 @@ public sealed partial class MainForm
     private readonly OreButton _resetNetworkButton = new() { Text = T("Reset to Current"), AutoSize = true, Enabled = false, Kind = ButtonKind.Caution };
     private OrePage _networkTab = null!;
     private readonly Label _internetCurrent = ValueLabel();
-    private readonly Label _forwardingNote = new()
-    {
-        AutoSize = true,
-        MaximumSize = new Size(820, 0), // wrap long lines instead of clipping them
-        Margin = new Padding(3, 4, 3, 4),
-    };
 
     private OreSection BuildInternetGroup()
     {
@@ -102,15 +96,6 @@ public sealed partial class MainForm
         foreach (var box in new[] { _serverPortBox, _publicIpBox, _udpPortsBox, _localPortsBox }) box.TextChanged += (_, _) => UpdateNetworkReset();
         _resetNetworkButton.Click += (_, _) => ResetNetworkBoxes();
         return Group(T("Public access"), grid);
-    }
-
-    /// <summary>What to set on the router: the ports to forward, and the address players connect to.</summary>
-    private OreSection BuildRouterGroup()
-    {
-        var grid = Grid(1); // docked, so the text sits inside the group's frame
-        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        grid.Controls.Add(_forwardingNote, 0, 0);
-        return Group(T("Router configuration requirements"), grid);
     }
 
     // ───────────────────────────── Changes not saved yet ─────────────────────────────
@@ -680,15 +665,7 @@ public sealed partial class MainForm
         if (address && _publicIpBox.Text != shownIp) _publicIpBox.Text = shownIp;
 
         var localIp = NetworkInfo.GetLocalIPv4()?.ToString() ?? T("this PC");
-        var ports = string.IsNullOrEmpty(udpPorts) ? "" :
-                        string.IsNullOrEmpty(localPorts) || localPorts == udpPorts ? T($" and UDP {udpPorts}") :
-            T($" and UDP {udpPorts} (to local ports {localPorts})");
-        _forwardingNote.Text =
-            (isIPv6
-                ? T($"In your router's IPv6 firewall, allow TCP port {serverPort}{ports} to this PC. (IPv6 is usually not forwarded: the address is the PC's own.)\n")
-                : T($"On your router, forward TCP port {serverPort}{ports} to {localIp}.\n")) +
-            T($"Players then add a server with address {(string.IsNullOrEmpty(publicIp) ? T("<your public IP>") : publicIp)} and port {serverPort}.\n" +
-              $"Most home internet connections change their public IP from time to time: if players can't connect, detect and apply it again.");
+        ShowRouterSteps(isIPv6, serverPort, udpPorts, localPorts, localIp, publicIp);
 
         RefreshFirewallStatus();
         var hasProperties = !_busy && PropertiesPath is { } pp && File.Exists(pp);

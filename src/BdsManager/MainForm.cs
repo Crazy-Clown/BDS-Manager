@@ -85,6 +85,7 @@ public sealed partial class MainForm : OreForm
     /// <param name="startServer">Start the server straight away: it was stopped to update BDS Manager.</param>
     public MainForm(bool startMinimized, bool updated = false, bool startServer = false)
     {
+        _activityLog.DaysToKeep = _settings.LogDays;
         var instancesLog = LoadInstances();
         // Start in the tray only when there is a server to look after; otherwise show the window so it can be set up.
         _allowShow = !startMinimized || ServerNeedsSetup;
@@ -138,7 +139,7 @@ public sealed partial class MainForm : OreForm
             Log($"Version {_pending.Release.DisplayText} is downloaded but not installed. Use \"Install downloaded {_pending.Release.DisplayText}\" when ready.");
         if (AppSettings.DataFolderNote is { } dataNote) Log(dataNote);
         Log($"Settings and downloads are kept in {AppSettings.AppDataDirectory}");
-        Log($"This log is also saved to {_activityLog.TodayPath} (one file per day, kept for {ActivityLog.DaysToKeep} days).");
+        Log($"This log is also saved to {_activityLog.TodayPath} (one file per day, {(_settings.LogDays == 0 ? "kept without a limit" : $"kept for {_settings.LogDays} days")}).");
 
         // With automatic checks on: check shortly after start-up, then every so often (as chosen) while BDS Manager runs.
         var startupCheck = new System.Windows.Forms.Timer { Interval = 1500 };
@@ -1479,6 +1480,20 @@ public sealed partial class MainForm : OreForm
             row.Controls.Add(c);
         }
         return row;
+    }
+
+    /// <summary>Makes the text boxes and drop-downs on a line as high as its buttons, so their edges line up.</summary>
+    private static void SameHeight(Control line)
+    {
+        line.Layout += (_, _) =>
+        {
+            if (line.Controls.OfType<OreButton>().FirstOrDefault() is not { } button) return;
+            foreach (Control c in line.Controls)
+            {
+                if (c is OreComboBox box) box.SetBoxHeight(button.Height);
+                else if (c is OreTextBox && c.Height != button.Height) c.Height = button.Height;
+            }
+        };
     }
 
     private static TableLayoutPanel Grid(int columns) =>

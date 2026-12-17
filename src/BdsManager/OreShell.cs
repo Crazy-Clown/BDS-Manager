@@ -473,6 +473,48 @@ internal static class OreIcons
     ];
 
     /// <summary>Coloured bars.</summary>
+    /// <summary>A folder, for Quick links.</summary>
+    public static readonly string[] Links =
+    [
+        "                ",
+        "                ",
+        " kkkkkk         ",
+        " kyyyyyk        ",
+        " kyyyyyykkkkkkk ",
+        " kooooooooooook ",
+        " kooooooooooook ",
+        " kyyyyyyyyyyyyk ",
+        " kyyyyyyyyyyyyk ",
+        " kyyyyyyyyyyyyk ",
+        " kyyyyyyyyyyyyk ",
+        " kyyyyyyyyyyyyk ",
+        " kooooooooooook ",
+        " kkkkkkkkkkkkkk ",
+        "                ",
+        "                ",
+    ];
+
+    /// <summary>A monitor.</summary>
+    public static readonly string[] ThisPc =
+    [
+        "                ",
+        " kkkkkkkkkkkkkk ",
+        " kllllllllllllk ",
+        " klUUUUUUUUUUlk ",
+        " klUuuuuuuuuUlk ",
+        " klUuwwuuuuuUlk ",
+        " klUuwuuuuuuUlk ",
+        " klUuuuuuuuuUlk ",
+        " klUUUUUUUUUUlk ",
+        " kllllllllGGllk ",
+        " kkkkkkkkkkkkkk ",
+        "      kggk      ",
+        "      kggk      ",
+        "    kkkllkkk    ",
+        "    kllllllk    ",
+        "    kkkkkkkk    ",
+    ];
+
     public static readonly string[] Performance =
     [
         "                ",

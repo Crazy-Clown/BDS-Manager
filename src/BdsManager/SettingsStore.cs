@@ -143,8 +143,87 @@ public sealed class SettingsStore(string dataDirectory)
     {
         var folder = FolderOf(instance);
         if (!Directory.Exists(folder) || OwnerOf(folder) is { } owner && Instances.Same(owner, instance.Folder)) return;
+        PutAside(folder);
+    }
+
+    private static void PutAside(string folder)
+    {
         var parent = Path.GetDirectoryName(folder)!;
-        Directory.Move(folder, Path.Combine(parent, WorldImport.FreeName(instance.Name + " (old)", n => Directory.Exists(Path.Combine(parent, n)))));
+        Directory.Move(folder, Path.Combine(parent, WorldImport.FreeName(Path.GetFileName(folder) + " (old)", n => Directory.Exists(Path.Combine(parent, n)))));
+    }
+
+    // ───────────────────────────── Renaming and duplicating ─────────────────────────────
+
+    /// <summary>
+    /// Gives an instance another name. What BDS Manager keeps for it goes along; its server folder and the folder of its
+    /// backups stay as they are.
+    /// </summary>
+    public void Rename(AppSettings settings, Instance instance, string name)
+    {
+        var (old, from) = (instance.Name, FolderOf(instance));
+        if (name == old) return;
+        var to = Path.Combine(dataDirectory, InstancesFolder, name);
+        if (!name.Equals(old, StringComparison.OrdinalIgnoreCase) && Directory.Exists(to)) PutAside(to); // left by one taken off the list
+        var moved = Directory.Exists(from);
+        if (moved) Directory.Move(from, to);
+        instance.Name = name;
+        try { Save(settings); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            instance.Name = old;
+            if (moved) Directory.Move(to, from);
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Adds the copy of an instance's server in <paramref name="folder"/>, with the same settings. It starts without
+    /// backups and player history, and doesn't post to the Discord channel of the other.
+    /// </summary>
+    public Instance Duplicate(AppSettings settings, Instance source, string folder, string name)
+    {
+        if (source == settings.CurrentInstance) Save(settings);
+        var (from, to) = (Instances.Full(source.Folder), Instances.Full(folder));
+        var copy = AddNew(settings.Instances!, to, name);
+        var own = ReadInstance(source);
+        RekeyWorlds(own, path => Moved(path, from, to));
+        own.Discord = new();
+        (own.LastBackup, own.LastPreviewBackup) = (null, null);
+        if (own.BackupLocation is { } place && (Instances.Same(place, from) || Instances.Inside(place, from))) own.BackupLocation = null;
+        SaveInstance(copy, own);
+        var hashes = FileHashStore.PathFor(FolderOf(source), from);
+        if (File.Exists(hashes))
+        {
+            var copied = FileHashStore.PathFor(FolderOf(copy), to);
+            Directory.CreateDirectory(Path.GetDirectoryName(copied)!);
+            File.Copy(hashes, copied, overwrite: true);
+        }
+        copy.FolderId = FolderTracker.IdOf(to);
+        if (PreviewServers.Contains(settings.PreviewServers, from)) settings.PreviewServers = PreviewServers.With(settings.PreviewServers, to, true);
+        Show(settings, to);
+        Save(settings);
+        return copy;
+    }
+
+    /// <summary>A path after <paramref name="from"/> became <paramref name="to"/>; unchanged if it isn't in there.</summary>
+    private static string Moved(string path, string from, string to) =>
+        Instances.Same(path, from) ? to : Instances.Inside(path, from) ? Path.Combine(to, Path.GetRelativePath(from, path)) : path;
+
+    /// <summary>Changes the folders under which something is saved for the worlds of an instance.</summary>
+    private static void RekeyWorlds(AppSettings own, Func<string, string> moved)
+    {
+        Dictionary<string, T> Rekeyed<T>(Dictionary<string, T> saved)
+        {
+            var result = new Dictionary<string, T>(saved.Comparer);
+            foreach (var (path, value) in saved) result[moved(path)] = value;
+            return result;
+        }
+        own.WorldSettings = Rekeyed(own.WorldSettings);
+        own.NewWorlds = Rekeyed(own.NewWorlds);
+        own.ImportedWorlds = Rekeyed(own.ImportedWorlds);
+        own.WaitingPermissions = Rekeyed(own.WaitingPermissions);
+        own.WorldPlayers = Rekeyed(own.WorldPlayers);
+        own.WorldJoined = Rekeyed(own.WorldJoined);
     }
 
     /// <summary>The server folder that a folder of settings is for.</summary>
@@ -208,13 +287,7 @@ public sealed class SettingsStore(string dataDirectory)
         var (from, to) = (Instances.Full(instance.Folder), Instances.Full(folder));
         if (Instances.Find(settings.Instances!, to) is { } other && other != instance) Remove(settings, [other]);
 
-        string Moved(string path) => Instances.Same(path, from) ? to : Instances.Inside(path, from) ? Path.Combine(to, Path.GetRelativePath(from, path)) : path;
-        Dictionary<string, T> Rekeyed<T>(Dictionary<string, T> saved)
-        {
-            var result = new Dictionary<string, T>(saved.Comparer);
-            foreach (var (path, value) in saved) result[Moved(path)] = value;
-            return result;
-        }
+        string Moved(string path) => SettingsStore.Moved(path, from, to);
 
         var current = settings.CurrentInstance;
         foreach (var each in settings.Instances!)
@@ -223,15 +296,7 @@ public sealed class SettingsStore(string dataDirectory)
             // Any instance may keep its backups in the folder that was moved.
             var backups = own.BackupLocation is { } place && Moved(place) is var now && now != place && !Directory.Exists(place) && Directory.Exists(now);
             if (backups) own.BackupLocation = Moved(own.BackupLocation!);
-            if (each == instance)
-            {
-                own.WorldSettings = Rekeyed(own.WorldSettings);
-                own.NewWorlds = Rekeyed(own.NewWorlds);
-                own.ImportedWorlds = Rekeyed(own.ImportedWorlds);
-                own.WaitingPermissions = Rekeyed(own.WaitingPermissions);
-                own.WorldPlayers = Rekeyed(own.WorldPlayers);
-                own.WorldJoined = Rekeyed(own.WorldJoined);
-            }
+            if (each == instance) RekeyWorlds(own, Moved);
             if (each != current && (backups || each == instance)) SaveInstance(each, own);
         }
 

@@ -4,7 +4,7 @@ namespace BdsManager;
 public sealed partial class MainForm
 {
     private OrePage? _rulesTab;
-    private readonly Label _rulesWorld = new() { AutoSize = true, UseMnemonic = false, Margin = new Padding(3, 4, 3, 2) };
+    private OreSection _rulesSection = null!; // the world is named beside its title
     private readonly Label _rulesNote = new() { AutoSize = true, UseMnemonic = false, ForeColor = Ore.Muted, Margin = new Padding(3, 2, 3, 6) };
     private readonly Label _rulesCount = new() { AutoSize = true, ForeColor = Ore.Muted, Margin = new Padding(8, 4, 3, 2), Anchor = AnchorStyles.Top | AnchorStyles.Right };
     private readonly OreTextBox _rulesSearch = new() { Width = 215, PlaceholderText = T("Search game rules"), AccessibleName = T("Search game rules") };
@@ -40,29 +40,26 @@ public sealed partial class MainForm
             c.Anchor = AnchorStyles.Left; // centred on the line
             tools.Controls.Add(c);
         }
-        var top = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 2, RowCount = 3 };
+        var top = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 2, RowCount = 2 };
         top.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         top.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        for (var i = 0; i < 3; i++) top.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        top.Controls.Add(_rulesWorld, 0, 0);
+        for (var i = 0; i < 2; i++) top.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        top.Controls.Add(_rulesNote, 0, 0);
         top.Controls.Add(_rulesCount, 1, 0);
-        top.Controls.Add(_rulesNote, 0, 1);
-        top.Controls.Add(tools, 0, 2);
-        top.SetColumnSpan(_rulesNote, 2);
+        top.Controls.Add(tools, 0, 1);
+        SameHeight(tools);
         top.SetColumnSpan(tools, 2);
         top.SizeChanged += (_, _) =>
         {
-            var width = new Size(Math.Max(200, top.ClientSize.Width - 8), 0); // long lines wrap
-            if (_rulesNote.MaximumSize == width) return;
-            _rulesNote.MaximumSize = width;
-            _rulesWorld.MaximumSize = new Size(width.Width - LogicalToDeviceUnits(150), 0); // beside the number of rules
+            var width = new Size(Math.Max(200, top.ClientSize.Width - LogicalToDeviceUnits(150)), 0); // long lines wrap, beside the number of rules
+            if (_rulesNote.MaximumSize != width) _rulesNote.MaximumSize = width;
         };
 
         var stack = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2 };
         stack.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         stack.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         stack.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        stack.Controls.Add(Group(T("Loaded world"), top), 0, 0);
+        stack.Controls.Add(_rulesSection = Group(T("Game Rules"), top), 0, 0);
         stack.Controls.Add(_ruleList, 0, 1);
         page.Controls.Add(stack);
 
@@ -114,17 +111,16 @@ public sealed partial class MainForm
         if (_tabs.SelectedTab != _rulesTab) return;
         var name = ActiveWorldName();
         if (!_rulesReported) _ruleValues = ActiveWorldFolder() is { } world ? GameRules.FromWorld(world) : [];
-        _rulesWorld.ForeColor = CanChangeRules ? Ore.Green : Ore.Text;
         if (CanChangeRules)
         {
             var running = RunningWorldName() ?? name ?? "";
-            _rulesWorld.Text = T($"Running now: \"{running}\"");
+            _rulesSection.SetBeside(T($"Running now: \"{running}\""), Ore.Green);
             if (ask || _rulesAskedProcess != _server.ProcessId) AskRules();
         }
         else
         {
-            _rulesWorld.Text = ServerDirectory == null ? T("Create or open an instance first (on the Server page).") :
-                name == null ? T($"There is no active world: set one on the Worlds page.") : T($"Loads at the next start: \"{name}\"");
+            _rulesSection.SetBeside(ServerDirectory == null ? T("Create or open an instance first (on the Server page).") :
+                name == null ? T($"There is no active world: set one on the Worlds page.") : T($"Loads at the next start: \"{name}\""), Ore.Text);
             RuleNote(_server.IsRunning ? T("The server is starting or stopping…") :
                 _ruleValues.Count > 0 ? T("These are the rules saved in the world. Start the server to change them.") : T("Start the server to see and change the rules."));
         }

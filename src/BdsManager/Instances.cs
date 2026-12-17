@@ -141,14 +141,25 @@ public static class Instances
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
     }
 
-    /// <summary>Why a new instance can't have this name in this place, or null if it can. The name is trimmed already.</summary>
-    /// <param name="instancesFolder">New instances are always welcome here, even if BDS-Manager.exe is in a server folder itself.</param>
-    public static string? Problem(IReadOnlyCollection<Instance> all, string place, string name, string instancesFolder)
+    /// <summary>Why an instance can't be called this, or null if it can. The name is trimmed already.</summary>
+    /// <param name="renaming">The instance that gets the name; it may keep its own, or change only its capitals.</param>
+    public static string? NameProblem(IEnumerable<Instance> all, string name, Instance? renaming = null)
     {
         if (name.Length == 0) return T("Enter a name for the instance.");
         if (name.StartsWith('.') || WorldNames.Validate(name) != null) // the same rules as for a world's folder
             return T("The name can't be used, because the folder gets it too. It can't contain \\ / : * ? \" < > | or start or end with a full stop.");
-        if (Named(all, name) != null) return T($"There is already an instance called \"{name}\". Enter another name.");
+        return Named(all, name) is { } other && other != renaming ? T($"There is already an instance called \"{name}\". Enter another name.") : null;
+    }
+
+    /// <summary>"Survival - Copy", with a number if there is such an instance or folder already.</summary>
+    public static string SuggestCopyName(IReadOnlyCollection<Instance> all, string name, string place) =>
+        WorldImport.FreeName(T($"{name} - Copy"), n => Named(all, n) != null || Exists(Path.Combine(place, n)));
+
+    /// <summary>Why a new instance can't have this name in this place, or null if it can. The name is trimmed already.</summary>
+    /// <param name="instancesFolder">New instances are always welcome here, even if BDS-Manager.exe is in a server folder itself.</param>
+    public static string? Problem(IReadOnlyCollection<Instance> all, string place, string name, string instancesFolder)
+    {
+        if (NameProblem(all, name) is { } problem) return problem;
         var folder = Path.Combine(place, name);
         if (File.Exists(folder) || Directory.Exists(folder) && Directory.EnumerateFileSystemEntries(folder).Any())
             return T($"\"{name}\" already exists there and isn't empty. Enter another name, so nothing is replaced.");

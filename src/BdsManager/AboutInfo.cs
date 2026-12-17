@@ -123,10 +123,14 @@ public static class SystemSummary
     }
 
     /// <summary>The total size of the files in a folder and its subfolders; files that can't be read are skipped.</summary>
-    public static long FolderSize(string folder)
+    public static long FolderSize(string folder, CancellationToken cancel = default)
     {
         var options = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = 0 };
-        return new DirectoryInfo(folder).EnumerateFiles("*", options).Sum(f => f.Length);
+        return new DirectoryInfo(folder).EnumerateFiles("*", options).Sum(f =>
+        {
+            cancel.ThrowIfCancellationRequested();
+            return f.Length;
+        });
     }
 
     public static string FormatBytes(long bytes) => bytes switch

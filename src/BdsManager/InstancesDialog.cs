@@ -14,7 +14,7 @@ internal sealed record InstanceRow(string Name, string Folder, bool Preview, str
 /// </summary>
 internal sealed class InstancesDialog : OreForm
 {
-    public enum Choice { None, Open, New, Add, Locate, Remove, DeleteFiles }
+    public enum Choice { None, Open, New, Add, Locate, Rename, Duplicate, Remove, DeleteFiles }
 
     private readonly OreListView _list = new() { MultiSelect = false, MinimumSize = new Size(0, 140) };
     private readonly Label _problem = new() { AutoSize = true, ForeColor = Ore.Red, Margin = new Padding(4, 8, 4, 0), UseMnemonic = false };
@@ -22,7 +22,12 @@ internal sealed class InstancesDialog : OreForm
     private readonly OreButton _new = new() { Text = T("New Instance"), AutoSize = true, Kind = ButtonKind.Primary };
     private readonly OreButton _delete = new() { Text = T("Delete…"), AutoSize = true, Kind = ButtonKind.Destructive };
     private readonly OreButton _locate = new() { Text = T("Locate…"), AutoSize = true, AccessibleDescription = T("Choose where the folder of this instance is now") };
+    private readonly OreButton _rename = new() { Text = T("Rename…"), AutoSize = true, AccessibleDescription = T("Give the selected instance another name") };
+    private readonly OreButton _duplicate = new() { Text = T("Duplicate…"), AutoSize = true, AccessibleDescription = T("Make a copy of the selected instance with its worlds and settings") };
     private readonly ContextMenuStrip _menu = new();
+    private readonly CancellationTokenSource _closed = new();
+    private readonly IDictionary<string, long> _sizes;
+    private const int SizeColumn = 4;
     private readonly bool _manage;
     private readonly string _instancesFolder;
     private readonly Func<Form, InstanceRow, Choice> _confirmDelete;
@@ -40,9 +45,11 @@ internal sealed class InstancesDialog : OreForm
     private InstanceRow? Selected => _list.SelectedItems.Count == 1 ? (InstanceRow)_list.SelectedItems[0].Tag! : null;
 
     /// <param name="select">The folder of the instance to select first.</param>
+    /// <param name="sizes">The sizes of the server folders known from before; they are measured again, which can take a moment.</param>
     /// <param name="confirmDelete">Asks whether to take an instance off the list, or to delete its files too.</param>
-    public InstancesDialog(IReadOnlyList<InstanceRow> rows, bool manage, string instancesFolder, Icon icon, string? select, Func<Form, InstanceRow, Choice> confirmDelete)
+    public InstancesDialog(IReadOnlyList<InstanceRow> rows, bool manage, string instancesFolder, Icon icon, string? select, IDictionary<string, long> sizes, Func<Form, InstanceRow, Choice> confirmDelete)
     {
+        _sizes = sizes;
         _rows = rows;
         _manage = manage;
         _instancesFolder = instancesFolder;
@@ -62,6 +69,7 @@ internal sealed class InstancesDialog : OreForm
         _list.Columns.Add(manage ? T("Server program") : T("Folder"), 340);
         _list.Columns.Add(T("Release"), 100);
         _list.Columns.Add(T("Server version"), 120);
+        _list.Columns.Add(T("Size"), 100);
         if (!manage) _list.Columns.Add(T("Created"), 150);
         _list.SelectedIndexChanged += (_, _) => UpdateButtons();
         _list.DoubleClick += (_, _) =>
@@ -74,19 +82,26 @@ internal sealed class InstancesDialog : OreForm
 
         _open.Click += (_, _) => OpenSelected();
         _delete.Click += (_, _) => DeleteSelected();
-        _list.KeyDown += (_, e) => { if (e.KeyData == Keys.Delete) DeleteSelected(); };
+        _rename.Click += (_, _) => RenameSelected();
+        _duplicate.Click += (_, _) => DuplicateSelected();
+        _list.KeyDown += (_, e) =>
+        {
+            if (e.KeyData == Keys.Delete) DeleteSelected();
+            else if (e.KeyData == Keys.F2) RenameSelected();
+        };
         BuildMenu();
         _list.ContextMenuStrip = _menu;
         var browse = new OreButton { Text = T("Browse Folder…"), AutoSize = true, AccessibleDescription = T("Choose the folder of a server that isn't in the list") };
         browse.Click += (_, _) => BrowseFolder();
         var exe = new OreButton { Text = T("Choose bedrock_server.exe…"), AutoSize = true, AccessibleDescription = T("Choose the program of a server that isn't in the list") };
         exe.Click += (_, _) => BrowseExe();
-        var left = Flow(FlowDirection.LeftToRight, _open, _new, browse, exe, _locate);
+        // To manage them: what is done with the selected one first, below it the rest.
+        var left = Flow(FlowDirection.LeftToRight, manage ? [_new, browse, exe] : [_open, _new, browse, exe, _locate]);
         FlowLayoutPanel right;
         if (manage)
         {
             var close = new OreButton { Text = T("Close"), AutoSize = true, DialogResult = DialogResult.Cancel };
-            right = Flow(FlowDirection.RightToLeft, close, _delete);
+            right = Flow(FlowDirection.RightToLeft, close);
             AcceptButton = CancelButton = close;
         }
         else
@@ -98,11 +113,20 @@ internal sealed class InstancesDialog : OreForm
         }
         right.Anchor = AnchorStyles.Right;
 
-        var bottom = new TableLayoutPanel { ColumnCount = 2, RowCount = 1, Dock = DockStyle.Fill, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Margin = new Padding(0, 10, 0, 0) };
+        var bottom = new TableLayoutPanel { ColumnCount = 2, RowCount = manage ? 2 : 1, Dock = DockStyle.Fill, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Margin = new Padding(0, 10, 0, 0) };
         bottom.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         bottom.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        bottom.Controls.Add(left, 0, 0);
-        bottom.Controls.Add(right, 1, 0);
+        if (manage)
+        {
+            var selected = Flow(FlowDirection.LeftToRight, _open, _rename, _duplicate, _locate);
+            var delete = Flow(FlowDirection.RightToLeft, _delete);
+            delete.Anchor = AnchorStyles.Right;
+            selected.Margin = delete.Margin = new Padding(0, 0, 0, 8);
+            bottom.Controls.Add(selected, 0, 0);
+            bottom.Controls.Add(delete, 1, 0);
+        }
+        bottom.Controls.Add(left, 0, manage ? 1 : 0);
+        bottom.Controls.Add(right, 1, manage ? 1 : 0);
         var all = new TableLayoutPanel { ColumnCount = 1, RowCount = 4, Dock = DockStyle.Fill, Padding = new Padding(14) };
         all.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); // never wider than the window
         all.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -145,7 +169,7 @@ internal sealed class InstancesDialog : OreForm
             if (!valid) missing++;
             var name = row.Loaded ? T($"{row.Name} (open now)") : row.Name;
             var item = new ListViewItem([name, _manage ? Path.Combine(row.Folder, ServerInstaller.ServerExe) : row.Folder,
-                row.Preview ? T("Preview (beta)") : T("Official"), valid ? row.Version ?? T("Unknown") : T("Missing")]) { Tag = row };
+                row.Preview ? T("Preview (beta)") : T("Official"), valid ? row.Version ?? T("Unknown") : T("Missing"), SizeText(row)]) { Tag = row };
             if (!_manage) item.SubItems.Add(row.Created?.ToString("g", CultureInfo.CurrentCulture) ?? "—");
             if (!valid) item.ForeColor = Ore.Red;
             _list.Items.Add(item);
@@ -162,6 +186,27 @@ internal sealed class InstancesDialog : OreForm
         UpdateButtons();
     }
 
+    private string SizeText(InstanceRow row) => !Directory.Exists(row.Folder) ? "—" : _sizes.TryGetValue(row.Folder, out var size) ? SystemSummary.FormatBytes(size) : "…";
+
+    /// <summary>Measures the folders one after the other in the background, as a server with large worlds can take a while.</summary>
+    private async void MeasureSizes()
+    {
+        foreach (var row in _rows)
+        {
+            if (!Directory.Exists(row.Folder)) continue;
+            long? size = null;
+            try { size = await Task.Run(() => SystemSummary.FolderSize(row.Folder, _closed.Token), _closed.Token); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or OperationCanceledException) { }
+            if (_closed.IsCancellationRequested || IsDisposed) return;
+            if (size is { } bytes) _sizes[row.Folder] = bytes;
+            if (_list.Items.Cast<ListViewItem>().FirstOrDefault(i => ReferenceEquals(i.Tag, row)) is not { } item) continue;
+            var text = size == null ? T("Unknown") : SizeText(row);
+            if (item.SubItems[SizeColumn].Text == text) continue;
+            item.SubItems[SizeColumn].Text = text;
+            _list.FitColumns();
+        }
+    }
+
     private void UpdateButtons()
     {
         // Without any instances, New Instance takes the place of Open Instance.
@@ -170,6 +215,8 @@ internal sealed class InstancesDialog : OreForm
         _delete.Enabled = Selected != null;
         var missing = Selected is { } row && !Instances.HasServer(row.Folder);
         _locate.Visible = missing;
+        _rename.Enabled = Selected != null;
+        _duplicate.Enabled = Selected != null && !missing;
         _delete.Text = missing ? T("Remove") : T("Delete…"); // nothing to delete if it's missing
     }
 
@@ -212,6 +259,16 @@ internal sealed class InstancesDialog : OreForm
         if (_confirmDelete(this, row) is var choice and not Choice.None) Finish(choice, row.Folder);
     }
 
+    private void RenameSelected()
+    {
+        if (_manage && Selected is { } row) Finish(Choice.Rename, row.Folder);
+    }
+
+    private void DuplicateSelected()
+    {
+        if (_duplicate.Enabled && Selected is { } row) Finish(Choice.Duplicate, row.Folder);
+    }
+
     /// <summary>Right-click menu: what can be done with the instance under the mouse, or on the empty area with the list.</summary>
     private void BuildMenu()
     {
@@ -228,12 +285,15 @@ internal sealed class InstancesDialog : OreForm
             try { Clipboard.SetText(_manage ? Path.Combine(row.Folder, ServerInstaller.ServerExe) : row.Folder); }
             catch (System.Runtime.InteropServices.ExternalException) { } // another program is using the clipboard
         });
+        var rename = new ToolStripMenuItem(T("Rename…"), null, (_, _) => RenameSelected()) { ShortcutKeyDisplayString = "F2" };
+        var duplicate = new ToolStripMenuItem(T("Duplicate…"), null, (_, _) => DuplicateSelected());
+        var change = new ToolStripSeparator();
         var delete = new ToolStripMenuItem(T("Delete…"), null, (_, _) => DeleteSelected());
         var create = new ToolStripMenuItem(T("New Instance…"), null, (_, _) => Finish(Choice.New, ""));
         var browse = new ToolStripMenuItem(T("Browse Folder…"), null, (_, _) => BrowseFolder());
         var exe = new ToolStripMenuItem(T("Choose bedrock_server.exe…"), null, (_, _) => BrowseExe());
         var line = new ToolStripSeparator();
-        _menu.Items.AddRange([open, locate, show, copy, delete, line, create, browse, exe]);
+        _menu.Items.AddRange([open, locate, show, copy, change, rename, duplicate, delete, line, create, browse, exe]);
         var clicked = false; // otherwise it was opened with the menu key, for the selected instance
         _list.MouseDown += (_, e) => clicked = e.Button == MouseButtons.Right;
         _menu.Opening += (_, _) =>
@@ -244,6 +304,8 @@ internal sealed class InstancesDialog : OreForm
             var row = item != null || !clicked ? Selected : null;
             clicked = false;
             open.Visible = show.Visible = copy.Visible = line.Visible = delete.Visible = row != null;
+            change.Visible = rename.Visible = duplicate.Visible = row != null && _manage;
+            duplicate.Enabled = _duplicate.Enabled;
             browse.Visible = exe.Visible = row == null;
             locate.Visible = row != null && !Instances.HasServer(row.Folder);
             if (row == null) return;
@@ -298,5 +360,12 @@ internal sealed class InstancesDialog : OreForm
     {
         base.OnLoad(e);
         WindowPlacement.Center(this);
+        MeasureSizes();
+    }
+
+    protected override void OnFormClosed(FormClosedEventArgs e)
+    {
+        _closed.Cancel();
+        base.OnFormClosed(e);
     }
 }

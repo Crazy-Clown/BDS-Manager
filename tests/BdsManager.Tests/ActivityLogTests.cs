@@ -57,6 +57,26 @@ public sealed class ActivityLogTests : IDisposable
     }
 
     [Theory]
+    [InlineData(90, 1)]
+    [InlineData(365, 0)]
+    [InlineData(0, 0)] // no limit
+    public void Log_files_are_kept_as_long_as_chosen(int days, int deleted)
+    {
+        var dir = Path.Combine(_root, "logs");
+        Directory.CreateDirectory(dir);
+        var old = Path.Combine(dir, "2026-01-01.log");
+        File.WriteAllText(old, "");
+        File.WriteAllText(Path.Combine(dir, "2026-10-01.log"), "");
+        using var log = NewLog();
+        log.DaysToKeep = days;
+        Assert.Equal(deleted, log.OlderThan(days).Count);
+        Assert.True(File.Exists(old)); // only looked at
+        log.Write("today");
+        Assert.Equal(deleted == 0, File.Exists(old));
+        Assert.True(File.Exists(Path.Combine(dir, "2026-10-01.log")));
+    }
+
+    [Theory]
     [InlineData("[2026-12-13 16:50:02:004 WARN] Pack \"mobs\" uses an old format", false, "Pack \"mobs\" uses an old format")]
     [InlineData("[2026-12-13 16:51:10:500 ERROR] Failed to load level", true, "Failed to load level")]
     [InlineData("[2026-12-13 16:51:10 WARNING] Something odd", false, "Something odd")]

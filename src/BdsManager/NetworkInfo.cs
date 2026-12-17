@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.NetworkInformation;
 using System.Net.Sockets;
 
 namespace BdsManager;
@@ -185,6 +186,19 @@ public static class NetworkInfo
     }
 
     /// <summary>This PC's address on the local network (the one a router forwards ports to).</summary>
+    /// <summary>The router: the IPv4 gateway of the network this PC uses. Null if there is none.</summary>
+    public static IPAddress? Gateway()
+    {
+        try
+        {
+            if (GetLocalIPv4() is not { } own) return null;
+            return NetworkInterface.GetAllNetworkInterfaces().Select(n => n.GetIPProperties())
+                .FirstOrDefault(p => p.UnicastAddresses.Any(a => a.Address.Equals(own)))?.GatewayAddresses.Select(a => a.Address)
+                .FirstOrDefault(a => a.AddressFamily == AddressFamily.InterNetwork && !a.Equals(IPAddress.Any));
+        }
+        catch (NetworkInformationException) { return null; }
+    }
+
     public static IPAddress? GetLocalIPv4()
     {
         try

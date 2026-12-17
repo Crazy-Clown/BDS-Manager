@@ -28,7 +28,7 @@ public sealed class PlayerHistory
 
     private sealed record OnlineFile(DateTime Seen, List<Visit> Visits);
 
-    private readonly string _folder;
+    private string _folder;
     private readonly List<Visit> _visits = [];
     private readonly Dictionary<string, Visit> _online = new(StringComparer.Ordinal);
 
@@ -55,6 +55,9 @@ public sealed class PlayerHistory
         });
         Prune(now, keepDays);
     }
+
+    /// <summary>The instance was renamed, and its data folder with it.</summary>
+    public void MovedTo(string folder) => _folder = folder;
 
     private string HistoryPath => Path.Combine(_folder, FileName);
     private string OnlinePath => Path.Combine(_folder, OnlineFileName);

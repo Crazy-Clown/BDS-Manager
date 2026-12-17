@@ -69,6 +69,18 @@ internal sealed class OreSection : GroupBox
         _header?.Invalidate();
     }
 
+    private string _beside = "";
+    private Color _besideColour;
+
+    /// <summary>Shown right beside the title of a section that doesn't fold.</summary>
+    public void SetBeside(string text, Color colour)
+    {
+        if ((_beside, _besideColour) == (text, colour)) return;
+        (_beside, _besideColour) = (text, colour);
+        AccessibleDescription = text; // for screen readers
+        Invalidate();
+    }
+
     private int HeaderHeight => Padding.Top + FontHeight;
 
     public override Size GetPreferredSize(Size proposedSize)
@@ -120,6 +132,10 @@ internal sealed class OreSection : GroupBox
             Ore.Pixels(g, Picture, OreIcons.Colour, new Point(Padding.Left + LogicalToDeviceUnits(3), y + (height - OreIcons.Size * Dot) / 2), Dot);
         Ore.DrawText(g, Text, Font, new Rectangle(TitleLeft, y, room, height), Ore.Text,
             TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+        if (_header != null || _beside.Length == 0) return;
+        var left = TitleLeft + TextRenderer.MeasureText(Text, Font, Size.Empty, TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix).Width + LogicalToDeviceUnits(12);
+        Ore.DrawText(g, _beside, Ore.Body, new Rectangle(left, y, Math.Max(0, TitleLeft + room - left), height), _besideColour,
+            TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.VerticalCenter);
     }
 
     /// <summary>The title bar of a section that folds: a button as wide as the section, with a chevron at the right (down: folded in, up: folded out).</summary>

@@ -1051,7 +1051,7 @@ internal sealed class KickDialog : OreForm
     private readonly OreCheckBox _disallow = new() { Text = T("Also remove them from the allowlist"), Switch = true, AutoSize = true, Margin = new Padding(3, 12, 3, 0) };
     private readonly Label _after = new() { AutoSize = true, MaximumSize = new Size(360, 0), ForeColor = Ore.Muted, Margin = new Padding(3, 6, 3, 3) };
 
-    private KickDialog(string player, bool onAllowlist, bool disallow, bool? allowlistOn, bool offerRemoval, Icon? icon)
+    internal KickDialog(string player, bool onAllowlist, bool disallow, bool? allowlistOn, bool offerRemoval, Icon? icon)
     {
         SuspendLayout();
         AutoScaleDimensions = new SizeF(96f, 96f);
@@ -1080,15 +1080,16 @@ internal sealed class KickDialog : OreForm
         grid.Controls.Add(_reason);
         _remove.Checked = offerRemoval;
         if (offerRemoval) grid.Controls.Add(_remove);
-        _disallow.Checked = onAllowlist && disallow;
+        var choose = onAllowlist && allowlistOn != false; // while the allowlist is off, taking them off it changes nothing
+        _disallow.Checked = choose && disallow || onAllowlist && offerRemoval;
         _disallow.Enabled = !offerRemoval; // a removed player is off the allowlist too
         _remove.CheckedChanged += (_, _) =>
         {
             kick.Text = _remove.Checked ? T("Kick and Remove") : T("Kick");
-            if (_remove.Checked) _disallow.Checked = onAllowlist;
+            if (_remove.Checked || !choose) _disallow.Checked = onAllowlist && _remove.Checked;
             _disallow.Enabled = !_remove.Checked;
         };
-        if (onAllowlist) grid.Controls.Add(_disallow);
+        if (choose) grid.Controls.Add(_disallow);
         void ShowAfter() => _after.Text = allowlistOn switch
         {
             true when onAllowlist && !_disallow.Checked => T("They can join again at any time."),
