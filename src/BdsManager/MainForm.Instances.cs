@@ -235,22 +235,110 @@ public sealed partial class MainForm
 
     // ───────────────────────────── New Instance ─────────────────────────────
 
-    /// <summary>Asks for a new instance and sets it up. False if the window was cancelled.</summary>
+    private NewInstanceWindow? _newInstanceWindow;
+
+    /// <summary>The release a new instance gets: the latest one. If minecraft.net can't be reached, the newest package that was downloaded before.</summary>
+    private async Task<(ServerRelease Release, bool Checked)> ReleaseForNewAsync(bool preview)
+    {
+        try { return (await LookUpReleaseAsync(preview, SharedAnswer), true); }
+        catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException or TaskCanceledException)
+        {
+            if (await Task.Run(() => Downloader.Stored(AppSettings.DownloadsDirectory, preview)) is not { } stored) throw;
+            Log($"The latest version could not be looked up ({ex.Message}), so version {stored.DisplayText} from the downloads is used.");
+            return (stored, false);
+        }
+    }
+
+    /// <summary>For the New Instance window: which server there is, and whether it is in the downloads already. Null if that isn't known.</summary>
+    private async Task<ServerSource?> SourceForNewAsync(bool preview)
+    {
+        try
+        {
+            var (release, isLatest) = await ReleaseForNewAsync(preview);
+            return new ServerSource(release.VersionText, await Task.Run(() => Downloader.Has(AppSettings.DownloadsDirectory, release)), isLatest);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException or TaskCanceledException) { return null; }
+    }
+
+    /// <summary>Shows the window that creates a new instance, and sets it up. False if the window was cancelled.</summary>
     private async Task<bool> NewInstanceAsync()
     {
-        if (_busy || _startChecking) return false;
+        if (_newInstanceWindow is { Working: true } working)
+        {
+            working.Show();
+            working.Activate();
+            return true;
+        }
+        if (_busy || _startChecking || !ConfirmPlayerChanges()) return false;
+        _newInstanceWindow?.Close(); // one that is still there from the last time
         FindNewInstances();
         await ReadAdaptersNowAsync();
-        using var dialog = InColourOfNext(new NewInstanceDialog(AllInstances, AppSettings.InstancesDirectory, _appIcon, _settings.CurrentInstance?.Name, interfaces: InterfaceChoices()));
-        if (dialog.ShowDialog(this) != DialogResult.OK) return false;
-        if (dialog.OpenExisting) await OpenInstanceAsync();
-        else await SetUpInstanceAsync(dialog.Folder, dialog.InstanceName, dialog.Preview, dialog.Adapter);
+        var firewall = await UsesFirewallAsync();
+        var (tcpInUse, udpInUse) = PortsInUse();
+        var others = AllInstances.Where(i => Instances.HasServer(i.Folder)).Select(i => (i.Name, Ports: For(RunOf(i), PortsHere))).ToList();
+        var here = new NewInstanceSurroundings([.. AllInstances], AppSettings.InstancesDirectory, InterfaceChoices(), others,
+            InstancePorts.Of(new Dictionary<string, string>()).ForNew([.. others.Select(o => o.Ports)], tcpInUse, udpInUse), tcpInUse, OtherFirewall != null ? null : firewall, firewall ? null : FirewallNote(), SourceForNewAsync, Strategies);
+        var window = InColourOfNext(new NewInstanceWindow(here, _appIcon));
+        return await ShowNewInstanceAsync(window);
+    }
+
+    /// <summary>The window is in front of everything while the user chooses. While the instance is set up, the other servers can be used.</summary>
+    private async Task<bool> ShowNewInstanceAsync(NewInstanceWindow window)
+    {
+        if (window.ShowDialog(this) != DialogResult.OK)
+        {
+            window.Dispose();
+            return false;
+        }
+        var plan = window.Plan();
+        _newInstanceWindow = window;
+        window.ShowProgress();
+        window.Owner = this;
+        window.Show();
+        var made = await SetUpInstanceAsync(plan.Folder, plan.Name, plan.Preview, plan.Adapter, plan: plan, window: window) ? _main.CurrentInstance : null;
+        _ = NewInstanceClosedAsync(window, made);
         return true;
     }
 
+    /// <summary>After the set-up, once the user closes the window: starts the server, or shows the choices again if it failed.</summary>
+    private async Task NewInstanceClosedAsync(NewInstanceWindow window, Instance? made)
+    {
+        var after = await window.ClosedAsync();
+        if (_newInstanceWindow == window) _newInstanceWindow = null;
+        if (_exiting || IsDisposed) return;
+        if (after == NewInstanceWindow.After.Back && !_busy)
+        {
+            window.ShowChoices();
+            await ShowNewInstanceAsync(window);
+            return;
+        }
+        window.Dispose();
+        if (after == NewInstanceWindow.After.Network && made != null && AllInstances.Contains(made)) For(null, () => ShowNetworkOf(made));
+        if (after == NewInstanceWindow.After.Start && made != null && AllInstances.Contains(made)) For(RunOf(made), () => StartServer());
+    }
+
     /// <summary>Puts a strip on top of the window in the colour the new instance will get.</summary>
-    private NewInstanceDialog InColourOfNext(NewInstanceDialog dialog) =>
+    private TWindow InColourOfNext<TWindow>(TWindow dialog) where TWindow : Form =>
         TitleStrip.OnTopOf(dialog, OreIcons.Instances, [InstanceColours.All[InstanceColours.Next(AllInstances)]]);
+
+    /// <summary>Writes what was chosen for the new instance, which is at hand, before its server runs for the first time. The server then creates the world with it.</summary>
+    private void ApplyPlan(InstancePlan plan, Instance made)
+    {
+        if (PropertiesPath is not { } path || ServerDirectory is not { } folder) return;
+        ServerProperties.Update(path, plan.Properties(), PropertiesBackupDirectory("new-world"));
+        RememberWorldSettings();
+        Log($"The new world is \"{plan.World}\" (seed: {(plan.Seed.Length > 0 ? plan.Seed : "random")}).");
+        if (plan.Players.Count > 0)
+        {
+            PlayerLists.WriteAllowlist(Path.Combine(folder, PlayerLists.AllowlistFile), plan.Allowlist(), null);
+            WaitingPermissions.Change(_settings.WaitingPermissions, folder, plan.Permissions());
+            SaveSettings();
+            Log($"Added {plan.Players.Count} player(s) to the allowlist.");
+        }
+        if (plan.OwnStrategy is { } own && BackupStrategies.Named(Strategies, own.Name) == null) Strategies.Add(own);
+        UseStrategy(made, plan.OwnStrategy?.Name ?? plan.Strategy);
+        ReloadPlayersPanel();
+    }
 
     /// <summary>
     /// Downloads a server, installs it in a new folder and opens it. It is downloaded before anything is changed, and if
@@ -258,9 +346,15 @@ public sealed partial class MainForm
     /// </summary>
     /// <param name="adapter">The network interface chosen for it; null for the default one.</param>
     /// <param name="forImport">A world is imported into it next, so there is no message about what to do with it.</param>
-    private async Task<bool> SetUpInstanceAsync(string folder, string name, bool preview, NetworkAdapter? adapter, bool forImport = false)
+    /// <param name="plan">What else was chosen for it in the New Instance window.</param>
+    /// <param name="window">That window, which shows how far it is and how it ended, instead of messages.</param>
+    private async Task<bool> SetUpInstanceAsync(string folder, string name, bool preview, NetworkAdapter? adapter, bool forImport = false, InstancePlan? plan = null, NewInstanceWindow? window = null)
     {
-        if (_busy || !ConfirmPlayerChanges()) return false;
+        if (_busy || !ConfirmPlayerChanges())
+        {
+            window?.Fail(T("The set-up did not finish."), canGoBack: true);
+            return false;
+        }
         var old = ServerDirectory;
         bool switched = false, started = false;
         ServerRelease? installed = null;
@@ -269,23 +363,36 @@ public sealed partial class MainForm
         {
             try
             {
+                window?.Begin(SetupStage.Download);
                 SetStatus(T("Checking minecraft.net for the latest version…"), marquee: true);
-                var release = await LookUpReleaseAsync(preview, SharedAnswer);
+                var (release, _) = await ReleaseForNewAsync(preview);
+                var stored = await Task.Run(() => Downloader.Has(AppSettings.DownloadsDirectory, release)); // kept from an earlier instance or update
+                if (stored) Log($"Version {release.DisplayText} was downloaded before, so that package is used.");
                 var zipPath = await DownloadReleaseAsync(release);
+                window?.End(SetupStage.Download, T("Version") + $" {release.DisplayText}" + (stored ? "  ·  " + T("no download needed") : ""));
+                window?.Begin(SetupStage.Install);
                 Directory.CreateDirectory(folder); // fails here if it can't be written to, before anything is changed
                 switched = true;
                 SetPreviewServer(folder, preview);
                 UseServerFolder(folder, name);
+                if (plan?.Colour is { } colour && _main.CurrentInstance is { } coloured) SetInstanceColour(coloured, colour);
                 Log($"Setting up Bedrock Dedicated Server {release.DisplayText} in {folder}…");
                 _latest = release;
-                await InstallPackageAsync(release, zipPath, folder);
+                await InstallPackageAsync(release, zipPath, folder, quiet: window != null);
                 installed = release;
+                window?.End(SetupStage.Install, folder);
                 if (_main.CurrentInstance is { } made)
                 {
+                    window?.Begin(SetupStage.Network, T("Setting the ports and the public IP address…"));
                     For(RunOf(made), () => UseAdapter(adapter)); // before its ports, public IP and firewall rules, which depend on it
-                    await SetUpNetworkAsync(made);
+                    await SetUpNetworkAsync(made, plan);
                 }
                 RefreshAll();
+                if (plan != null && window != null)
+                {
+                    started = await FinishPlanAsync(plan, window);
+                    return;
+                }
                 // Set before its first run, so Windows doesn't ask about it.
                 await SetFirewallForNewServerAsync();
                 started = await RunServerOnceAsync(T("Creating the server's files"));
@@ -301,8 +408,14 @@ public sealed partial class MainForm
         if (installed != null)
         {
             RefreshAll();
+            if (problem == null) SetStatus(T($"Bedrock Dedicated Server {installed.DisplayText} is set up."), percent: 100);
+            if (window != null)
+            {
+                if (problem != null) window.Fail(T("The server is installed, but not everything could be set. The instance is open, so you can set the rest on its pages.") + "\n\n" + problem, canGoBack: false);
+                else window.Succeed(T("Start the server now, or close this window and start it later on the Server page. Everything you chose can be changed in BDS Manager at any time."));
+                return problem == null;
+            }
             if (problem != null) Error(problem);
-            else SetStatus(T($"Bedrock Dedicated Server {installed.DisplayText} is set up."), percent: 100);
             if (adapter != null) await WarnAboutSeparateInternetAsync();
             if (!forImport) await ShowSetupCompleteAsync(installed, started);
             return true;
@@ -317,10 +430,43 @@ public sealed partial class MainForm
             ShowInstanceList();
         }
         DeleteIfEmpty(folder);
-        if (problem != null)
+        if (window != null)
+            window.Fail((problem ?? T("The set-up did not finish.")) + (switched && _main.CurrentInstance is { Name: var open } ? "\n\n" + T($"\"{open}\" is open again.") : ""), canGoBack: true);
+        else if (problem != null)
             Error(T($"The instance \"{name}\" could not be set up.\n\n{problem}") +
                   (switched && _main.CurrentInstance is { } back ? "\n\n" + T($"\"{back.Name}\" is open again.") : ""));
         return false;
+    }
+
+    /// <summary>The steps of the New Instance window after the server is installed and has its ports. True if its server ran, which creates the world.</summary>
+    private async Task<bool> FinishPlanAsync(InstancePlan plan, NewInstanceWindow window)
+    {
+        if (_main.CurrentInstance is not { } made) return false;
+        var (tcp, udp) = (PortsHere().Tcp, PortsHere().Local);
+        window.End(SetupStage.Network, $"TCP {tcp}  ·  UDP {udp}" + (plan.Adapter is { Name: var adapter } ? $"  ·  {adapter}" : ""));
+        if (plan.Adapter != null)
+        {
+            await CheckInternetPathsAsync();
+            if (SeparateInternetHere) window.Warn(SetupStage.Network, SeparateInternetTitle, SeparateInternetTitle + ". " + SeparateInternetText);
+        }
+
+        window.Begin(SetupStage.Firewall, T("Checking the Windows Firewall rules…"));
+        await SetFirewallAsync(plan.Firewall, window); // before its first run, so Windows doesn't ask about it
+
+        window.Begin(SetupStage.Players);
+        ApplyPlan(plan, made);
+        var strategy = BackupStrategies.Of(Strategies, made);
+        var count = plan.Players.Count;
+        window.End(SetupStage.Players, (count == 0 ? T("No players added") : count == 1 ? T("1 player added") : T($"{count} players added")) + "  ·  " + strategy.Name + ": " + strategy.Summary());
+
+        window.Begin(SetupStage.World);
+        var world = plan.World;
+        var started = await RunServerOnceAsync(T($"Creating the world \"{world}\""));
+        if (LevelDat.IsCreated(Path.Combine(plan.Folder, "worlds", world))) window.End(SetupStage.World, T($"\"{world}\" is created"));
+        else
+            window.Warn(SetupStage.World, T("Not created yet"), started ? T($"The server creates the world \"{world}\" when you start it.")
+                : T($"The server couldn't be run in the background, so it creates the world \"{world}\" when you start it. The Console page says why."));
+        return started;
     }
 
     private static void DeleteIfEmpty(string folder)
@@ -357,7 +503,7 @@ public sealed partial class MainForm
     {
         FindNewInstances();
         foreach (var instance in AllInstances) For(RunOf(instance), FindExternal); // servers started outside BDS Manager
-        return TitleStrip.OnTopOf(new InstancesDialog(DescribeAll(), manage, AppSettings.InstancesDirectory, _appIcon, select, _instanceSizes, ConfirmDeleteInstance)
+        return TitleStrip.OnTopOf(new InstancesDialog(DescribeAll(), manage, AppSettings.InstancesDirectory, _appIcon, select, _instanceSizes)
         {
             Refreshed = DescribeAll,
             SetColour = (row, colour) => { if (Instances.Find(AllInstances, row.Folder) is { } instance) SetInstanceColour(instance, colour); },
@@ -413,7 +559,7 @@ public sealed partial class MainForm
                     if (Instances.Find(AllInstances, folder) is { } networked) ShowNetworkOf(networked);
                     return null;
                 default:
-                    if (Instances.Find(AllInstances, folder) is { } instance && !await DeleteInstanceAsync(instance, files: action == InstancesDialog.Choice.DeleteFiles)) select = folder;
+                    if (Instances.Find(AllInstances, folder) is { } instance && !DeleteInstance(instance)) select = folder;
                     break;
             }
         }
@@ -631,127 +777,195 @@ public sealed partial class MainForm
         catch (ArgumentException) { return false; } // a network folder
     }
 
-    /// <summary>Asks whether to take an instance off the list or to delete its files too, and once more before deleting files.</summary>
-    private InstancesDialog.Choice ConfirmDeleteInstance(Form owner, InstanceRow row)
+    /// <summary>What there is of an instance to delete, for the Delete Instance window.</summary>
+    private DeleteInstanceFacts DeleteFactsOf(Instance instance)
     {
-        var (name, folder) = (row.Name, row.Folder);
-        var remove = new TaskDialogButton(T("Remove from List"));
-        var opened = Instances.Find(AllInstances, folder) is { } listedAs && RunOf(listedAs).Server.IsRunning ? "\n\n" + T("It is running. BDS Manager stops it safely first.")
-            : row.Loaded ? "\n\n" + T("It is open now. Afterwards, no instance is open.") : "";
-        if (!Instances.HasServer(folder))
-        {
-            return Prompt.Show(owner, new TaskDialogPage
-            {
-                Heading = T($"Take \"{name}\" off the list?"),
-                Text = T($"Its bedrock_server.exe is missing from:\n{folder}\n\nNo files are deleted. If you open it again later, its settings are still there.") + opened,
-                Icon = TaskDialogIcon.Information,
-                Buttons = { remove, TaskDialogButton.Cancel },
-                DefaultButton = remove,
-                AllowCancel = true,
-            }) == remove ? InstancesDialog.Choice.Remove : InstancesDialog.Choice.None;
-        }
-
-        var delete = new TaskDialogButton(T("Delete Server Files…"));
-        var files = FilesToDelete(folder);
-        var first = new TaskDialogPage
-        {
-            Heading = T($"Delete the instance \"{name}\"?"),
-            Text = folder + opened + "\n\n" +
-                   T("Remove from List keeps all its files, and its settings are there if you open it again later.") + "\n\n" +
-                   (files != null ? T("Delete Server Files deletes the server and its worlds too. You are asked once more before that.")
-                       : T("Its files can't be deleted here, because the folder isn't only a server folder. You can delete them in File Explorer.")),
-            Icon = TaskDialogIcon.Warning,
-            Buttons = { remove },
-            AllowCancel = true,
-        };
-        if (files != null) first.Buttons.Add(delete);
-        first.Buttons.Add(TaskDialogButton.Cancel);
-        first.DefaultButton = TaskDialogButton.Cancel;
-        var answer = Prompt.Show(owner, first);
-        if (answer == remove) return InstancesDialog.Choice.Remove;
-        if (answer != delete || files == null) return InstancesDialog.Choice.None;
-
-        List<string> worlds = [], kept = [];
+        var (folder, run) = (instance.Folder, RunOf(instance));
+        var missing = !Instances.HasServer(folder);
+        var files = missing ? null : FilesToDelete(folder);
+        List<string> worlds = [], staying = [], backedUp = [];
         try
         {
             if (Path.Combine(folder, "worlds") is var place && Directory.Exists(place)) worlds = [.. Directory.GetDirectories(place).Select(w => Path.GetFileName(w))];
-            if (files is not [var only] || !Instances.Same(only, folder)) kept = [.. Directory.GetFileSystemEntries(folder).Where(e => !files.Contains(e, StringComparer.OrdinalIgnoreCase)).Select(e => Path.GetFileName(e))];
+            if (files != null && (files is not [var only] || !Instances.Same(only, folder)))
+                staying = [.. Directory.GetFileSystemEntries(folder).Where(e => !files.Contains(e, StringComparer.OrdinalIgnoreCase)).Select(e => Path.GetFileName(e))];
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
-        const int most = 8;
-        var listed = string.Join(", ", worlds.Take(most)) + (worlds.Count > most ? ", " + T($"and {worlds.Count - most} more") : "");
-        var staying = string.Join(", ", kept);
-        var yes = new TaskDialogButton(T("Yes, Delete It"));
-        return Prompt.Show(owner, new TaskDialogPage
+        var backups = OwnBackupsOf(instance);
+        try { if (backups != null) backedUp = [.. WorldBackup.ListAllBackups(backups).Select(b => b.World).Distinct()]; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        return new DeleteInstanceFacts(instance.Name, folder, instance == _main.CurrentInstance, run.Server.IsRunning,
+            run.Server.IsRunning ? [.. run.Players.OnlineNames] : [], missing, files != null, worlds, staying,
+            _instanceSizes.TryGetValue(folder, out var size) ? size : null, HasRecycleBin(folder),
+            backups, backedUp, HasRecycleBin(BackupLocation),
+            InstanceLogs.ArchiveFor(_activityLog.Directory, instance.Name), AllInstances.Count == 1, InstanceColours.Of(instance), () => FirewallRulesToRemoveAsync(instance));
+    }
+
+    /// <summary>The folder with the backups of only this instance; null if there is none.</summary>
+    private string? OwnBackupsOf(Instance instance)
+    {
+        if (instance.BackupFolder.Length == 0 || AllInstances.Any(i => i != instance && i.BackupFolder.Equals(instance.BackupFolder, StringComparison.OrdinalIgnoreCase))) return null;
+        return InstanceBackups.RootOf(BackupLocation, instance) is var root && Directory.Exists(root) ? root : null;
+    }
+
+    private async Task<FirewallRemoval> FirewallRulesToRemoveAsync(Instance instance)
+    {
+        var program = Path.Combine(instance.Folder, ServerInstaller.ServerExe);
+        if (await FirewallRules.QueryAsync(program) is { } rules)
+            return FirewallRules.ToRemove(rules, instance.Name, program, [.. AllInstances.Where(i => i != instance).Select(i => Path.Combine(i.Folder, ServerInstaller.ServerExe))]);
+        Log("The Windows Firewall rules couldn't be read.");
+        return new FirewallRemoval([], await UsesFirewallAsync() ? [program] : []);
+    }
+
+    /// <summary>Shows what there is to delete of an instance, and deletes what is chosen. False if it stays in the list.</summary>
+    private bool DeleteInstance(Instance instance)
+    {
+        var run = RunOf(instance);
+        if (run.Busy || run.StartChecking)
         {
-            Heading = T($"Are you sure you want to delete the server \"{name}\"?"),
-            Text = (HasRecycleBin(folder) ? T($"Everything in this folder is moved to the Recycle Bin:\n{folder}")
-                       : T($"Everything in this folder is deleted for good, because its drive has no Recycle Bin:\n{folder}")) + "\n\n" +
-                   (worlds.Count > 0 ? T($"Worlds that are deleted with it: {listed}") : T("There are no worlds in it.")) +
-                   (kept.Count > 0 ? "\n\n" + T($"These stay in the folder: {staying}") : "") + "\n\n" +
-                   T("The backups BDS Manager made of its worlds are kept. Another instance can take them with Import… on the Backups page."),
-            Icon = TaskDialogIcon.ShieldWarningYellowBar,
-            Buttons = { yes, TaskDialogButton.Cancel },
-            DefaultButton = TaskDialogButton.Cancel,
-            AllowCancel = true,
-        }) == yes ? InstancesDialog.Choice.DeleteFiles : InstancesDialog.Choice.None;
+            Info(T("Please wait for the current task to finish."));
+            return false;
+        }
+        var facts = DeleteFactsOf(instance);
+        DeleteInstanceWindow window = null!;
+        using (window = TitleStrip.OnTopOf(new DeleteInstanceWindow(facts, _appIcon)
+        {
+            Run = async plan =>
+            {
+                await ForAsync(RunOf(instance), () => DeleteThisInstanceAsync(instance, plan, window, facts));
+                TidyRuns();
+                ShowInstance();
+            },
+        }, OreIcons.Instances, [InstanceColours.Of(instance)], [(instance.Name, InstanceColours.Of(instance))]))
+            window.ShowDialog(this);
+        return !AllInstances.Contains(instance);
     }
 
     /// <summary>
-    /// Takes an instance off the list, and deletes its server and settings too with <paramref name="files"/>. If it is open,
-    /// its server is stopped first and no instance is open afterwards. False if it stays.
+    /// Takes an instance, which is at hand, off the list, and deletes of it what was chosen. If it is open, its server is
+    /// stopped first and no instance is open afterwards. The window shows each step and how it ended.
     /// </summary>
-    private async Task<bool> DeleteInstanceAsync(Instance instance, bool files)
+    private async Task DeleteThisInstanceAsync(Instance instance, DeletePlan plan, DeleteInstanceWindow window, DeleteInstanceFacts facts)
     {
-        var (name, program) = (instance.Name, Path.Combine(instance.Folder, ServerInstaller.ServerExe));
-        var rules = For(RunOf(instance), () => _settings.Firewall) != null;
-        var gone = await ForAsync(RunOf(instance), () => DeleteThisInstanceAsync(instance, files));
-        TidyRuns();
-        ShowInstance();
-        if (gone && files && rules) await OfferFirewallRemovalAsync(name, program);
-        return gone;
-    }
-
-    private async Task<bool> DeleteThisInstanceAsync(Instance instance, bool files)
-    {
-        if (_busy || _startChecking) return false;
         var run = Here;
         var (name, folder, open) = (instance.Name, instance.Folder, instance == _main.CurrentInstance);
-        if (open && !files && !ConfirmPlayerChanges()) return false;
+        if (_busy || _startChecking || open && !plan.Files && !ConfirmPlayerChanges())
+        {
+            window.ShowChoices();
+            return;
+        }
         SetBusy(true);
+        var gone = folder;
         try
         {
-            if (_server.IsRunning && !await StopServerAsync(T($"Deleting the instance \"{name}\""))) return false;
-            if (files && !await StopExternalServersAsync(folder)) return false;
-            if (files)
+            window.Begin(DeleteStage.Server, _server.IsRunning ? T("Stopping the server…") : "");
+            var wasRunning = _server.IsRunning;
+            if (wasRunning && !await StopServerAsync(T($"Deleting the instance \"{name}\""), facts.Online) || plan.Files && !await StopExternalServersAsync(folder))
             {
-                For(null, () => SetStatus(T($"Deleting the instance \"{name}\""), marquee: true));
+                window.ShowChoices();
+                return;
+            }
+            window.End(DeleteStage.Server, wasRunning ? T("The server is stopped") : T("It wasn't running"));
+
+            var bin = HasRecycleBin(folder);
+            if (plan.Files)
+            {
+                window.Begin(DeleteStage.Files, folder);
                 if (open) UseServerFolder(null); // nothing of it is in use any more
                 foreach (var path in FilesToDelete(folder) ?? throw new IOException(T("Its files can't be deleted here, because the folder isn't only a server folder. You can delete them in File Explorer.")))
+                {
+                    gone = path;
                     await Task.Run(() => RecycleBin.Delete(path, isFolder: Directory.Exists(path)));
-                Log($"Deleted the server of the instance \"{name}\" in {folder}" + (HasRecycleBin(folder) ? " (moved to the Recycle Bin)." : "."));
+                }
+                Log($"Deleted the server of the instance \"{name}\" in {folder}" + (bin ? " (moved to the Recycle Bin)." : "."));
+                window.End(DeleteStage.Files, bin ? T("Moved to the Recycle Bin") : T("Deleted for good"));
             }
+            else window.End(DeleteStage.Files, T("Kept"), SetupState.Skipped);
+
+            if (plan.Firewall is { } rules) await RemoveFirewallRulesAsync(name, rules, window);
+            else window.End(DeleteStage.Firewall, T("No rules were removed"), SetupState.Skipped);
+
+            if (plan.Backups && OwnBackupsOf(instance) is { } backups)
+            {
+                window.Begin(DeleteStage.Backups, backups);
+                var backupsBin = HasRecycleBin(backups);
+                try
+                {
+                    await Task.Run(() => RecycleBin.Delete(backups, isFolder: true));
+                    Log($"Deleted the backups of the instance \"{name}\" in {backups}" + (backupsBin ? " (moved to the Recycle Bin)." : "."));
+                    window.End(DeleteStage.Backups, backupsBin ? T("Moved to the Recycle Bin") : T("Deleted for good"));
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or OperationCanceledException)
+                {
+                    Log($"The backups of the instance \"{name}\" could not be deleted: {ex.Message}");
+                    window.Warn(DeleteStage.Backups, T("Not all were deleted"), T($"Its backups could not all be deleted. You can delete them in File Explorer:\n{backups}\n\n{ex.Message}"));
+                }
+            }
+            else window.End(DeleteStage.Backups, OwnBackupsOf(instance) == null ? T("It has no backups.") : T("Kept"), SetupState.Skipped);
+
+            await TakeLogsAsync(name, plan.Logs, window, facts);
+
+            window.Begin(DeleteStage.List, "");
             Store.Remove(_main, [instance]);
-            if (!files) Log($"Taken off the list of instances (no files were deleted): \"{name}\" ({folder})");
+            if (!plan.Files) Log($"Taken off the list of instances (no server files were deleted): \"{name}\" ({folder})");
             else
             {
                 SetPreviewServer(folder, false);
                 if (Store.FolderOf(instance) is var own && Directory.Exists(own)) await Task.Run(() => RecycleBin.Delete(own, isFolder: true));
             }
-            return true;
+            window.End(DeleteStage.List, plan.Files ? T("Taken off the list, and its settings are deleted") : T("Taken off the list"));
+            window.Succeed(!plan.Files ? T("Its files are still in their folder. If you open it again later, its settings are still there.")
+                : bin ? T("If that was a mistake, you can restore the server's folder from the Recycle Bin.") : T("All that you chose is deleted."));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or OperationCanceledException)
         {
             Log($"Deleting the instance \"{name}\" failed: {ex.Message}");
             var listed = AllInstances.Contains(instance);
             if (listed && open && _main.CurrentInstance == null && Instances.HasServer(folder)) UseServerFolder(folder);
-            Error(T($"The instance \"{name}\" could not be deleted completely.\n\n{ex.Message}"));
-            return !listed;
+            window.Fail(gone + "\n\n" + ex.Message, canGoBack: listed && Instances.HasServer(folder));
         }
         finally
         {
             run.Busy = false;
             For(null, () => SetStatus(T("Idle")));
         }
+    }
+
+    private async Task TakeLogsAsync(string name, LogsPlan plan, DeleteInstanceWindow window, DeleteInstanceFacts facts)
+    {
+        if (plan == LogsPlan.Keep)
+        {
+            window.End(DeleteStage.Logs, T("Its lines stay in the log files"), SetupState.Skipped);
+            return;
+        }
+        var archive = plan == LogsPlan.Archive ? facts.LogArchive : null;
+        window.Begin(DeleteStage.Logs, archive ?? "");
+        try
+        {
+            var count = await Task.Run(() => InstanceLogs.Take(_activityLog, name, facts.Only, archive));
+            Log(archive != null ? $"Moved {count} log line(s) of the instance \"{name}\" to {archive}." : $"Deleted {count} log line(s) of the instance \"{name}\".");
+            window.End(DeleteStage.Logs, count == 0 ? T("There were none") : archive != null ? T("Moved to the archive") + $"  ·  {archive}" : T("Deleted for good"));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Log($"The log lines of the instance \"{name}\" could not all be {(archive != null ? "archived" : "deleted")}: {ex.Message}");
+            window.Warn(DeleteStage.Logs, T("Not all were moved or deleted"), T($"Some of its log lines are still in the log files, because a file could not be changed:\n{ex.Message}"));
+        }
+    }
+
+    private async Task RemoveFirewallRulesAsync(string name, FirewallRemoval rules, DeleteInstanceWindow window)
+    {
+        window.Begin(DeleteStage.Firewall, FirewallRules.IsAdministrator() ? T("Removing its rules…") : T("Windows asks for permission: click Yes"));
+        var result = await FirewallRules.ApplyAsync([], rules.Programs);
+        if (result.Outcome == FirewallOutcome.Updated)
+        {
+            Log($"Network: the Windows Firewall rules of \"{name}\" were removed.");
+            window.End(DeleteStage.Firewall, T("Its rules are removed"));
+            return;
+        }
+        Log($"Network: the Windows Firewall rules of \"{name}\" were not removed{(result.Error == null ? "" : $": {result.Error}")}.");
+        window.Warn(DeleteStage.Firewall, T("Its rules were not removed"),
+            T("The Windows Firewall rules are still there. They do no harm without the server, and you can delete them in Windows Defender Firewall (Advanced settings, Inbound Rules).") +
+            (result.Error == null ? "" : "\n\n" + result.Error));
     }
 }

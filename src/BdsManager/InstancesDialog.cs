@@ -26,7 +26,7 @@ internal sealed record InstanceRow(string Name, string Folder, bool Preview, str
 /// </summary>
 internal sealed class InstancesDialog : OreForm
 {
-    public enum Choice { None, Open, New, Locate, Rename, Duplicate, Remove, DeleteFiles, Network }
+    public enum Choice { None, Open, New, Locate, Rename, Duplicate, Delete, Network }
 
     private readonly OreListView _list = new() { MultiSelect = false, MinimumSize = new Size(0, 140), ColourOf = item => ((InstanceRow)item.Tag!).Colour };
     private readonly OreComboBox _search;
@@ -46,7 +46,6 @@ internal sealed class InstancesDialog : OreForm
     private int _sizeColumn;
     private readonly bool _manage;
     private readonly string _instancesFolder;
-    private readonly Func<Form, InstanceRow, Choice> _confirmDelete;
     private IReadOnlyList<InstanceRow> _rows;
 
     /// <summary>How the instances are now: asked again and again while the window is open.</summary>
@@ -70,14 +69,12 @@ internal sealed class InstancesDialog : OreForm
 
     /// <param name="select">The folder of the instance to select first.</param>
     /// <param name="sizes">The sizes of the server folders known from before; they are measured again, which can take a moment.</param>
-    /// <param name="confirmDelete">Asks whether to take an instance off the list, or to delete its files too.</param>
-    public InstancesDialog(IReadOnlyList<InstanceRow> rows, bool manage, string instancesFolder, Icon icon, string? select, IDictionary<string, long> sizes, Func<Form, InstanceRow, Choice> confirmDelete)
+    public InstancesDialog(IReadOnlyList<InstanceRow> rows, bool manage, string instancesFolder, Icon icon, string? select, IDictionary<string, long> sizes)
     {
         _sizes = sizes;
         _rows = rows;
         _manage = manage;
         _instancesFolder = instancesFolder;
-        _confirmDelete = confirmDelete;
         SuspendLayout();
         AutoScaleDimensions = new SizeF(96F, 96F);
         AutoScaleMode = AutoScaleMode.Dpi;
@@ -150,7 +147,7 @@ internal sealed class InstancesDialog : OreForm
         };
         BuildMenu();
         _list.ContextMenuStrip = _menu;
-        // Only Manage Instances is on the Server page; Open Instance is for when there is no server to show, and from New Instance.
+        // Only Manage Instances is on the Server page; Open Instance is for when there is no server to show.
         // In Manage Instances, Open Instance looks for a server on the disk: the ones in the list are chosen on the Server page, or with a double-click.
         var find = new OreButton { Text = T("Open Instance…"), AutoSize = true, Kind = ButtonKind.Caution, AccessibleDescription = T("Choose the program of a server that isn't in the list") };
         find.Click += (_, _) => BrowseExe();
@@ -200,7 +197,7 @@ internal sealed class InstancesDialog : OreForm
         var intro = new Label
         {
             Text = manage
-                ? T("These are all the servers BDS Manager knows. Click the square before a name to choose another colour. Delete asks whether to take an instance off this list only, or to delete its files too.")
+                ? T("These are all the servers BDS Manager knows. Click the square before a name to choose another colour. Delete shows what is deleted first, and can also take an instance off this list only.")
                 : T("Choose the instance to open. A server that isn't in the list can be opened by its folder or its bedrock_server.exe."),
             AutoSize = true, ForeColor = Ore.Muted, Margin = new Padding(4, 0, 4, 8),
         };
@@ -384,8 +381,7 @@ internal sealed class InstancesDialog : OreForm
 
     private void DeleteSelected()
     {
-        if (Selected is not { } row) return;
-        if (_confirmDelete(this, row) is var choice and not Choice.None) Finish(choice, row.Folder);
+        if (Selected is { } row) Finish(Choice.Delete, row.Folder);
     }
 
     private void RenameSelected()
@@ -419,7 +415,7 @@ internal sealed class InstancesDialog : OreForm
         if (_duplicate.Enabled && Selected is { } row) Finish(Choice.Duplicate, row.Folder);
     }
 
-    /// <summary>Right-click menu: what can be done with the instance under the mouse, or on the empty area with the list.</summary>
+    /// <summary>Right-click menu: what can be done with the instance under the mouse, or on the empty area how to get another one.</summary>
     private void BuildMenu()
     {
         var open = new ToolStripMenuItem(_manage ? T("Open") : T("Open Instance"), null, (_, _) => OpenSelected()) { Font = new Font(_menu.Font, FontStyle.Bold) };
@@ -442,10 +438,9 @@ internal sealed class InstancesDialog : OreForm
         var change = new ToolStripSeparator();
         var delete = new ToolStripMenuItem(T("Delete…"), null, (_, _) => DeleteSelected());
         var create = new ToolStripMenuItem(T("New Instance…"), null, (_, _) => Finish(Choice.New, ""));
-        var browse = new ToolStripMenuItem(T("Browse Folder…"), null, (_, _) => BrowseFolder());
-        var exe = new ToolStripMenuItem(T("Choose bedrock_server.exe…"), null, (_, _) => BrowseExe());
+        var find = new ToolStripMenuItem(T("Open Instance…"), null, (_, _) => BrowseExe()); // one that isn't in the list
         var line = new ToolStripSeparator();
-        _menu.Items.AddRange([open, locate, show, copy, change, rename, labels, network, duplicate, delete, line, create, browse, exe]);
+        _menu.Items.AddRange([open, locate, show, copy, change, rename, labels, network, duplicate, delete, line, create, find]);
         var clicked = false; // otherwise it was opened with the menu key, for the selected instance
         _list.MouseDown += (_, e) => clicked = e.Button == MouseButtons.Right;
         _menu.Opening += (_, _) =>
@@ -459,7 +454,7 @@ internal sealed class InstancesDialog : OreForm
             change.Visible = rename.Visible = labels.Visible = network.Visible = duplicate.Visible = row != null && _manage;
             network.Enabled = _network.Enabled;
             duplicate.Enabled = _duplicate.Enabled;
-            browse.Visible = exe.Visible = row == null;
+            find.Visible = row == null;
             locate.Visible = row != null && !Instances.HasServer(row.Folder);
             if (row == null) return;
             open.Enabled = _open.Enabled;

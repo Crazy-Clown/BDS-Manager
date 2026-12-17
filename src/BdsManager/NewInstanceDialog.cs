@@ -36,9 +36,6 @@ internal sealed class NewInstanceDialog : OreForm
     /// <summary>The network interface for the new instance; null for the default one.</summary>
     public NetworkAdapter? Adapter => _interface.SelectedIndex < 0 ? null : _interfaces[_interface.SelectedIndex].Adapter;
 
-    /// <summary>True if the user would rather open a server there is already.</summary>
-    public bool OpenExisting { get; private set; }
-
     /// <param name="current">The name of the instance that is open, if any.</param>
     /// <param name="forWorld">A world of Minecraft Preview that is to be imported into the new instance: then it has to be a Preview server.</param>
     /// <param name="copy">The instance to duplicate, instead of installing a new server.</param>
@@ -96,27 +93,18 @@ internal sealed class NewInstanceDialog : OreForm
         stack.Controls.Add(_problem);
 
         var cancel = new OreButton { Text = T("Cancel"), AutoSize = true, DialogResult = DialogResult.Cancel };
-        var existing = new OreButton { Text = T("Open Existing…"), AutoSize = true, Visible = forWorld == null && copy == null, AccessibleDescription = T("Open a server you already have instead") };
-        existing.Click += (_, _) =>
-        {
-            OpenExisting = true;
-            DialogResult = DialogResult.OK;
-        };
         _create.Click += (_, _) =>
         {
             ShowProblem();
             if (_create.Enabled) DialogResult = DialogResult.OK;
         };
-        var buttons = new FlowLayoutPanel
-        {
-            FlowDirection = FlowDirection.RightToLeft, Anchor = AnchorStyles.Right, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Margin = Padding.Empty, WrapContents = false,
-        };
-        buttons.Controls.AddRange([cancel, _create]);
+        _create.Anchor = AnchorStyles.Left;
+        cancel.Anchor = AnchorStyles.Right;
         var bottom = new TableLayoutPanel { ColumnCount = 2, RowCount = 1, Dock = DockStyle.Fill, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Margin = new Padding(0, 14, 0, 0) };
         bottom.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         bottom.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        bottom.Controls.Add(existing, 0, 0);
-        bottom.Controls.Add(buttons, 1, 0);
+        bottom.Controls.Add(_create, 0, 0);
+        bottom.Controls.Add(cancel, 1, 0);
         stack.Controls.Add(bottom);
         Controls.Add(stack);
         _name.TextChanged += (_, _) => ShowProblem();

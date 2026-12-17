@@ -67,6 +67,9 @@ public static class BackupStrategies
         all.Insert(0, strategy);
     }
 
+    /// <summary>What a new BDS Manager begins with. The first backup of a world is always a full one.</summary>
+    public static BackupStrategy First() => new() { Name = T("Default"), Automatic = true, Minutes = 15, Keep = 24, Incremental = true };
+
     /// <summary>The choices an instance had on the Backups page before there were strategies.</summary>
     public static BackupStrategy From(AppSettings settings, string name) =>
         new() { Name = name, Automatic = settings.AutoBackupEnabled, Minutes = settings.AutoBackupMinutes, Keep = settings.BackupsToKeep, Incremental = settings.IncrementalBackups };

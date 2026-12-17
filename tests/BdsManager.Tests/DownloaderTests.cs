@@ -18,6 +18,35 @@ public sealed class DownloaderTests
     }
 
     [Fact]
+    public void Old_packages_are_removed_but_never_the_newest_of_a_kind()
+    {
+        var folder = Directory.CreateTempSubdirectory("bds-packages-").FullName;
+        try
+        {
+            void Package(string name, int daysOld)
+            {
+                var path = Path.Combine(folder, name);
+                using (var zip = ZipFile.Open(path, ZipArchiveMode.Create)) zip.CreateEntry("bedrock_server.exe");
+                File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddDays(-daysOld));
+            }
+            Assert.Null(Downloader.Stored(folder, preview: false));
+            Package("bedrock-server-preview-1.0.0.1.zip", 50);
+            Package("bedrock-server-preview-1.0.0.2.zip", 40);
+            for (var i = 1; i <= 5; i++) Package($"bedrock-server-2.0.{8 + i}.1.zip", 10 - i);
+
+            Downloader.PruneOldDownloads(folder);
+
+            Assert.Equal(["bedrock-server-2.0.11.1.zip", "bedrock-server-2.0.12.1.zip", "bedrock-server-2.0.13.1.zip", "bedrock-server-preview-1.0.0.2.zip"],
+                Directory.GetFiles(folder).Select(Path.GetFileName).Order(StringComparer.Ordinal));
+            Assert.Equal("2.0.13.1", Downloader.Stored(folder, preview: false)!.VersionText);
+            Assert.Equal((true, "1.0.0.2"), (Downloader.Stored(folder, preview: true)!.Preview, Downloader.Stored(folder, preview: true)!.VersionText));
+            File.WriteAllText(Path.Combine(folder, "bedrock-server-2.0.13.1.zip"), "damaged");
+            Assert.Equal("2.0.12.1", Downloader.Stored(folder, preview: false)!.VersionText);
+        }
+        finally { Directory.Delete(folder, recursive: true); }
+    }
+
+    [Fact]
     public async Task Two_instances_that_update_at_once_share_one_download()
     {
         using var memory = new MemoryStream();

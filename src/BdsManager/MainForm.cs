@@ -345,8 +345,13 @@ public sealed partial class MainForm : OreForm
         menu.Items.Add(_trayAppUpdate);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(_trayServersEnd);
-        menu.Opening += (_, _) => ShowTrayServers(menu);
-        menu.Items.Add(new ToolStripMenuItem(T("Exit"), null, async (_, _) => await ExitAsync()));
+        var exit = new ToolStripMenuItem(T("Exit"), null, async (_, _) => await (RunningRuns.Count > 0 ? StopServerAndQuitAsync() : ExitAsync()));
+        menu.Items.Add(exit);
+        menu.Opening += (_, _) =>
+        {
+            ShowTrayServers(menu);
+            exit.Text = RunningRuns.Count > 0 ? T("Stop All and Exit") : T("Exit"); // it never leaves a server behind
+        };
 
         var tray = new NotifyIcon { Icon = _trayIcon, Text = "BDS Manager", ContextMenuStrip = menu, Visible = true };
         tray.DoubleClick += (_, _) => OpenFromTray();
@@ -795,6 +800,7 @@ public sealed partial class MainForm : OreForm
     /// <summary>Downloads a release (or reuses a complete earlier download), showing progress in the status bar.</summary>
     private async Task<string> DownloadReleaseAsync(ServerRelease release)
     {
+        if (Downloader.Has(AppSettings.DownloadsDirectory, release)) return Path.Combine(AppSettings.DownloadsDirectory, release.FileName);
         Log($"Downloading {release.FileName}…");
         var lastPercent = -1;
         var progress = new Progress<DownloadProgress>(p =>
@@ -1413,6 +1419,7 @@ public sealed partial class MainForm : OreForm
     private void SetStatus(string text, bool marquee = false, int? percent = null)
     {
         if (Elsewhere) return; // the updater on the Server page is about the open instance
+        _newInstanceWindow?.Status(text, marquee, percent);
         _progressLabel.Text = text;
         ShowUpdateSummary();
         if (marquee)

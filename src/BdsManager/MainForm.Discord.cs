@@ -12,7 +12,10 @@ public sealed partial class MainForm
     private readonly OreButton _discordSetUpButton = new() { AutoSize = true };
     private readonly OreButton _discordTestButton = new() { Text = T("Send Test Message"), AutoSize = true };
     private readonly OreButton _discordRemoveButton = new() { Text = T("Disconnect Discord"), AutoSize = true };
-    private readonly OreCheckBox _discordEnabledBox = KeepRunningSwitch(T("Enable module"));
+    private readonly OreCheckBox _discordOnBox = KeepRunningSwitch(T("Post messages on Discord"));
+    private readonly OreCheckBox _discordEnabledBox = KeepRunningSwitch(T("Post messages of this instance"));
+    private readonly TableLayoutPanel _discordBody = Grid(1); // everything below the main switch
+    private OreSection? _discordSection;
     private readonly OreCheckBox _discordStartStopBox = KeepRunningSwitch(T("Server start and stop"));
     private readonly OreCheckBox _discordCrashBox = KeepRunningSwitch(T("Crashes"));
     private readonly OreCheckBox _discordPlayersBox = KeepRunningSwitch(T("Players joining and leaving"));
@@ -48,7 +51,12 @@ public sealed partial class MainForm
 
     private OreSection BuildDiscordGroup()
     {
-        var grid = Grid(1);
+        var all = Grid(1);
+        all.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        all.Controls.Add(Row(_discordOnBox));
+        all.Controls.Add(_discordBody);
+        var grid = _discordBody;
+        grid.Margin = Padding.Empty;
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         grid.Controls.Add(new Label { Text = T("Configure a Discord channel to receive various supported BDS Manager notifications."), AutoSize = true, Margin = new Padding(4, 4, 4, 2) });
         _discordForBox = new OreComboBox
@@ -91,6 +99,7 @@ public sealed partial class MainForm
         _discordTestButton.Click += async (_, _) => await TestDiscordAsync();
         _discordRemoveButton.Click += (_, _) => DisconnectDiscord();
         _discordTakeButton.Click += (_, _) => TakeDiscordForAll();
+        _discordOnBox.CheckedChanged += (_, _) => For(null, () => SwitchDiscord(_discordOnBox.Checked));
         _discordEnabledBox.CheckedChanged += (_, _) => SetDiscordEnabled(_discordEnabledBox.Checked);
         _discordColouredBox.CheckedChanged += (_, _) => ChangeDiscord(d => d.Coloured = _discordColouredBox.Checked);
         _discordSharedWebhookBox.CheckedChanged += (_, _) => ChangeDiscord(d =>
@@ -104,7 +113,28 @@ public sealed partial class MainForm
             d.SharedChoices = _discordSharedChoicesBox.Checked;
             if (!_discordSharedChoicesBox.Checked) d.TakeChoices(_main.SharedDiscord); // begins with what was shown
         });
-        return Group(T("Discord Webhook Integration"), grid);
+        return _discordSection = Group(T("Discord Webhook Integration"), all);
+    }
+
+    /// <summary>The main switch. With one instance, its own switch from before version 4.1 counts too.</summary>
+    private bool DiscordOn => _main.SharedDiscord.Enabled && (AllInstances.Count != 1 || DiscordOf(AllInstances[0]).Enabled);
+
+    /// <summary>Off: nothing is posted for any instance, and the section is folded in. The webhooks and choices are kept.</summary>
+    private void SwitchDiscord(bool on)
+    {
+        if (_showingInstance || DiscordOn == on) return;
+        _main.SharedDiscord.Enabled = on;
+        if (on && AllInstances.Count == 1) For(RunOf(AllInstances[0]), () =>
+        {
+            _settings.Discord.Enabled = true;
+            SaveSettings();
+        });
+        SaveSettings();
+        Log(on ? "Discord is on: messages are posted again." : "Discord is off: nothing is posted for any instance. The webhooks and choices are kept.");
+        ShowDiscord();
+        if (_discordSection is not { } section) return;
+        section.Collapsed = !on;
+        if (on) BeginInvoke(() => ShowWhole(section));
     }
 
     // ───────────────────────────── The settings ─────────────────────────────
@@ -112,7 +142,7 @@ public sealed partial class MainForm
     private DiscordSettings DiscordOf(Instance instance) => For(RunOf(instance), () => _settings.Discord);
 
     /// <summary>The settings for all instances can only be chosen if there are several, or if they are in use from that time.</summary>
-    private bool DiscordForAllThere => AllInstances.Count > 1 || _main.SharedDiscord.ProtectedAddress.Length > 0 || !_main.SharedDiscord.Enabled;
+    private bool DiscordForAllThere => AllInstances.Count > 1 || _main.SharedDiscord.ProtectedAddress.Length > 0;
 
     /// <summary>The settings the section shows.</summary>
     private DiscordSettings DiscordShown => _discordAll ? _main.SharedDiscord : _discordInstance is { } instance ? DiscordOf(instance) : _main.Discord;
@@ -147,7 +177,9 @@ public sealed partial class MainForm
         var showing = _showingInstance;
         _showingInstance = true;
         ShowDiscordInstances(several);
-        _discordEnabledBox.Text = _discordAll ? T("Post messages of all instances") : several ? T("Post messages of this instance") : T("Enable module");
+        _discordOnBox.Checked = _discordBody.Visible = DiscordOn;
+        _discordSection?.SetSummary(DiscordOn ? "" : T("Off"), Ore.Muted);
+        _discordEnabledBox.Visible = !_discordAll && AllInstances.Count > 1; // for all, or the only one, there is the main switch
         _discordEnabledBox.Checked = own.Enabled;
         _discordSharedWebhookBox.Checked = sharesWebhook;
         _discordSharedChoicesBox.Checked = sharesChoices;
@@ -169,7 +201,6 @@ public sealed partial class MainForm
         _discordStatus.Text = ready && _discord.IsGone(address!)
             ? T("Discord no longer knows this webhook, so nothing is posted. Copy its URL again, or make a new one.")
             : ready && !own.Enabled ? T("Paused. Nothing is posted until you switch this on again; the webhook and your choices are kept.")
-            : ready && !shared.Enabled ? T("Paused for all instances. Choose \"All instances\" above to switch it on again.")
             : ready && _discordAll ? T("Connected. Instances that use this webhook post in the Discord channel you chose.")
             : ready && sharesWebhook ? T("Connected. Messages about this instance are posted through the webhook of all instances.")
             : ready ? T("Connected. Messages about this server are posted in the Discord channel you chose.")
@@ -190,7 +221,7 @@ public sealed partial class MainForm
             var name = source.Name;
             _discordTakeButton.Text = T($"Use the Webhook of \"{name}\"");
         }
-        _discordEnabledBox.Enabled = ready || _discordAll;
+        _discordEnabledBox.Enabled = ready;
         _discordColouredBox.Enabled = ready || _discordAll;
         foreach (var box in DiscordChoices) box.Enabled = !sharesChoices && (_discordAll || ready && own.Enabled);
     }
@@ -233,7 +264,7 @@ public sealed partial class MainForm
     {
         if (_showingInstance || DiscordShown.Enabled == on) return;
         ChangeDiscord(d => d.Enabled = on);
-        var whose = _discordAll ? "for all instances" : $"for \"{_discordInstance?.Name}\"";
+        var whose = $"for \"{_discordInstance?.Name}\"";
         Log(on ? $"Messages are posted on Discord again {whose}." : $"Messages on Discord are paused {whose}.");
     }
 
@@ -501,54 +532,45 @@ public sealed partial class MainForm
     }
 
     /// <summary>
-    /// The Announce button: a message of the user's own for the players, in the game chat, on Discord or both; for the open
-    /// instance, or for all at once. On Discord also while the server is stopped.
+    /// The Announce button: a message of the user's own for the players of the instances chosen in the window, in their game chats,
+    /// on Discord or both. On Discord also while a server is stopped.
     /// </summary>
     private void Announce()
     {
-        static bool Up(InstanceRun run) => run.Server is { IsRunning: true, HasStarted: true, IsStopping: false };
-        var (inGame, onDiscord) = (Up(Here), DiscordHere.Address != null);
-        var (anyInGame, anyOnDiscord) = (RunningRuns.Any(Up), DiscordChannels(_ => true).Count > 0);
-        if (!anyInGame && !anyOnDiscord)
+        // Only those that are up now: the others have no players to write to.
+        var instances = AllInstances.Where(i => RunOf(i).Server is { IsRunning: true, HasStarted: true, IsStopping: false }).ToList();
+        if (instances.Count == 0)
         {
-            Info(T("There is nowhere to send an announcement: the server isn't running, and Discord is paused or not set up on the Server page."));
+            Info(T("No server is running, so there is nobody to send an announcement to. Start a server first."));
             return;
         }
+        var targets = instances.Select(i => For(RunOf(i), () => AnnounceTargetOf(i))).ToList();
+        using var dialog = new AnnounceDialog(targets, _main.CurrentInstance is { } open ? instances.IndexOf(open) : -1, MaxAnnouncementLength, _appIcon);
+        if (dialog.ShowDialog(this) != DialogResult.OK) return;
+        var command = "say " + dialog.Message;
+        if (DiscordWebhook.Announcement(command) is not { } text) return;
 
-        var several = AllInstances.Count > 1 && (RunningRuns.Any(r => r != Here) || DiscordChannels(_ => true).Any(a => a != DiscordHere.Address));
-        var here = inGame || onDiscord; // else only the others can get it
-        var toAll = several ? new TaskDialogVerificationCheckBox(T("Send it for all instances"), !here) : null;
-        var both = new TaskDialogRadioButton(T("In the game chat and on Discord")) { Checked = true };
-        var gameOnly = new TaskDialogRadioButton(T("Only in the game chat"));
-        var discordOnly = new TaskDialogRadioButton(T("Only on Discord"));
-        var send = new TaskDialogButton(T("Send Announcement"));
-        var page = new TaskDialogPage
+        foreach (var i in dialog.InChat)
+            For(RunOf(instances[i]), () => Log(_server.SendCommand(command) ? $"> {command}" : "The server is not running under BDS Manager, so the announcement was not sent to the game chat."));
+        foreach (var (webhook, about) in AnnounceDialog.ChannelsOf(targets, dialog.OnDiscord))
         {
-            Heading = T("Announce something"),
-            Text = T("This message will be posted within the in-game server chat, and also to your Discord Channel if your Discord Webhook Integration is set up.") +
-                (inGame ? "" : "\n\n" + T("The server isn't running, so it can't appear in the game chat now.")),
-            Buttons = { send, TaskDialogButton.Cancel },
-            DefaultButton = send,
-            AllowCancel = true,
-        };
-        if (toAll != null) page.Verification = toAll;
-        var choose = several ? anyInGame && anyOnDiscord : inGame && onDiscord;
-        if (choose) foreach (var choice in (TaskDialogRadioButton[])[both, gameOnly, discordOnly]) page.RadioButtons.Add(choice);
-        var input = new PromptInput(T("Your message:"), MaxAnnouncementLength);
-        if (Prompt.Show(this, page, input) != send) return;
-        var command = "say " + input.Text.Trim();
-        if (DiscordWebhook.Announcement(command) is not { } text) return; // nothing typed
-
-        var all = toAll?.Checked == true || !here;
-        if (!(choose && discordOnly.Checked))
-            foreach (var run in all ? RunningRuns.Where(Up).ToList() : inGame ? [Here] : [])
-                For(run, () => Log(_server.SendCommand(command) ? $"> {command}" : "The server is not running under BDS Manager, so the announcement was not sent to the game chat."));
-        if (choose && gameOnly.Checked) return;
-        if (all) foreach (var address in DiscordChannels(_ => true)) _discord.Post(address, "📢 " + text); // about all of them, so without the name of one
-        else if (onDiscord) PostOnDiscord(_ => true, "📢 " + text);
-        else return;
-        Log($"Announced on Discord: {text}");
+            if (about.Count == 1) For(RunOf(instances[about[0]]), () => PostOnDiscord(_ => true, "📢 " + text));
+            // About all who post there, so without a name; otherwise it says which ones it is for.
+            else _discord.Post(webhook, "📢 " + text + (about.Count == AllInstances.Count(i => For(RunOf(i), () => WebhookHere) == webhook) ? "" : "  ·  " + string.Join(", ", about.Select(i => DiscordWebhook.Bold(targets[i].Name)))));
+            Log($"Announced on Discord for {string.Join(", ", about.Select(i => targets[i].Name))}: {text}");
+        }
     }
+
+    /// <summary>What a message for the instance at hand can be sent to.</summary>
+    private AnnounceTarget AnnounceTargetOf(Instance instance)
+    {
+        var online = _players.OnlineCount;
+        return new AnnounceTarget(instance.Name, InstanceColours.Of(instance), T($"Players: {online}"),
+            WebhookHere, _settings.Discord.UsesSharedWebhook && AllInstances.Count > 1 ? T("Shared webhook") : T("Own webhook"));
+    }
+
+    /// <summary>Where the instance at hand posts on Discord; null if nowhere now.</summary>
+    private string? WebhookHere => DiscordHere.Address is { } address && !_discord.IsGone(address) ? address : null;
 
     /// <summary>BDS Manager is closing: posts what is still to be said, for a few seconds at most.</summary>
     private void FinishDiscord()

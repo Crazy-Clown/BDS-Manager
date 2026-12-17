@@ -25,6 +25,7 @@ public sealed class AppSettings
         public DateTime? FirewallUpdated;
         public List<string> StartAfterUpdate = [];
         public bool AutoStartChosen;
+        public bool AutoStartAll;
         public bool MetricsOn;
         public bool? UseWindowsFirewall;
         public bool ToldFirewallOff;
@@ -270,6 +271,10 @@ public sealed class AppSettings
     /// <summary>False until it was settled which servers start with Windows: before 4.0 that was always the default instance.</summary>
     [AppWide]
     public bool AutoStartChosen { get => _wide.AutoStartChosen; set => _wide.AutoStartChosen = value; }
+
+    /// <summary>Every instance has Auto start, also one that is added later. Each has it as <see cref="RestartAfterCrash"/>.</summary>
+    [AppWide]
+    public bool AutoStartAll { get => _wide.AutoStartAll; set => _wide.AutoStartAll = value; }
 
     /// <summary>Show the ports of a server each time the user starts it.</summary>
     [AppWide]

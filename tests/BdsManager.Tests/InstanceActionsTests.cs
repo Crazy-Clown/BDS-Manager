@@ -210,13 +210,15 @@ public sealed class InstanceActionsTests : IDisposable
     {
         var row = new InstanceRow("A", Server("A"), false, "1.0", DateTime.Now);
         var sizes = new Dictionary<string, long> { [row.Folder] = 3L << 30 };
-        using var window = new InstancesDialog([row], manage, _root, SystemIcons.Application, null, sizes, (_, _) => InstancesDialog.Choice.None);
+        using var window = new InstancesDialog([row], manage, _root, SystemIcons.Application, null, sizes);
         var list = All(window).OfType<ListView>().Single();
         var column = list.Columns.Cast<ColumnHeader>().Single(c => c.Text == "Size");
         Assert.Equal(SystemSummary.FormatBytes(3L << 30), list.Items[0].SubItems[column.Index].Text);
         Assert.Equal(manage, All(window).Any(c => c.Text == "Rename…"));
         Assert.Equal(manage, All(window).Any(c => c.Text == "Duplicate…"));
-        Assert.Contains("Rename…", list.ContextMenuStrip!.Items.Cast<ToolStripItem>().Select(i => i.Text));
+        var menu = list.ContextMenuStrip!.Items.Cast<ToolStripItem>().Select(i => i.Text).ToList();
+        Assert.Contains("Rename…", menu);
+        Assert.Equal(["New Instance…", "Open Instance…"], menu.TakeLast(2)); // the two for the empty area
     });
 
     [Fact]
@@ -229,6 +231,74 @@ public sealed class InstanceActionsTests : IDisposable
         Assert.Equal(Path.Combine(_root, "A - Copy"), window.Folder);
         Assert.Empty(All(window).OfType<OreRadioButton>());
         Assert.Contains(All(window), c => c.Text.Contains("\"A\" is running"));
+    });
+
+    [Fact]
+    public void A_right_click_on_the_empty_area_only_offers_to_get_another_instance() => OreTests.OnUiThread(() =>
+    {
+        using var window = new InstancesDialog([], true, _root, SystemIcons.Application, null, new Dictionary<string, long>());
+        var list = All(window).OfType<ListView>().Single();
+        const System.Reflection.BindingFlags hidden = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+        typeof(Control).GetMethod("OnMouseDown", hidden)!.Invoke(list, [new MouseEventArgs(MouseButtons.Right, 1, 5, 5, 0)]);
+        typeof(ToolStripDropDown).GetMethod("OnOpening", hidden)!.Invoke(list.ContextMenuStrip, [new System.ComponentModel.CancelEventArgs()]);
+        Assert.Equal(["New Instance…", "Open Instance…"], list.ContextMenuStrip!.Items.Cast<ToolStripItem>().Where(i => i.Available).Select(i => i.Text));
+    });
+
+    [Fact]
+    public void The_new_instance_window_has_Create_on_the_left_and_nothing_to_open_another() => OreTests.OnUiThread(() =>
+    {
+        using var window = new NewInstanceDialog([], _root, SystemIcons.Application, null);
+        var buttons = All(window).OfType<OreButton>().Where(b => b.Text is "Create Instance" or "Cancel").ToDictionary(b => b.Text);
+        Assert.Equal(2, buttons.Count);
+        Assert.True(buttons["Create Instance"].Left < buttons["Cancel"].Left);
+        Assert.DoesNotContain(All(window), c => c.Text.StartsWith("Open"));
+    });
+
+    // ───────────────────────────── Announcing ─────────────────────────────
+
+    private static readonly AnnounceTarget[] Targets =
+    [
+        new("A", Color.Aqua, "Players: 1", "one", "Shared webhook"),
+        new("B", Color.Lime, "Players: 2", "one", "Shared webhook"),
+        new("C", Color.Red, "Players: 0", null, ""),
+    ];
+
+    [Fact]
+    public void A_channel_that_instances_share_gets_a_message_once()
+    {
+        var channels = AnnounceDialog.ChannelsOf(Targets, [0, 1, 2]);
+        Assert.Equal("one", Assert.Single(channels).Webhook);
+        Assert.Equal([0, 1], channels[0].About);
+    }
+
+    [Theory]
+    [InlineData(0, new[] { 0 }, new[] { 0 })]
+    [InlineData(2, new[] { 2 }, new int[0])] // it has no webhook
+    [InlineData(-1, new[] { 0, 1, 2 }, new[] { 0, 1 })] // its server is stopped: the others
+    public void An_announcement_is_for_the_open_instance_at_first(int open, int[] chat, int[] discord) => OreTests.OnUiThread(() =>
+    {
+        using var window = new AnnounceDialog(Targets, open, 400, SystemIcons.Application);
+        Assert.Equal(chat, window.InChat);
+        Assert.Equal(discord, window.OnDiscord);
+        var send = All(window).OfType<OreButton>().Single(b => b.Text == "Send Announcement");
+        Assert.False(send.Enabled); // nothing typed
+        All(window).OfType<OreTextBox>().Single().Text = "Hello";
+        Assert.True(send.Enabled);
+        All(window).OfType<OreCheckBox>().Single(c => c.AccessibleName == "Game chat of all instances").Checked = true;
+        All(window).OfType<OreCheckBox>().Single(c => c.AccessibleName == "Discord for all instances").Checked = true;
+        Assert.Equal([0, 1, 2], window.InChat);
+        Assert.Equal([0, 1], window.OnDiscord);
+        foreach (var box in All(window).OfType<OreCheckBox>()) box.Checked = false;
+        Assert.False(send.Enabled);
+        Assert.Equal(2 + 3 + 2, All(window).OfType<OreCheckBox>().Count()); // C has nothing for Discord
+    });
+
+    [Fact]
+    public void Without_a_webhook_an_announcement_says_nothing_about_Discord() => OreTests.OnUiThread(() =>
+    {
+        using var window = new AnnounceDialog([Targets[2], Targets[2]], 0, 400, SystemIcons.Application);
+        Assert.Equal(3, All(window).OfType<OreCheckBox>().Count());
+        Assert.DoesNotContain(All(window), c => c.Text.Contains("Discord"));
     });
 
     // ───────────────────────────── Kicking ─────────────────────────────

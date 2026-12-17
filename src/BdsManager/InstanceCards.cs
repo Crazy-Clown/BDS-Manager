@@ -6,10 +6,11 @@ namespace BdsManager;
 /// <param name="Players">"2/10" while the server is up.</param>
 /// <param name="Update">The newer version there is for it, or null.</param>
 /// <param name="AutoStart">It starts again after a crash, and when BDS Manager starts with Windows.</param>
+/// <param name="CanRestart">BDS Manager runs it, and it is up.</param>
 /// <param name="UpToDate">It is known to have the latest version.</param>
 internal sealed record InstanceInfo(Instance Instance, string Name, Color Colour, string Tags, string World, InstancePorts Ports, string State, Color StateColour,
     bool Running, bool CanStart, bool CanStop, int? Process, string? Players, bool IsOpen, string? Version,
-    string? Update = null, bool UpToDate = false, bool CanUpdate = false, bool AutoStart = false)
+    string? Update = null, bool UpToDate = false, bool CanUpdate = false, bool AutoStart = false, bool CanRestart = false)
 {
     public string Tcp => $"{Ports.Tcp}";
     public string Udp => Ports.Udp is not { } udp ? "—" : Ports.Local is { } local && local != udp ? $"{udp} → {local}" : $"{udp}";
@@ -17,7 +18,7 @@ internal sealed record InstanceInfo(Instance Instance, string Name, Color Colour
 
 /// <summary>
 /// The list of Instance Management: a card for each instance in the style of Server Metrics, with its colour as the line on
-/// top and the square before its name, the ports it runs on, and its own Start, Stop and Open buttons,
+/// top and the square before its name, the ports it runs on, and its own Start, Stop, Restart and Network buttons,
 /// and a notice if there is an update for it.
 /// </summary>
 internal sealed class InstanceCards : Panel
@@ -25,7 +26,7 @@ internal sealed class InstanceCards : Panel
     private const int Gap = 8;
     private readonly List<InstanceCard> _cards = [];
 
-    public event Action<Instance>? StartClicked, StopClicked, OpenClicked, NetworkClicked, ColourClicked, UpdateClicked;
+    public event Action<Instance>? StartClicked, StopClicked, RestartClicked, OpenClicked, NetworkClicked, ColourClicked, UpdateClicked;
 
     public InstanceCards()
     {
@@ -63,8 +64,9 @@ internal sealed class InstanceCards : Panel
         var card = new InstanceCard(instance);
         card.Start.Click += (_, _) => StartClicked?.Invoke(instance);
         card.Stop.Click += (_, _) => StopClicked?.Invoke(instance);
-        card.OpenButton.Click += (_, _) => OpenClicked?.Invoke(instance);
+        card.Restart.Click += (_, _) => RestartClicked?.Invoke(instance);
         card.NetworkButton.Click += (_, _) => NetworkClicked?.Invoke(instance);
+        card.Click += (_, _) => { if (!card.IsOpen) OpenClicked?.Invoke(instance); };
         card.Swatch.Click += (_, _) => ColourClicked?.Invoke(instance);
         card.UpdateButton.Click += (_, _) => UpdateClicked?.Invoke(instance);
         Controls.Add(card);
@@ -90,12 +92,16 @@ internal sealed class InstanceCard : Control
     public const int CardHeight = 98;
     private const TextFormatFlags Line = TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis | TextFormatFlags.VerticalCenter;
     private InstanceInfo? _info;
+    private bool _hover;
+
+    /// <summary>It is the one the pages show. A click on any other card switches to that.</summary>
+    public bool IsOpen => _info?.IsOpen == true;
 
     public Instance Instance { get; }
     public ColourSwatch Swatch { get; } = new();
     public OreButton Start { get; } = new() { Text = T("Start"), AutoSize = true, Kind = ButtonKind.Primary };
     public OreButton Stop { get; } = new() { Text = T("Stop"), AutoSize = true, Kind = ButtonKind.Destructive, Visible = false };
-    public OreButton OpenButton { get; } = new() { Text = T("Open"), AutoSize = true };
+    public OreButton Restart { get; } = new() { Text = T("Restart"), AutoSize = true, Visible = false };
     public OreButton NetworkButton { get; } = new() { Text = T("Network"), AutoSize = true };
     public OreButton UpdateButton { get; } = new() { AutoSize = true, Kind = ButtonKind.Notice, Visible = false };
 
@@ -105,10 +111,12 @@ internal sealed class InstanceCard : Control
         SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw | ControlStyles.ContainerControl, true);
         SetStyle(ControlStyles.Selectable, false);
         AccessibleRole = AccessibleRole.Grouping;
-        Controls.AddRange([Swatch, UpdateButton, NetworkButton, OpenButton, Start, Stop]);
+        Controls.AddRange([Swatch, UpdateButton, NetworkButton, Restart, Start, Stop]);
     }
 
     private int U(int units) => LogicalToDeviceUnits(units);
+
+    private static string CurrentText => T("Currently Selected Instance");
 
     public void Show(InstanceInfo info)
     {
@@ -119,13 +127,15 @@ internal sealed class InstanceCard : Control
         Swatch.AccessibleName = T($"Colour of {name}");
         Start.AccessibleName = T($"Start {name}");
         Stop.AccessibleName = T($"Stop {name}");
-        OpenButton.AccessibleName = T($"Open {name}");
+        Restart.AccessibleName = T($"Restart {name}");
         NetworkButton.AccessibleName = T($"Network and firewall settings of {name}");
         Start.Visible = !info.Running;
         Stop.Visible = info.Running;
         Start.Enabled = info.CanStart;
         Stop.Enabled = info.CanStop;
-        OpenButton.Enabled = !info.IsOpen;
+        Restart.Visible = info.Running && info.Process != null && info.CanRestart;
+        Cursor = info.IsOpen ? Cursors.Default : Cursors.Hand;
+        foreach (Control control in Controls) if (control is not ColourSwatch) control.Cursor = Cursors.Hand;
         if (info.Update is { } version)
         {
             UpdateButton.Text = T($"Update to {version}");
@@ -143,23 +153,26 @@ internal sealed class InstanceCard : Control
         base.OnLayout(e);
         Swatch.SetBounds(U(12), U(14), U(20), U(20));
         var start = Math.Max(Start.PreferredSize.Width, Stop.PreferredSize.Width);
-        var open = OpenButton.PreferredSize.Width;
         var height = Start.PreferredSize.Height;
         var top = (Height + U(3) - height) / 2;
         Start.SetBounds(Width - U(12) - start, top, start, height);
         Stop.SetBounds(Width - U(12) - start, top, start, height);
-        OpenButton.SetBounds(Width - U(20) - start - open, top, open, height);
         var network = NetworkButton.PreferredSize.Width;
-        NetworkButton.SetBounds(OpenButton.Left - U(8) - network, top, network, height);
+        var restart = Restart.PreferredSize.Width;
+        Restart.SetBounds(Start.Left - U(8) - restart, top, restart, height);
+        NetworkButton.SetBounds((Restart.Visible ? Restart.Left : Start.Left) - U(8) - network, top, network, height);
         var update = UpdateButton.PreferredSize.Width;
         UpdateButton.SetBounds(NetworkButton.Left - U(12) - update, U(9), update, U(32));
     }
+
+    protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); base.OnMouseEnter(e); }
+    protected override void OnMouseLeave(EventArgs e) { _hover = false; Invalidate(); base.OnMouseLeave(e); }
 
     protected override void OnPaint(PaintEventArgs e)
     {
         var g = e.Graphics;
         var r = ClientRectangle;
-        Ore.Fill(g, Ore.FieldShade, r);
+        Ore.Fill(g, _hover && !IsOpen ? Ore.PanelDark : Ore.FieldShade, r);
         if (_info is not { } info) return;
         Ore.Fill(g, info.Colour, r.X, r.Y, r.Width, U(4));
         Ore.Frame(g, Ore.Outline, r, U(1));
@@ -176,10 +189,10 @@ internal sealed class InstanceCard : Control
             right -= size + U(8);
         }
         var x = U(42);
-        var nameWidth = Math.Min(TextRenderer.MeasureText(info.Name, Ore.Heading, Size.Empty, TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix).Width + U(2), Math.Max(U(80), (right - x) / 2));
+        var nameWidth = Math.Min(TextRenderer.MeasureText(info.Name, Ore.Heading, Size.Empty, TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix).Width + U(2), Math.Max(U(80), Math.Max((right - x) / 2, info.IsOpen ? right - x - U(8) - Chip.WidthOf(CurrentText, U, Ore.Body) : 0)));
         Ore.DrawText(g, info.Name, Ore.Heading, new Rectangle(x, U(10), nameWidth, U(28)), Ore.Text, Line);
         x += nameWidth + U(8);
-        if (info.IsOpen) x = Chip.Paint(g, T("Open now"), Ore.PanelLight, Color.White, x, U(15), right, U) + U(6);
+        if (info.IsOpen) x = Chip.Paint(g, CurrentText, Ore.PanelLight, Color.White, x, U(15), right, U, Ore.Body) + U(6);
         foreach (var tag in info.Instance.Tags) x = Chip.Paint(g, tag, Ore.Panel, Ore.Muted, x, U(15), right, U) + U(6);
 
         // State, world and ports below it, each under its name.
@@ -202,14 +215,18 @@ internal static class Chip
 {
     private const TextFormatFlags Line = TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter;
 
+    public static int WidthOf(string text, Func<int, int> u, Font? font = null) => TextRenderer.MeasureText(text, font ?? Ore.Label, Size.Empty, Line).Width + u(6);
+
     /// <summary>Draws it if it fits before <paramref name="right"/>. Returns where it ends.</summary>
-    public static int Paint(Graphics g, string text, Color back, Color fore, int x, int y, int right, Func<int, int> u)
+    /// <param name="longFont">For a long text: a narrower font, and the text is cut off instead if it doesn't fit.</param>
+    public static int Paint(Graphics g, string text, Color back, Color fore, int x, int y, int right, Func<int, int> u, Font? longFont = null)
     {
-        var r = new Rectangle(x, y, TextRenderer.MeasureText(text, Ore.Label, Size.Empty, Line).Width + u(6), u(20));
+        var r = new Rectangle(x, y, WidthOf(text, u, longFont), u(20));
+        if (longFont != null && r.Right > right && right - x >= u(60)) r.Width = right - x;
         if (r.Right > right) return x;
         Ore.Fill(g, back, r);
         Ore.Frame(g, Ore.Outline, r, u(1));
-        Ore.DrawText(g, text, Ore.Label, r, fore, Line);
+        Ore.DrawText(g, text, longFont ?? Ore.Label, r, fore, Line | TextFormatFlags.EndEllipsis);
         return r.Right;
     }
 }

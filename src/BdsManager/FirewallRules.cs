@@ -317,6 +317,15 @@ public static class FirewallRules
             .OrderByDescending(r => r.Name == own)];
     }
 
+    /// <summary>BDS Manager's own rules for an instance that is deleted: by its name, or for its program. Those for the programs of other instances stay.</summary>
+    internal static FirewallRemoval ToRemove(IEnumerable<FirewallRuleInfo> rules, string instance, string programPath, IReadOnlyCollection<string> others)
+    {
+        var found = rules.Where(r => r.Program is { Length: > 0 } program && !others.Any(o => SamePath(o, program)) &&
+                (r.Group is GroupName or LegacyGroupName || r.Name is OldTcpName or OldUdpName) &&
+                (SamePath(program, programPath) || r.Name == TcpRuleName(instance) || r.Name == UdpRuleName(instance))).ToList();
+        return new FirewallRemoval([.. found.Select(r => r.Name)], [.. found.Select(r => r.Program!).Distinct(StringComparer.OrdinalIgnoreCase)]);
+    }
+
     private static bool SamePath(string a, string b)
     {
         try { return string.Equals(Path.GetFullPath(a), Path.GetFullPath(b), StringComparison.OrdinalIgnoreCase); }

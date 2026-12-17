@@ -116,13 +116,13 @@ public sealed partial class MainForm
     }
 
     /// <summary>
-    /// Every server has to be off while they go back to the default interface: says so and stops those that run, if the user
-    /// agrees. False if one still runs.
+    /// Every server has to be off while one that runs goes back from its own interface to the default one: says so and stops them,
+    /// if the user agrees. False if one still runs. If those that run use the default interface already, nothing changes for them.
     /// </summary>
     private async Task<bool> StopAllForDefaultInterfaceAsync()
     {
         var running = AllInstances.Where(i => InfoOf(i).Running).Select(RunOf).ToList();
-        if (running.Count == 0) return true;
+        if (!running.Any(r => For(r, () => AdapterHere) != null)) return true;
         var (names, online) = (InstanceNames(running), OnlineOn(running));
         var stop = new TaskDialogButton(T("Stop Servers and Turn Off"));
         var page = new TaskDialogPage

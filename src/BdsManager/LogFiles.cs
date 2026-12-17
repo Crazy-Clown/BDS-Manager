@@ -44,8 +44,11 @@ public static partial class LogFiles
         return [.. lines];
     }
 
-    /// <summary>The time BDS Manager puts before its own lines: "[16:44:26] ". The server's have the date too, or no time at all.</summary>
-    [GeneratedRegex(@"^\[(?<time>\d\d:\d\d:\d\d)\] ")]
+    /// <summary>
+    /// The time BDS Manager puts before its own lines: "[16:44:26] ", with the name of the instance in front if there are
+    /// several. The server's have the date too, or no time at all.
+    /// </summary>
+    [GeneratedRegex(@"^(?:\[(?<instance>[^\[\]]+)\] )?\[(?<time>\d\d:\d\d:\d\d)\] ")]
     private static partial Regex ManagerLine();
 
     [GeneratedRegex(@"\[\d{4}-\d\d-\d\d \d\d:\d\d:\d\d(?::\d+)? (?:WARN|WARNING|ERROR|FATAL)\]")]
@@ -53,6 +56,18 @@ public static partial class LogFiles
 
     [GeneratedRegex(@"\b(?:fail(?:ed|s|ure)?|errors?|could not|couldn't|didn't stop|unexpectedly|force-closed)\b", RegexOptions.IgnoreCase)]
     private static partial Regex ManagerProblem();
+
+    [GeneratedRegex(@"^\[(?!\d\d:\d\d:\d\d\]|\d{4}-\d\d-\d\d )[^\[\]]+\] \[(?:\d\d:\d\d:\d\d\]|\d{4}-\d\d-\d\d )")]
+    private static partial Regex InstanceLine();
+
+    /// <summary>The line says which instance it is of.</summary>
+    internal static bool NamesInstance(string line) => InstanceLine().IsMatch(line);
+
+    /// <summary>What a line of BDS Manager says after the time; null for a line of the server.</summary>
+    internal static string? ManagerText(string line) => ManagerLine().Match(line) is { Success: true } own ? line[own.Length..] : null;
+
+    /// <summary>The world the server says it loads in this line, or null.</summary>
+    internal static string? WorldIn(string line) => LevelName().Match(line) is { Success: true } level ? level.Groups["name"].Value : null;
 
     /// <summary>The lines to show: of the kind chosen, and with the text searched for in them.</summary>
     public static IEnumerable<string> Filter(IEnumerable<string> lines, LogFilter filter, string search) => lines.Where(line =>

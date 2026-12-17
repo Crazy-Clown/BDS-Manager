@@ -2,7 +2,7 @@ namespace BdsManager;
 
 /// <summary>
 /// The cards of a section of the Server Metrics page, for one server or all together: processor use, memory and players with
-/// a graph of the last minutes, and the disk space. Above them is a line with a button to pause or resume them all. Each card also shows the whole PC (or the limit) as a bar underneath.
+/// a graph of the last minutes, and the disk space. Above them is a line with a button to pause or resume them all. Each card also has a bar underneath: the whole PC for all together, the highest value for one server.
 /// </summary>
 internal sealed class MetricsPanel : Control
 {
@@ -41,6 +41,10 @@ internal sealed class MetricsPanel : Control
 
     /// <summary>Paused by the user, or because the server is stopped.</summary>
     public bool IsPaused(string card) => !_running || _paused.Contains(card);
+
+    /// <summary>False for one server: its cards then have nothing about the whole PC.</summary>
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public bool WholePc { get; init; } = true;
 
     private readonly OreButton _all = new() { AutoSize = true, Visible = false, TabIndex = 0 };
     private string _note = "";
@@ -202,13 +206,15 @@ internal sealed class MetricsPanel : Control
         var latest = Seen(Cpu).History.Latest;
         Graph(g, Card(0), T("Processor"), CpuColour, latest?.ServerCpu is { } cpu ? Percent(cpu) : None(Cpu), Seen(Cpu), s => s.ServerCpu, Percent, 10, 100);
         var busy = latest?.PcCpu is { } pc ? Percent(pc) : IsPaused(Cpu) ? "—" : "…";
-        Meter(g, Card(0), T($"Whole PC: {busy}"), (latest?.PcCpu ?? 0) / 100, warn: false, CpuColour);
+        if (WholePc) Meter(g, Card(0), T($"Whole PC: {busy}"), (latest?.PcCpu ?? 0) / 100, warn: false, CpuColour);
+        else Highest(Card(0), Seen(Cpu).History, s => s.ServerCpu, Percent, Cpu, CpuColour);
 
         var memory = Seen(Memory);
         latest = memory.History.Latest;
         Graph(g, Card(1), T("Memory"), MemoryColour, latest?.ServerMemory is { } bytes ? SystemSummary.FormatBytes((long)bytes) : None(Memory), memory,
             s => s.ServerMemory / (1 << 20), v => SystemSummary.FormatBytes((long)(v * (1 << 20))), 100, double.MaxValue);
-        if (memory.Memory is var (total, available))
+        if (!WholePc) Highest(Card(1), memory.History, s => s.ServerMemory, v => SystemSummary.FormatBytes((long)v), Memory, MemoryColour);
+        else if (memory.Memory is var (total, available))
         {
             var (used, size) = (SystemSummary.FormatBytes(total - available), SystemSummary.FormatBytes(total));
             Meter(g, Card(1), T($"Whole PC: {used} of {size}"), (double)(total - available) / total, warn: true, MemoryColour);
@@ -228,6 +234,14 @@ internal sealed class MetricsPanel : Control
         latest = _history.Latest;
         AccessibleName = $"{T("Processor")}: {(latest?.ServerCpu is { } c ? Percent(c) : None(Cpu))}. {T("Memory")}: {(latest?.ServerMemory is { } m ? SystemSummary.FormatBytes((long)m) : None(Memory))}. " +
                          $"{T("Players")}: {(latest?.Players is { } p ? $"{p:0}" : None(Players))}.";
+
+        // The most of the last minutes, and how near to it the server is now.
+        void Highest(Rectangle card, MetricHistory history, Func<MetricSample, double?> read, Func<double, string> text, string name, Color colour)
+        {
+            var peak = history.Samples.Max(read);
+            var highest = peak is { } p ? text(p) : None(name);
+            Meter(g, card, T($"Highest: {highest}"), peak > 0 && history.Latest is { } now ? (read(now) ?? 0) / peak.Value : 0, warn: false, colour);
+        }
     }
 
     /// <summary>Dims a paused card and says so across it.</summary>
@@ -314,7 +328,8 @@ internal sealed class MetricsPanel : Control
             x += width + gap;
         }
 
-        var y = bar.Bottom + U(3);
+        // Without the drive below them, the rows have more room.
+        var (y, row) = WholePc ? (bar.Bottom + U(3), U(18)) : (bar.Bottom + U(10), U(24));
         foreach (var (name, size, colour) in parts)
         {
             Ore.Fill(g, colour, inside.X, y + U(5), U(8), U(8));
@@ -322,8 +337,9 @@ internal sealed class MetricsPanel : Control
             var right = TextRenderer.MeasureText(bytes, Ore.Body, Size.Empty, TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix).Width;
             Ore.DrawText(g, name, Ore.Body, new Rectangle(inside.X + U(13), y, inside.Width - U(13) - right, U(18)), Ore.Muted, Line);
             Ore.DrawText(g, bytes, Ore.Body, new Rectangle(inside.Right - right, y, right, U(18)), Ore.Text, Line | TextFormatFlags.Right);
-            y += U(18);
+            y += row;
         }
+        if (!WholePc) return;
         var (drive, free) = (use.Drive, SystemSummary.FormatBytes(use.DriveFree));
         Meter(g, card, T($"Drive {drive} {free} free"), use.DriveSize > 0 ? 1 - (double)use.DriveFree / use.DriveSize : 0, warn: true, Ore.Muted);
     }

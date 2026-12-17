@@ -122,6 +122,18 @@ public sealed class SeveralInstancesTests : IDisposable
     }
 
     [Fact]
+    public void A_new_BDS_Manager_backs_up_every_15_minutes()
+    {
+        var settings = Store.Load();
+        Store.Upgrade(settings);
+        Store.UpgradeToSeveral(settings);
+        var only = Assert.Single(settings.BackupStrategies!);
+        Assert.Equal(("Default", true, 15, 24, true), (only.Name, only.Automatic, only.Minutes, only.Keep, only.Incremental));
+        Store.UpgradeToSeveral(settings = Store.Load());
+        Assert.True(Assert.Single(settings.BackupStrategies!).Automatic); // saved
+    }
+
+    [Fact]
     public void Settings_from_before_version_4_become_strategies_and_are_kept()
     {
         var settings = new AppSettings { Instances = [] };

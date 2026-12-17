@@ -102,6 +102,7 @@ public class MetricsTests
         var history = new MetricHistory();
         using var panel = new MetricsPanel(history, TimeSpan.FromSeconds(2));
         Assert.True(panel.GetPreferredSize(new Size(500, 0)).Height > panel.GetPreferredSize(new Size(1200, 0)).Height);
+        using var one = new MetricsPanel(history, TimeSpan.FromSeconds(2)) { WholePc = false, Dock = System.Windows.Forms.DockStyle.None };
         foreach (var width in new[] { 60, 500, 1200 })
         {
             panel.Dock = System.Windows.Forms.DockStyle.None;
@@ -109,8 +110,12 @@ public class MetricsTests
             using var picture = new Bitmap(width, 400);
             panel.DrawToBitmap(picture, new Rectangle(0, 0, width, 400));
             history.Add(new(DateTime.Now, 12, 5e8, 3, 40));
-            panel.Show(true, 10, new StorageUse(5, 0, 1_000_000_000, 10, 100, "C:"));
-            panel.DrawToBitmap(picture, new Rectangle(0, 0, width, 400));
+            one.Size = panel.Size;
+            foreach (var each in new[] { panel, one })
+            {
+                each.Show(true, 10, new StorageUse(5, 0, 1_000_000_000, 10, 100, "C:"));
+                each.DrawToBitmap(picture, new Rectangle(0, 0, width, 400));
+            }
         }
     }
 

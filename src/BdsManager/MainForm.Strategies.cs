@@ -8,6 +8,7 @@ public sealed partial class MainForm
     private readonly Label _defaultStrategyNote = new() { AutoSize = true, ForeColor = Ore.Muted, UseMnemonic = false, Margin = new Padding(3, 3, 3, 3) };
     private readonly TableLayoutPanel _strategyRows = Grid(5);
     private readonly Dictionary<Instance, StrategyRow> _strategyOf = [];
+    private List<BackupStrategy> _strategyChoices = []; // what an instance can have instead of the default one
     private bool _showingStrategies;
 
     /// <summary>What the Backups page has for one instance.</summary>
@@ -106,15 +107,20 @@ public sealed partial class MainForm
             _defaultStrategyNote.Text = Strategies[0].Summary();
 
             if (!_strategyOf.Keys.SequenceEqual(AllInstances)) BuildStrategyRows();
+            // The first choice is to follow the default, whichever that is. One that is simply called "Default" isn't listed a second time.
+            var plain = names[0] == T("Default");
             var standard = names[0];
+            var first = plain ? standard : T($"Default ({standard})");
+            _strategyChoices = [.. Strategies.Skip(plain || names.Count == 1 ? 1 : 0)];
+            List<string> choices = [first, .. _strategyChoices.Select(s => s.Name)];
             foreach (var (instance, row) in _strategyOf)
             {
                 var run = RunOf(instance);
                 row.Swatch.Colour = InstanceColours.Of(instance);
                 row.Name.Text = instance.Name;
                 row.Choice.AccessibleName = row.BackUp.AccessibleDescription = instance.Name;
-                var own = instance.Strategy is { } name && BackupStrategies.Named(Strategies, name) is { } strategy ? Strategies.IndexOf(strategy) + 1 : 0;
-                Choices(row.Choice, [T($"Default ({standard})"), .. names], own);
+                var own = instance.Strategy is { } name && BackupStrategies.Named(Strategies, name) is { } strategy ? _strategyChoices.IndexOf(strategy) + 1 : 0;
+                Choices(row.Choice, choices, own);
                 row.Status.Text = For(run, BackupStatus);
                 row.BackUp.Enabled = !run.Busy && Instances.HasServer(instance.Folder);
             }
@@ -147,7 +153,7 @@ public sealed partial class MainForm
                 new OreButton { Text = T("Back Up Now"), AutoSize = true, Anchor = AnchorStyles.Right });
             row.Choice.SelectedIndexChanged += (_, _) =>
             {
-                if (!_showingStrategies) UseStrategy(instance, row.Choice.SelectedIndex <= 0 ? null : Strategies[row.Choice.SelectedIndex - 1].Name);
+                if (!_showingStrategies) UseStrategy(instance, row.Choice.SelectedIndex <= 0 ? null : _strategyChoices[row.Choice.SelectedIndex - 1].Name);
             };
             row.BackUp.Click += async (_, _) => await ForAsync(RunOf(instance), () => BackUpNowAsync(scheduled: false));
             _strategyOf.Add(instance, row);

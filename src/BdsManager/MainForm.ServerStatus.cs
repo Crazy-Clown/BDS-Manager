@@ -331,16 +331,46 @@ public sealed partial class MainForm
         ShowMainWindow();
         var choice = AskFirewallRepair(check, program, tcp, udp, starting: true);
         if (choice == FirewallRepairChoice.Cancel) return false;
-        if (choice == FirewallRepairChoice.Repair && !await RepairFirewallAsync(program, tcp, udp))
+        if (choice != FirewallRepairChoice.Repair || await RepairOrInvestigateAsync(program, tcp, udp, canStart: !wrongNetwork)) return true;
+        LogNetwork(wrongNetwork ? "The server was not started: the firewall rules don't keep it to its network interface." : "The server was not started: the Windows Firewall rules were not set.");
+        return false;
+    }
+
+    /// <summary>
+    /// Sets the firewall rules. If that fails, or the permission prompt of Windows is dismissed, says so and offers to try
+    /// again or to go to the network settings of the instance. True if they were set, or the server starts without them.
+    /// </summary>
+    /// <param name="canStart">A server is waiting to be started, and may be without the rules.</param>
+    private async Task<bool> RepairOrInvestigateAsync(string program, int tcp, UdpPortRange? udp, bool canStart)
+    {
+        while (true)
         {
-            if (wrongNetwork)
+            string? problem = null;
+            if (await RepairFirewallAsync(program, tcp, udp, p => problem = p)) return true;
+            var name = HereName;
+            var again = new TaskDialogButton(T("Try Again")) { ShowShieldIcon = !FirewallRules.IsAdministrator() };
+            var network = new TaskDialogButton(T("Go to Network Settings"));
+            var anyway = new TaskDialogButton(T("Start Anyway"));
+            var page = new TaskDialogPage
             {
-                LogNetwork("The server was not started: the firewall rules don't keep it to its network interface.");
-                return false;
-            }
+                Caption = T("BDS Manager: Windows Firewall"),
+                Heading = T($"The Windows Firewall rules of \"{name}\" were not set"),
+                Text = (problem ?? T("The Windows Firewall rules were not set, because Windows didn't get your permission.")) + "\n\n" +
+                       T("Players may not be able to connect. The Network Settings page shows the ports of this instance and its firewall rules, so you can find out what is wrong and set them with Update Firewall Rules."),
+                Icon = TaskDialogIcon.Warning,
+                Buttons = { again, network },
+                DefaultButton = again,
+                AllowCancel = true,
+            };
+            if (canStart) page.Buttons.Add(anyway);
+            page.Buttons.Add(canStart ? TaskDialogButton.Cancel : TaskDialogButton.Close);
+            var choice = Prompt.Show(this, page);
+            if (choice == again) continue;
+            if (choice == network && Here.Instance is { } instance) For(null, () => ShowNetworkOf(instance));
+            if (choice != anyway) return false;
             Log("Starting the server anyway; the firewall rules can be set with Update Firewall Rules on the Network Settings page.");
+            return true;
         }
-        return true;
     }
 
     /// <summary>Said in every window that comes just before Windows asks, so its PowerShell prompt is no surprise.</summary>
@@ -391,7 +421,8 @@ public sealed partial class MainForm
     }
 
     /// <summary>Sets BDS Manager's firewall rules for <paramref name="program"/> without asking first. True if they were set.</summary>
-    private async Task<bool> RepairFirewallAsync(string program, int tcp, UdpPortRange? udp)
+    /// <param name="failed">Is told what went wrong, instead of a message.</param>
+    private async Task<bool> RepairFirewallAsync(string program, int tcp, UdpPortRange? udp, Action<string>? failed = null)
     {
         var admin = FirewallRules.IsAdministrator();
         LogNetwork(admin ? "Repairing the Windows Firewall rules…" : "Repairing the Windows Firewall rules… (approve the Windows permission prompt)");
@@ -408,7 +439,7 @@ public sealed partial class MainForm
                 return false;
             default:
                 LogNetwork($"The Windows Firewall rules could not be set: {result.Error}");
-                Error(T($"The Windows Firewall rules could not be set.\n\n{result.Error}"));
+                (failed ?? Error)(T($"The Windows Firewall rules could not be set.\n\n{result.Error}"));
                 return false;
         }
     }
@@ -426,7 +457,7 @@ public sealed partial class MainForm
             return;
         }
         if (AskFirewallRepair(check, program, tcp, udp, starting: false) == FirewallRepairChoice.Repair)
-            await RepairFirewallAsync(program, tcp, udp);
+            await RepairOrInvestigateAsync(program, tcp, udp, canStart: false);
     }
 
     /// <summary>Says what is about to change and what the Windows prompt is for. False to go on without the rules.</summary>
@@ -496,10 +527,53 @@ public sealed partial class MainForm
                 return;
             }
             SetStatus(T("Updating the Windows Firewall rules…"), marquee: true);
-            await RepairFirewallAsync(program, tcp, udp);
+            await RepairOrInvestigateAsync(program, tcp, udp, canStart: false);
             SetStatus(T("Idle"));
         }
         finally { SetBusy(false); }
+    }
+
+    /// <summary>The same for the New Instance window, where the user has chosen already and sees what came of it.</summary>
+    private async Task SetFirewallAsync(bool wanted, NewInstanceWindow window)
+    {
+        if (ServerExePath is not { } program || !File.Exists(program))
+        {
+            window.End(SetupStage.Firewall, "", SetupState.Skipped);
+            return;
+        }
+        if (!await UsesFirewallAsync() && wanted && OtherFirewall == null)
+        {
+            _main.UseWindowsFirewall = true; // turned on in the window
+            SaveSettings();
+            Log("BDS Manager makes and checks rules in the Windows Firewall.");
+            ShowFirewallUse();
+        }
+        if (!UsesFirewall)
+        {
+            Log("BDS Manager doesn't use the Windows Firewall, so no rules were made for the new server. Allow its ports in the firewall of this PC yourself.");
+            window.End(SetupStage.Firewall, T("No rules, so players may not be able to connect"), SetupState.Skipped);
+            return;
+        }
+        var later = T("Players may not be able to connect until you use Update Firewall Rules on the Network Settings page.");
+        if (!wanted)
+        {
+            LogNetwork("The Windows Firewall rules were not set for the new server, as chosen. Use Update Firewall Rules on the Network Settings page to set them later.");
+            window.End(SetupStage.Firewall, T("No rules, so players may not be able to connect"), SetupState.Skipped);
+            return;
+        }
+        var (check, tcp, udp) = await CheckFirewallAsync(program);
+        var rules = $"TCP {tcp}" + (udp is { } u ? $", UDP {u}" : "");
+        if (check?.State != FirewallState.Allowed)
+        {
+            window.Status(FirewallRules.IsAdministrator() ? T("Setting the Windows Firewall rules for the new server…") : T("Windows asks for permission: click Yes"), marquee: true, null);
+            string? problem = null;
+            if (!await RepairFirewallAsync(program, tcp, udp, p => problem = p))
+            {
+                window.Warn(SetupStage.Firewall, T("The rules were not set"), (problem ?? T("The Windows Firewall rules were not set, because Windows didn't get your permission.")) + " " + later);
+                return;
+            }
+        }
+        window.End(SetupStage.Firewall, T($"Players are let through on {rules}"));
     }
 
     /// <summary>

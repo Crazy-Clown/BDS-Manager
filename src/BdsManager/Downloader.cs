@@ -63,7 +63,7 @@ public static class Downloader
             throw;
         }
 
-        PruneOldDownloads(directory, keep: KeepDownloads);
+        PruneOldDownloads(directory);
         return destination;
     }
 
@@ -81,11 +81,23 @@ public static class Downloader
         }
     }
 
-    private static void PruneOldDownloads(string directory, int keep)
+    /// <summary>True if the package of this release is in the folder, so it doesn't have to be downloaded.</summary>
+    public static bool Has(string directory, ServerRelease release) => IsServerPackage(Path.Combine(directory, release.FileName));
+
+    /// <summary>The newest official or Preview server in the folder of downloads, or null if there is none.</summary>
+    public static ServerRelease? Stored(string directory, bool preview) =>
+        !Directory.Exists(directory) ? null : Newest(directory, preview).FirstOrDefault(r => Has(directory, r));
+
+    private static IEnumerable<ServerRelease> Newest(string directory, bool preview) =>
+        Directory.GetFiles(directory, "bedrock-server-*.zip").Select(path => UpdateChecker.FromFileName(Path.GetFileName(path), preview))
+            .OfType<ServerRelease>().OrderByDescending(r => r.Version);
+
+    /// <summary>Keeps the last downloads, and always the newest of each kind: new instances are made from those.</summary>
+    internal static void PruneOldDownloads(string directory)
     {
-        foreach (var old in new DirectoryInfo(directory).GetFiles("bedrock-server-*.zip")
-                     .OrderByDescending(f => f.LastWriteTimeUtc).Skip(keep))
-            TryDelete(old.FullName);
+        var newest = new[] { false, true }.Select(preview => Newest(directory, preview).FirstOrDefault()?.FileName).ToList();
+        foreach (var old in new DirectoryInfo(directory).GetFiles("bedrock-server-*.zip").OrderByDescending(f => f.LastWriteTimeUtc).Skip(KeepDownloads))
+            if (!newest.Contains(old.Name, StringComparer.OrdinalIgnoreCase)) TryDelete(old.FullName);
     }
 
     private static void TryDelete(string path)

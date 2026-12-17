@@ -15,6 +15,9 @@ public sealed partial class MainForm
     private readonly OreTextBox _logSearchBox = new() { Width = 170, PlaceholderText = T("Search"), AccessibleName = T("Search") };
     private readonly OreButton _logOpenButton = new() { Text = T("Open in Windows"), AutoSize = true };
     private readonly OreButton _logFolderButton = new() { Text = T("Open Folder"), AutoSize = true };
+    private readonly OreButton _logArchiveButton = new() { Text = T("Archived Logs"), AutoSize = true, AccessibleDescription = T("Open the folder with the logs of deleted instances in File Explorer") };
+    private readonly OreComboBox _logSourceBox = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 440, AccessibleName = T("Log files to show"), Visible = false, Margin = new Padding(3, 0, 3, 8) };
+    private IReadOnlyList<LogArchive> _logArchives = []; // in the drop-down, after the current files
     private readonly OreButton _logRefreshButton = new() { Text = T("Refresh"), AutoSize = true };
     private readonly Label _logSummary = new() { AutoSize = true, Margin = new Padding(3, 8, 3, 3) };
     private readonly OreComboBox _logKeepBox = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 140, AccessibleName = T("How long log files are kept") };
@@ -71,9 +74,10 @@ public sealed partial class MainForm
 
     private OreSection BuildLogFilesGroup()
     {
-        var grid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 4 };
+        var grid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 5 };
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 220));
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        grid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         grid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         grid.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         grid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -81,7 +85,7 @@ public sealed partial class MainForm
         _logFilterBox.Items.AddRange([T("Everything"), T("Server only"), T("BDS Manager only"), T("Warnings and errors")]); // as LogFilter
         _logFilterBox.SelectedIndex = 0;
         var top = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, 4) };
-        foreach (var c in new Control[] { _logFilterBox, _logSearchBox, _logOpenButton, _logFolderButton, _logRefreshButton })
+        foreach (var c in new Control[] { _logFilterBox, _logSearchBox, _logOpenButton, _logFolderButton, _logArchiveButton, _logRefreshButton })
         {
             c.Anchor = AnchorStyles.Left; // centred on the line
             top.Controls.Add(c);
@@ -89,17 +93,22 @@ public sealed partial class MainForm
         SameHeight(top);
         grid.Controls.Add(top, 0, 0);
         grid.SetColumnSpan(top, 2);
+        grid.Controls.Add(_logSourceBox, 0, 1);
+        grid.SetColumnSpan(_logSourceBox, 2);
+        _logSourceBox.Items.Add(T("Current log files"));
+        _logSourceBox.SelectedIndex = 0;
+        _logSourceBox.SelectedIndexChanged += (_, _) => { if (!_fillingLogDays) RefreshLogDays(); };
         _logDays.Columns.Add(T("Day"), 110);
         _logDays.Columns.Add(T("Size"), 80);
-        grid.Controls.Add(new OreFrame(_logDays), 0, 1);
-        grid.Controls.Add(new OreFrame(_logFileBox), 1, 1);
-        grid.Controls.Add(_logSummary, 0, 2);
+        grid.Controls.Add(new OreFrame(_logDays), 0, 2);
+        grid.Controls.Add(new OreFrame(_logFileBox), 1, 2);
+        grid.Controls.Add(_logSummary, 0, 3);
         grid.SetColumnSpan(_logSummary, 2);
         _logKeepBox.Items.AddRange([T("30 days"), T("90 days"), T("1 year"), T("No limit")]); // as HistoryDays
         ShowLogDays();
         _logKeepBox.SelectedIndexChanged += (_, _) => SetLogDays();
         var keep = Row(new Label { Text = T("Keep log files for"), AutoSize = true, Font = Ore.Label, Margin = new Padding(3, 3, 8, 3) }, _logKeepBox);
-        grid.Controls.Add(keep, 0, 3);
+        grid.Controls.Add(keep, 0, 4);
         grid.SetColumnSpan(keep, 2);
 
         _logDays.SelectedIndexChanged += async (_, _) => { if (!_fillingLogDays && SelectedLog != null) await ReadLogAsync(toEnd: false); };
@@ -109,6 +118,7 @@ public sealed partial class MainForm
         _logSearchTimer.Tick += (_, _) => { _logSearchTimer.Stop(); For(null, () => ShowLogLines(toEnd: false)); };
         _logOpenButton.Click += (_, _) => OpenLogInWindows();
         _logFolderButton.Click += (_, _) => OpenLogsFolder();
+        _logArchiveButton.Click += (_, _) => OpenLogArchive();
         _logRefreshButton.Click += (_, _) => RefreshLogDays();
         var group = WithPicture(Group(T("Log files"), grid), OreIcons.Logs);
         group.AutoSize = false; // fills the page
@@ -138,12 +148,46 @@ public sealed partial class MainForm
 
     private LogDay? SelectedLog => _logDays.SelectedItems.Count > 0 ? (LogDay)_logDays.SelectedItems[0].Tag! : null;
 
+    /// <summary>Opens Data\logs\archive, with a folder for each deleted instance whose logs were archived, in File Explorer.</summary>
+    private void OpenLogArchive()
+    {
+        var folder = Path.Combine(_activityLog.Directory, InstanceLogs.ArchiveFolder);
+        Directory.CreateDirectory(folder);
+        Process.Start(new ProcessStartInfo("explorer.exe", $"\"{folder}\"") { UseShellExecute = true })?.Dispose();
+    }
+
+    /// <summary>The folder whose files are listed: the current ones, or those of an archived instance or one of its worlds.</summary>
+    private string ShownLogFolder => _logSourceBox.SelectedIndex is > 0 and var i && i <= _logArchives.Count ? _logArchives[i - 1].Folder : _activityLog.Directory;
+
+    /// <summary>Fills the drop-down with the archives there are now, keeping the one shown. It is hidden while there are none.</summary>
+    private void ListLogArchives()
+    {
+        var shown = ShownLogFolder;
+        IReadOnlyList<LogArchive> archives = [];
+        try { archives = InstanceLogs.Archives(_activityLog.Directory); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Log($"The archived logs could not be listed: {ex.Message}"); }
+        if (archives.SequenceEqual(_logArchives)) return;
+        _fillingLogDays = true;
+        _logArchives = archives;
+        _logSourceBox.Items.Clear();
+        _logSourceBox.Items.Add(T("Current log files"));
+        foreach (var archive in archives)
+        {
+            var name = archive.Instance + (archive.World == null ? "" : "  ·  " + archive.World);
+            _logSourceBox.Items.Add(T($"Archive: {name}"));
+        }
+        _logSourceBox.SelectedIndex = archives.ToList().FindIndex(a => a.Folder.Equals(shown, StringComparison.OrdinalIgnoreCase)) + 1;
+        _logSourceBox.Visible = archives.Count > 0;
+        _fillingLogDays = false;
+    }
+
     /// <summary>Lists the days there are files for, keeping the one that is shown; the newest one at first.</summary>
     private async void RefreshLogDays()
     {
+        ListLogArchives();
         var shown = SelectedLog?.Day;
         IReadOnlyList<LogDay> days = [];
-        try { days = LogFiles.List(_activityLog.Directory); }
+        try { days = LogFiles.List(ShownLogFolder); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Log($"The log files could not be listed: {ex.Message}"); }
         _fillingLogDays = true;
         _logDays.BeginUpdate();

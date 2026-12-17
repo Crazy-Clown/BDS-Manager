@@ -92,7 +92,7 @@ public sealed partial class MainForm
     private OreSection MakeMetricSection(InstanceRun run) => For(run, () =>
     {
         // Saved is what is followed, so a new instance begins with everything paused.
-        var panel = new MetricsPanel(run.Metrics, MetricsEvery, MetricsPanel.Cards.Except(_settings.FollowedMetrics), HereName);
+        var panel = new MetricsPanel(run.Metrics, MetricsEvery, MetricsPanel.Cards.Except(_settings.FollowedMetrics), HereName) { WholePc = false };
         panel.PauseChanged += (_, _) => For(run, () =>
         {
             _settings.FollowedMetrics = [.. MetricsPanel.Cards.Except(panel.Paused)];
@@ -141,7 +141,7 @@ public sealed partial class MainForm
             players += online ?? 0;
             if (run.MetricsPanel is { } panel && panel.Paused.Count() < MetricsPanel.Cards.Count)
                 run.Metrics.Add(new MetricSample(now, Follows(MetricsPanel.Cpu) ? cpu : null, Follows(MetricsPanel.Memory) ? memory : null,
-                    Follows(MetricsPanel.Players) ? online : null, Follows(MetricsPanel.Cpu) ? pc : null));
+                    Follows(MetricsPanel.Players) ? online : null, null)); // the whole PC is only in the section of all
         }
         _metrics.Add(new MetricSample(now, AllNeeds(MetricsPanel.Cpu) ? cpus : null, AllNeeds(MetricsPanel.Memory) ? memories : null,
             AllNeeds(MetricsPanel.Players) ? players : null, AllNeeds(MetricsPanel.Cpu) ? pc : null));
@@ -176,7 +176,8 @@ public sealed partial class MainForm
         _metricsAll?.SetBeside(count == 0 ? "" : T($"{running} of {count} running"), running > 0 ? Ore.Green : Ore.Muted);
         var known = AllInstances.Select(i => RunOf(i).Storage?.Use).OfType<StorageUse>().ToList();
         var sum = known.Count == 0 || AllInstances.Any(i => RunOf(i).Storage == null && Directory.Exists(i.Folder)) ? null
-            : known[0] with { Worlds = known.Sum(u => u.Worlds), Backups = known.Sum(u => u.Backups), Server = known.Sum(u => u.Server) };
+            : known.MinBy(u => u.DriveSize > 0 ? (double)u.DriveFree / u.DriveSize : 1)! with { // the fullest drive, if there are several
+                Worlds = known.Sum(u => u.Worlds), Backups = known.Sum(u => u.Backups), Server = known.Sum(u => u.Server) };
         all.Show(true, most, sum);
         all.SetBar(count == 0 ? null : AnyFollowed ? T("Pause All Instances") : T("Resume All Instances"), T("All servers together, and this PC. The instances are below."));
         _ = ReadStorageAsync();

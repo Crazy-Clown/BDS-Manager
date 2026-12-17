@@ -389,6 +389,7 @@ public sealed class SettingsStore(string dataDirectory)
         if (settings.Instances != null) return [];
         var log = new List<string>();
         var all = settings.Instances = [];
+        if (!File.Exists(AppFile)) settings.BackupStrategies = [BackupStrategies.First()]; // the first start of a new BDS Manager
         if (settings.ServerDirectory is { Length: > 0 } current)
         {
             if (File.Exists(AppFile)) File.Copy(AppFile, Path.Combine(dataDirectory, BeforeInstances), overwrite: true);

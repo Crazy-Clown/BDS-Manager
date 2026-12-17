@@ -60,8 +60,7 @@ public sealed partial class MainForm
             WithPicture(Group(T("Quick links"), buttonsGrid), OreIcons.Links),
             WithPicture(AboutGroup("BDS Manager", "Version", "Software updates", "Program", "Data folder", "Server update checks", "Administrator"), OreIcons.About),
             Foldable("about-server", AboutGroup("Bedrock Dedicated Server", "Server folder", "Server version", "Status", "Server name", "Ports", "Backups", "All instances"), OreIcons.Server),
-            Foldable("about-world", AboutGroup("World and game", "Loaded world", "World folder", "Seed", "Last played", "Game mode", "Difficulty",
-                "Cheats", "Max players", "Allowlist", "Operators", "Default permission", "View distance"), OreIcons.Worlds),
+            Foldable("about-world", BuildAboutWorld(), OreIcons.Worlds),
             Foldable("about-network", AboutGroup("Network", "Computer name", "Private IP", "Public IP", "Players connect to", "Windows Firewall", "Firewall", "Ports of all instances"), OreIcons.PublicAccess),
             Foldable("about-pc", AboutGroup("This PC", "Windows", "Processor", "Memory", "Disk space", "Running for"), OreIcons.ThisPc));
 
@@ -120,7 +119,7 @@ public sealed partial class MainForm
     {
         foreach (Control control in grid.Controls)
         {
-            if (grid.GetColumn(control) != 1 || control.Left <= 0) continue;
+            if (grid.GetColumn(control) != 1 || control.Left <= 0 || control is ComboBox) continue; // a list keeps its width
             var width = Math.Max(120, grid.ClientSize.Width - control.Left - control.Margin.Right - 2);
             if (control.MaximumSize.Width != width) control.MaximumSize = new Size(width, 0);
         }
@@ -131,6 +130,29 @@ public sealed partial class MainForm
         var label = _aboutValues[name];
         if (label.Text != text) label.Text = text; // unchanged text causes no layout
         label.ForeColor = color ?? Ore.Text;
+    }
+
+    private readonly InstanceChoice _aboutInstance = new() { Width = 330, MinimumSize = new Size(330, 0), Margin = new Padding(3, 2, 3, 8) };
+
+    /// <summary>Chooses the instance whose world is shown, which is the same one as on the other pages.</summary>
+    private OreSection BuildAboutWorld()
+    {
+        var section = AboutGroup("World and game", "Loaded world", "World folder", "Seed", "Last played", "Game mode", "Difficulty",
+            "Cheats", "Max players", "Allowlist", "Operators", "Default permission", "View distance");
+        var grid = section.Controls.OfType<TableLayoutPanel>().Single();
+        foreach (var control in grid.Controls.Cast<Control>().Select(c => (c, Row: grid.GetRow(c))).OrderByDescending(c => c.Row).ToList()) grid.SetRow(control.c, control.Row + 1);
+        grid.Controls.Add(NameLabel(T("Instance:")), 0, 0);
+        grid.Controls.Add(_aboutInstance, 1, 0);
+        _aboutInstance.Chosen += i => BeginInvoke(async () =>
+        {
+            await ForAsync(null, () => ShowInstanceAsync(i));
+            await ForAsync(null, async () =>
+            {
+                RefreshAbout();
+                await RefreshAboutSlowAsync(forcePublicIp: false);
+            });
+        }); // once the list has closed
+        return section;
     }
 
     private bool AboutShown => _aboutTab != null && _tabs.SelectedTab == _aboutTab;
@@ -219,6 +241,7 @@ public sealed partial class MainForm
         SetAbout("Ports of all instances", all.Count == 0 ? "—" : string.Join("\n", all.Select(i => $"{i.Name}: TCP {i.Tcp}, UDP {i.Udp} ({(i.Running ? T("Running") : T("Offline"))})")));
 
         // World and game
+        _aboutInstance.Show(all);
         var world = ActiveWorldName();
         var worldDir = world != null && WorldsDirectory is { } worlds ? Path.Combine(worlds, world) : null;
         var worldExists = worldDir != null && Directory.Exists(worldDir);

@@ -66,6 +66,17 @@ public sealed class ActivityLog : IDisposable
         }
     }
 
+    /// <summary>Does something with today's file while it isn't open. Lines written meanwhile wait, and are added to it afterwards.</summary>
+    internal void WhileClosed(Action work)
+    {
+        lock (_lock)
+        {
+            _writer?.Dispose();
+            _writer = null;
+            work();
+        }
+    }
+
     /// <summary>Deletes daily log files older than <see cref="DaysToKeep"/> days. Other files are left alone.</summary>
     public void Prune()
     {

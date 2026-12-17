@@ -243,25 +243,4 @@ public sealed partial class MainForm
         };
         if (Prompt.Show(this, page) == update) await RepairFirewallAsync(program, tcp, udp);
     });
-
-    /// <summary>Takes away the firewall rules of an instance that was deleted, if the user wants that.</summary>
-    private async Task OfferFirewallRemovalAsync(string name, string program)
-    {
-        if (!await UsesFirewallAsync()) return;
-        var admin = FirewallRules.IsAdministrator();
-        var remove = new TaskDialogButton(T("Remove Rules")) { ShowShieldIcon = !admin };
-        if (Prompt.Show(this, new TaskDialogPage
-        {
-            Caption = T("BDS Manager: Windows Firewall"),
-            Heading = T($"Remove the Windows Firewall rules of \"{name}\" too?"),
-            Text = T("Its server is gone, so they aren't needed any more.") + (admin ? "" : "\n\n" + FirewallPermissionText),
-            Icon = TaskDialogIcon.Shield,
-            Buttons = { remove, new TaskDialogButton(T("Keep Them")) },
-            DefaultButton = remove,
-            AllowCancel = true,
-        }) != remove) return;
-        var result = await FirewallRules.ApplyAsync([], [program]);
-        Log(result.Outcome == FirewallOutcome.Updated ? $"Network: the Windows Firewall rules of \"{name}\" were removed."
-            : $"Network: the Windows Firewall rules of \"{name}\" were not removed{(result.Error == null ? "" : $": {result.Error}")}.");
-    }
 }

@@ -5,7 +5,7 @@ namespace BdsManager;
 public sealed partial class MainForm
 {
     private readonly InstanceCards _instanceCards = new();
-    private readonly OreButton _monitorManageButton = new() { Text = T("Manage Instances"), AutoSize = true };
+    private readonly Label _monitorEmpty = PlainLabel(T("There are no instances yet."));
     private OreSection? _monitorSection;
     private ServerActionsPopup? _actionsPopup;
 
@@ -13,10 +13,11 @@ public sealed partial class MainForm
     {
         var grid = Grid(1);
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        grid.Controls.Add(Row(_monitorManageButton));
+        grid.Controls.Add(_monitorEmpty);
         grid.Controls.Add(_instanceCards);
         _instanceCards.StartClicked += i => For(RunOf(i), () => StartServer());
         _instanceCards.StopClicked += async i => await ForAsync(RunOf(i), () => StopServerAsync());
+        _instanceCards.RestartClicked += async i => await ForAsync(RunOf(i), RestartServerAsync);
         _instanceCards.OpenClicked += async i => await ShowInstanceAsync(i);
         _instanceCards.NetworkClicked += ShowNetworkOf;
         _instanceCards.UpdateClicked += async i => await UpdateInstanceAsync(i);
@@ -24,8 +25,18 @@ public sealed partial class MainForm
         {
             if (_instanceCards.SwatchOf(i) is { } swatch) ColourPalette.Open(swatch, i.Colour ?? -1, colour => SetInstanceColour(i, colour));
         };
-        _monitorManageButton.Click += async (_, _) => await ManageInstancesAsync();
         return _monitorSection = Group(T("Instance Management"), grid);
+    }
+
+    /// <summary>The Restart button of an instance: stops its server safely, after asking if players are online, and starts it again.</summary>
+    private async Task RestartServerAsync()
+    {
+        if (!_server.IsRunning || _server.IsStopping || _busy || _startChecking) return;
+        SetBusy(true);
+        bool stopped;
+        try { stopped = await StopServerAsync(T("Restarting the server")); }
+        finally { SetBusy(false); }
+        if (stopped && !_exiting) StartServer(interactive: false);
     }
 
     private void SetInstanceColour(Instance instance, int colour)
@@ -125,8 +136,9 @@ public sealed partial class MainForm
 
     private void SetAutoStart(Instance instance, bool on)
     {
+        if (!on) _main.AutoStartAll = false; // saved below
         For(RunOf(instance), () => SetCrashRestart(on));
-        if (instance == _main.CurrentInstance) _crashRestartBox.Checked = on;
+        ShowAutoStart();
     }
 
     /// <summary>
@@ -218,7 +230,8 @@ public sealed partial class MainForm
             Process: running ? _server.ProcessId : _external?.Id,
             Players: up ? $"{_players.OnlineCount}" + (MaxPlayers() is { } max ? $"/{max}" : "") : null,
             IsOpen: instance == _main.CurrentInstance, Version: InstalledText,
-            Update: newer, UpToDate: known && newer == null, CanUpdate: !_busy && !_startChecking, AutoStart: _settings.RestartAfterCrash);
+            Update: newer, UpToDate: known && newer == null, CanUpdate: !_busy && !_startChecking, AutoStart: _settings.RestartAfterCrash,
+            CanRestart: up && !_busy && !_startChecking && !_server.IsStopping);
     });
 
     private List<InstanceInfo> AllInfo => [.. AllInstances.Select(InfoOf)];
@@ -239,13 +252,15 @@ public sealed partial class MainForm
 
     private void ShowInstances()
     {
+        ShowAutoStart(); // one may have been added
         var all = AllInfo;
         ShowSidebar(all);
         _instanceCards.Show(all);
         var running = all.Count(i => i.Running);
         _monitorSection?.SetSummary(all.Count == 0 ? "" : T($"{running} of {all.Count} running"), running > 0 ? Ore.Green : Ore.Muted);
-        _monitorManageButton.Enabled = !OpenBlocked;
+        _monitorEmpty.Visible = all.Count == 0;
         _instanceBar.Show(all);
+        if (AboutShown) _aboutInstance.Show(all);
         _instanceBar.Visible = all.Count > 0 && _tabs.SelectedTab is { } page && InstancePages.Contains(page.Icon);
         ShowRunningPorts(all);
         ShowInstancesOnServerPage(all);
@@ -384,10 +399,12 @@ public sealed partial class MainForm
     /// A new or copied instance gets the next free TCP port and block of UDP ports, so it can run next to the others, and its
     /// public IP is kept up to date from the start.
     /// </summary>
-    private Task SetUpNetworkAsync(Instance instance) => ForAsync(RunOf(instance), async () =>
+    /// <param name="plan">The ports the user chose for it, if any.</param>
+    private Task SetUpNetworkAsync(Instance instance, InstancePlan? plan = null) => ForAsync(RunOf(instance), async () =>
     {
         var (tcpInUse, udpInUse) = PortsInUse();
-        ChangePorts(PortsHere().ForNew(PortsOfOthers(), tcpInUse, udpInUse).ChangesTo(KnownProperties()));
+        var free = PortsHere().ForNew(PortsOfOthers(), tcpInUse, udpInUse);
+        ChangePorts((plan?.PortsFrom(free) ?? free).ChangesTo(KnownProperties()));
         _settings.AutoUpdatePublicIp = true;
         SaveSettings();
         if (Here.Net is { } net) net.AutoPublicIpBox.Checked = true;
