@@ -1279,6 +1279,7 @@
     "worlds.sa-experimental-on": "Turn On",
     "worlds.ip-separate-title": "{adapter} may have its own internet connection",
     "worlds.ip-separate-text": "Players on your local network can join. Players from the internet may not be able to, because Windows can send the replies of the server out through the other connection, {adapter}. The default interface doesn't have this problem.",
+    "worlds.card-open-now": "Open now",
     "new-world.leave-blank-for-a-random-seed": "Leave blank for a random seed",
     "new-world.only-players-in-allowlist-json-can": "Only players in allowlist.json can join",
     "new-world.players-must-use-the-worlds-texture": "Players must use the world's texture packs",

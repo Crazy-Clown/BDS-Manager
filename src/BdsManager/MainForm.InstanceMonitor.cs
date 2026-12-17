@@ -130,10 +130,10 @@ public sealed partial class MainForm
     }
 
     /// <summary>
-    /// Before 4.1 the open instance always started with Windows. Where that is in use it goes on, as the Auto start of
+    /// Before 4.0 the open instance always started with Windows. Where that is in use it goes on, as the Auto start of
     /// that instance, which can be turned off.
     /// </summary>
-    /// <param name="startServer">BDS Manager is asked to start servers now: by Windows, or by the version before 4.1 that updated itself.</param>
+    /// <param name="startServer">BDS Manager is asked to start servers now: by Windows, or by the version before 4.0 that updated itself.</param>
     private void SettleAutoStart(bool startServer)
     {
         if (!_main.PublicIpsKept)

@@ -11,7 +11,7 @@ You need 64-bit Windows and the **.NET 10 Desktop Runtime**, which is free from 
 1. Download `BDS-Manager.exe` from the [latest release](https://github.com/Crazy-Clown/BDS-Manager/releases/latest) and put it in a folder of its own. It keeps its settings in a `Data` folder beside it, and the servers you create in an `Instances` folder.
 2. Start it. If the runtime is missing, Windows says so: click **Download it now**, run the installer from Microsoft, and start BDS Manager again. You can also install it beforehand with [this direct link to Microsoft's installer](https://aka.ms/dotnet/10.0/windowsdesktop-runtime-win-x64.exe).
 
-BDS Manager 3.1 and earlier had .NET inside the `.exe`, which made it about 117 MB; it is now under 2 MB.
+BDS Manager 3.1 and earlier had .NET inside the `.exe`, which made it about 117 MB; it is now about 3 MB.
 
 ## Screenshots
 

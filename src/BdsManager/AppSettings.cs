@@ -259,7 +259,7 @@ public sealed class AppSettings
     [AppWide]
     public DateTime? LastPublicIpCheck { get => _wide.LastPublicIpCheck; set => _wide.LastPublicIpCheck = value; }
 
-    /// <summary>False until <see cref="AutoUpdatePublicIp"/> was turned on for the instances from before 4.1, where it was off at first.</summary>
+    /// <summary>False until <see cref="AutoUpdatePublicIp"/> was turned on for the instances from before 4.0, where it was off at first.</summary>
     [AppWide]
     public bool PublicIpsKept { get => _wide.PublicIpsKept; set => _wide.PublicIpsKept = value; }
 
@@ -267,7 +267,7 @@ public sealed class AppSettings
     [AppWide]
     public List<string> StartAfterUpdate { get => _wide.StartAfterUpdate; set => _wide.StartAfterUpdate = value; }
 
-    /// <summary>False until it was settled which servers start with Windows: before 4.1 that was always the default instance.</summary>
+    /// <summary>False until it was settled which servers start with Windows: before 4.0 that was always the default instance.</summary>
     [AppWide]
     public bool AutoStartChosen { get => _wide.AutoStartChosen; set => _wide.AutoStartChosen = value; }
 

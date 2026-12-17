@@ -179,7 +179,7 @@ internal sealed class InstanceCard : Control
         var nameWidth = Math.Min(TextRenderer.MeasureText(info.Name, Ore.Heading, Size.Empty, TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix).Width + U(2), Math.Max(U(80), (right - x) / 2));
         Ore.DrawText(g, info.Name, Ore.Heading, new Rectangle(x, U(10), nameWidth, U(28)), Ore.Text, Line);
         x += nameWidth + U(8);
-        if (info.IsOpen) x = Chip.Paint(g, T("Open"), Ore.PanelLight, Color.White, x, U(15), right, U) + U(6);
+        if (info.IsOpen) x = Chip.Paint(g, T("Open now"), Ore.PanelLight, Color.White, x, U(15), right, U) + U(6);
         foreach (var tag in info.Instance.Tags) x = Chip.Paint(g, tag, Ore.Panel, Ore.Muted, x, U(15), right, U) + U(6);
 
         // State, world and ports below it, each under its name.

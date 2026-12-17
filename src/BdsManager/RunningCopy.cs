@@ -8,7 +8,7 @@ internal static class RunningCopy
     private const string ShowEvent = @"Local\BDS-Manager-SingleInstance-Show";
     private const int AnyProcess = -1;
 
-    /// <summary>Asks the running BDS Manager to show its window. False when it doesn't listen: a version before 4.1.</summary>
+    /// <summary>Asks the running BDS Manager to show its window. False when it doesn't listen: a version before 4.0.</summary>
     public static bool Show(string name = ShowEvent)
     {
         if (!EventWaitHandle.TryOpenExisting(name, out var show)) return false;
