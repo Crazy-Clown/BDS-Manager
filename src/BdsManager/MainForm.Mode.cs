@@ -5,7 +5,7 @@ namespace BdsManager;
 // what is shown, so switching is quick. Instances that Single-Instance Mode hides stay as they are, on the list and on the disk.
 public sealed partial class MainForm
 {
-    private readonly OreButton _modeButton = new() { Text = T("BDS Mode"), Kind = ButtonKind.Caution, Dock = DockStyle.Fill, Margin = new Padding(14, 10, 14, 0) };
+    private readonly OreButton _modeButton = new() { Text = T("BDS Mode"), Kind = ButtonKind.Caution, AutoSize = true };
     private readonly ToolTip _modeTip = Ore.NewToolTip();
     private OreSection? _instanceManagerSection;
 
@@ -30,9 +30,12 @@ public sealed partial class MainForm
         var now = _main.Mode;
         // Someone who has instances already sees the mode that fits them highlighted.
         var first = now ?? (EveryInstance.Count > 1 ? BdsMode.Multi : EveryInstance.Count == 1 ? BdsMode.Single : (BdsMode?)null);
-        using var dialog = new ModeDialog(first, switching: !atStart, Math.Max(0, EveryInstance.Count - 1), _appIcon);
+        var all = EveryInstance.ToList();
+        using var dialog = new ModeDialog(first, switching: !atStart, [.. all.Select(i => (i.Name, InstanceColours.Of(i)))], _main.CurrentInstance is { } open ? all.IndexOf(open) : 0, _appIcon);
         if (dialog.ShowDialog(this) != DialogResult.OK || dialog.Chosen is not { } chosen) return;
-        if (chosen == now) return;
+        // The instance Single-Instance Mode is to show, if another one than the open one was chosen.
+        var picked = chosen == BdsMode.Single && dialog.Instance >= 0 && all[dialog.Instance] != _main.CurrentInstance ? all[dialog.Instance] : null;
+        if (chosen == now && picked == null) return;
         if (!atStart || chosen == BdsMode.Single && EveryInstance.Count > 1)
         {
             if (AnyBusy)
@@ -41,6 +44,11 @@ public sealed partial class MainForm
                 return;
             }
             if (RunningRuns.Count > 0 && !await StopAllAsync(T("Switching the BDS mode"))) return;
+        }
+        if (picked != null)
+        {
+            _main.Mode = BdsMode.Multi; // every instance can be opened in that mode
+            await ShowInstanceAsync(picked);
         }
         _main.Mode = chosen;
         SaveSettings();

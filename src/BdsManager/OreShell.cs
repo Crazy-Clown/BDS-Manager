@@ -334,6 +334,69 @@ internal static class OreIcons
     });
 
 
+    /// <summary>A pencil, for giving something another name.</summary>
+    public static readonly string[] Pencil =
+    [
+        "                ",
+        "          kkk   ",
+        "         krrrk  ",
+        "        klkrrrk ",
+        "       kyylkrrk ",
+        "      kyyyylkk  ",
+        "     kyyyyyok   ",
+        "    kyyyyyok    ",
+        "   kyyyyyok     ",
+        "  ktyyyyok      ",
+        "  kttyyok       ",
+        " kkttook        ",
+        " kkktkk         ",
+        " kkkk           ",
+        "                ",
+        "                ",
+    ];
+
+    /// <summary>Network settings: three computers on one line. In colours that show on light and on dark.</summary>
+    public static readonly string[] Network =
+    [
+        "     uuuuuu     ",
+        "     ucccCu     ",
+        "     ucccCu     ",
+        "     uCCCCu     ",
+        "     uuuuuu     ",
+        "       uu       ",
+        "       uu       ",
+        " uuuuuuuuuuuuuu ",
+        "   uu      uu   ",
+        "   uu      uu   ",
+        " uuuuuu  uuuuuu ",
+        " ucccCu  ucccCu ",
+        " ucccCu  ucccCu ",
+        " uCCCCu  uCCCCu ",
+        " uuuuuu  uuuuuu ",
+        "                ",
+    ];
+
+    /// <summary>Restart: an arrow that goes round.</summary>
+    public static readonly string[] Again =
+    [
+        "                ",
+        "      kkkk   k  ",
+        "    kkkkkkkk kk ",
+        "   kkk    kkkkk ",
+        "  kkk      kkkk ",
+        "  kk      kkkkk ",
+        "  kk            ",
+        "  kk            ",
+        "  kk         kk ",
+        "  kk         kk ",
+        "  kkk       kkk ",
+        "   kkk     kkk  ",
+        "    kkkkkkkkk   ",
+        "      kkkkk     ",
+        "                ",
+        "                ",
+    ];
+
     /// <summary>Two people.</summary>
     public static readonly string[] Players =
     [

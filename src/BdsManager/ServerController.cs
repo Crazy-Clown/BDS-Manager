@@ -58,7 +58,7 @@ public sealed class ServerController : IServerConsole, IDisposable
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             CreateNoWindow = true,
-            StandardInputEncoding = new UTF8Encoding(false), // accents in messages to the players
+            StandardInputEncoding = InputEncoding, // accents and colour codes in messages to the players
             StandardOutputEncoding = Encoding.UTF8,
             StandardErrorEncoding = Encoding.UTF8,
         };
@@ -87,6 +87,19 @@ public sealed class ServerController : IServerConsole, IDisposable
     {
         if (!HasStarted && line.Contains("Server started", StringComparison.OrdinalIgnoreCase)) HasStarted = true;
         OutputReceived?.Invoke(line);
+    }
+
+    /// <summary>
+    /// How the server reads what is typed to it: in the code page of Windows, not in UTF-8. In UTF-8 the sign of a colour code
+    /// arrived as two characters, and the game showed the first one in front of the message.
+    /// </summary>
+    private static readonly Encoding InputEncoding = WindowsEncoding();
+
+    private static Encoding WindowsEncoding()
+    {
+        Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+        try { return Encoding.GetEncoding(0) is UTF8Encoding ? new UTF8Encoding(false) : Encoding.GetEncoding(0); }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException) { return Encoding.Latin1; }
     }
 
     public bool SendCommand(string command)

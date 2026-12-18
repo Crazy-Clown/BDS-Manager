@@ -18,7 +18,8 @@ internal sealed record InstanceInfo(Instance Instance, string Name, Color Colour
 
 /// <summary>
 /// The list of Instance Management: a card for each instance in the style of Server Metrics, with its colour as the line on
-/// top and the square before its name, the ports it runs on, and its own Start, Stop, Restart and Network buttons,
+/// top and the square before its name, small buttons to rename it, for its network settings and to restart it, Start or Stop,
+/// its state, players, world, version and ports,
 /// and a notice if there is an update for it.
 /// </summary>
 internal sealed class InstanceCards : Panel
@@ -26,7 +27,7 @@ internal sealed class InstanceCards : Panel
     private const int Gap = 8;
     private readonly List<InstanceCard> _cards = [];
 
-    public event Action<Instance>? StartClicked, StopClicked, RestartClicked, OpenClicked, NetworkClicked, ColourClicked, UpdateClicked;
+    public event Action<Instance>? StartClicked, StopClicked, RestartClicked, OpenClicked, NetworkClicked, ColourClicked, UpdateClicked, RenameClicked;
 
     public InstanceCards()
     {
@@ -56,7 +57,11 @@ internal sealed class InstanceCards : Panel
             ResumeLayout(performLayout: true);
             Parent?.PerformLayout(this, nameof(PreferredSize));
         }
-        for (var i = 0; i < _cards.Count; i++) _cards[i].Show(instances[i]);
+        for (var i = 0; i < _cards.Count; i++)
+        {
+            _cards[i].Alone = _cards.Count == 1;
+            _cards[i].Show(instances[i]);
+        }
     }
 
     private InstanceCard Create(Instance instance)
@@ -69,6 +74,7 @@ internal sealed class InstanceCards : Panel
         card.Click += (_, _) => { if (!card.IsOpen) OpenClicked?.Invoke(instance); };
         card.Swatch.Click += (_, _) => ColourClicked?.Invoke(instance);
         card.UpdateButton.Click += (_, _) => UpdateClicked?.Invoke(instance);
+        card.RenameButton.Click += (_, _) => RenameClicked?.Invoke(instance);
         Controls.Add(card);
         return card;
     }
@@ -97,6 +103,7 @@ internal sealed partial class InstanceCard : Control
     private InstanceInfo? _info;
     private bool _hover;
     private readonly ToolTip _tip = Ore.NewToolTip();
+    private readonly ToolTip _buttonTip = Ore.NewToolTip(); // of its own, so the tips of the texts don't take those of the buttons away
     private readonly List<(Rectangle Area, string Text)> _cut = []; // texts that didn't fit, as painted last
     private string? _tipText;
 
@@ -104,12 +111,19 @@ internal sealed partial class InstanceCard : Control
     public bool IsOpen => _info?.IsOpen == true;
 
     public Instance Instance { get; }
+
+    /// <summary>It is the only card: there is no other instance to tell it from, so it doesn't say that it is the selected one.</summary>
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public bool Alone { get; set { if (field == value) return; field = value; PerformLayout(); Invalidate(); } }
     public ColourSwatch Swatch { get; } = new();
     public OreButton Start { get; } = new() { Text = T("Start"), AutoSize = true, Kind = ButtonKind.Primary };
     public OreButton Stop { get; } = new() { Text = T("Stop"), AutoSize = true, Kind = ButtonKind.Destructive, Visible = false };
-    public OreButton Restart { get; } = new() { Text = T("Restart"), AutoSize = true, Visible = false };
-    public OreButton NetworkButton { get; } = new() { Text = T("Network"), AutoSize = true };
+    public OreButton Restart { get; } = new() { Picture = OreIcons.Again, Size = new Size(28, 28), Visible = false };
+    public OreButton NetworkButton { get; } = new() { Picture = OreIcons.Network, Size = new Size(28, 28) };
     public OreButton UpdateButton { get; } = new() { AutoSize = true, Kind = ButtonKind.Notice, Visible = false };
+
+    /// <summary>A pencil after the name. It has no text, so it is as narrow in every language and takes no room from the buttons.</summary>
+    public OreButton RenameButton { get; } = new() { Picture = OreIcons.Pencil, Size = new Size(28, 28) };
 
     public InstanceCard(Instance instance)
     {
@@ -117,7 +131,7 @@ internal sealed partial class InstanceCard : Control
         SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw | ControlStyles.ContainerControl, true);
         SetStyle(ControlStyles.Selectable, false);
         AccessibleRole = AccessibleRole.Grouping;
-        Controls.AddRange([Swatch, UpdateButton, NetworkButton, Restart, Start, Stop]);
+        Controls.AddRange([Swatch, RenameButton, UpdateButton, NetworkButton, Restart, Start, Stop]);
     }
 
     private int U(int units) => LogicalToDeviceUnits(units);
@@ -135,6 +149,11 @@ internal sealed partial class InstanceCard : Control
         Stop.AccessibleName = T($"Stop {name}");
         Restart.AccessibleName = T($"Restart {name}");
         NetworkButton.AccessibleName = T($"Network and firewall settings of {name}");
+        RenameButton.AccessibleName = T($"Rename {name}");
+        _buttonTip.SetToolTip(RenameButton, T("Rename…"));
+        _buttonTip.SetToolTip(NetworkButton, T("Network Settings"));
+        _buttonTip.SetToolTip(Swatch, Swatch.AccessibleName);
+        _buttonTip.SetToolTip(Restart, T("Restart"));
         Start.Visible = !info.Running;
         Stop.Visible = info.Running;
         Start.Enabled = info.CanStart;
@@ -158,18 +177,26 @@ internal sealed partial class InstanceCard : Control
     {
         base.OnLayout(e);
         Swatch.SetBounds(U(12), U(14), U(20), U(20));
+        // Start or Stop at the end of the first line, with the notice about an update before it.
         var start = Math.Max(Start.PreferredSize.Width, Stop.PreferredSize.Width);
-        var height = Start.PreferredSize.Height;
-        var top = (Height + U(3) - height) / 2;
-        Start.SetBounds(Width - U(12) - start, top, start, height);
-        Stop.SetBounds(Width - U(12) - start, top, start, height);
-        var network = NetworkButton.PreferredSize.Width;
-        var restart = Restart.PreferredSize.Width;
-        Restart.SetBounds(Start.Left - U(8) - restart, top, restart, height);
-        NetworkButton.SetBounds((Restart.Visible ? Restart.Left : Start.Left) - U(8) - network, top, network, height);
+        Start.SetBounds(Width - U(12) - start, U(9), start, U(32));
+        Stop.SetBounds(Width - U(12) - start, U(9), start, U(32));
         var update = UpdateButton.PreferredSize.Width;
-        UpdateButton.SetBounds(NetworkButton.Left - U(12) - update, U(9), update, U(32));
+        UpdateButton.SetBounds(Start.Left - U(10) - update, U(9), update, U(32));
+        if (_info == null) return;
+        // The small buttons follow the name: rename, network and, while it runs, restart.
+        var x = U(42) + NameLine().NameWidth + U(6);
+        foreach (var small in SmallButtons)
+        {
+            small.SetBounds(x, U(10), U(28), U(28));
+            x += U(28 + 4);
+        }
     }
+
+    /// <summary>The buttons with only a picture, after the name, in their order.</summary>
+    private IEnumerable<OreButton> SmallButtons => Restart.Visible || _info is { Running: true, Process: not null, CanRestart: true } ? [RenameButton, NetworkButton, Restart] : [RenameButton, NetworkButton];
+
+    private int SmallWidth => SmallButtons.Count() * U(28 + 4) + U(6);
 
     protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); base.OnMouseEnter(e); }
 
@@ -197,8 +224,25 @@ internal sealed partial class InstanceCard : Control
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing) _tip.Dispose();
+        if (disposing)
+        {
+            _tip.Dispose();
+            _buttonTip.Dispose();
+        }
         base.Dispose(disposing);
+    }
+
+    /// <summary>Where the first line ends, before the notice about updates, and how wide the name is on it. The pencil comes after the name.</summary>
+    private (int Right, int NameWidth) NameLine()
+    {
+        var right = Start.Left - U(12);
+        if (_info is not { } info) return (right, 0);
+        if (info.Update != null) right = UpdateButton.Left - U(8);
+        else if (info.UpToDate) right -= TextRenderer.MeasureText(T("Up to date"), Ore.Body, Size.Empty, TextFormatFlags.SingleLine).Width + U(4) + U(8);
+        var x = U(42);
+        var room = right - x - SmallWidth; // the small buttons and the gaps around them
+        var wanted = TextRenderer.MeasureText(info.Name, Ore.Heading, Size.Empty, TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix).Width + U(2);
+        return (right, Math.Min(wanted, Math.Max(U(80), Math.Max(room * 2 / 3, info.IsOpen && !Alone ? room - U(8) - Chip.WidthOf(CurrentText, U, Ore.Body) : 0))));
     }
 
     private static int WidthOf(string text, Font font) => TextRenderer.MeasureText(text, font, Size.Empty, TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix).Width;
@@ -246,8 +290,8 @@ internal sealed partial class InstanceCard : Control
         Ore.Frame(g, Ore.Outline, r, U(1));
 
         // Name, what it is and its labels on the first line; the state at the end of it.
-        var edge = NetworkButton.Left - U(12);
-        var right = edge;
+        var edge = Width - U(12);
+        var right = Start.Left - U(12);
         if (info.Update != null) right = UpdateButton.Left - U(8);
         else if (info.UpToDate)
         {
@@ -256,13 +300,13 @@ internal sealed partial class InstanceCard : Control
             Ore.DrawText(g, told, Ore.Body, new Rectangle(right - size, U(10), size, U(28)), Ore.Green, Line | TextFormatFlags.Right);
             right -= size + U(8);
         }
+        (right, var nameWidth) = NameLine();
         var x = U(42);
-        var nameWidth = Math.Min(TextRenderer.MeasureText(info.Name, Ore.Heading, Size.Empty, TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix).Width + U(2), Math.Max(U(80), Math.Max((right - x) / 2, info.IsOpen ? right - x - U(8) - Chip.WidthOf(CurrentText, U, Ore.Body) : 0)));
         _cut.Clear();
         var nameArea = new Rectangle(x, U(10), nameWidth, U(28));
         Ore.DrawText(g, info.Name, Ore.Heading, nameArea, Ore.Text, Line);
-        x += nameWidth + U(8);
-        if (info.IsOpen) x = Chip.Paint(g, CurrentText, Ore.PanelLight, Color.White, x, U(15), right, U, Ore.Body) + U(6);
+        x += nameWidth + SmallWidth + U(6); // the small buttons are between them
+        if (info.IsOpen && !Alone) x = Chip.Paint(g, CurrentText, Ore.PanelLight, Color.White, x, U(15), right, U, Ore.Body) + U(6);
         var hidden = false;
         foreach (var tag in info.Instance.Tags)
         {
@@ -274,10 +318,15 @@ internal sealed partial class InstanceCard : Control
             _cut.Add((new Rectangle(nameArea.X, nameArea.Y, Math.Max(nameArea.Width, right - nameArea.X), nameArea.Height),
                 hidden ? info.Name + "\n" + string.Join("  ·  ", info.Instance.Tags) : info.Name));
 
-        // State, world and ports below it, each under its name.
+        // What it does, below: each under its name, over the whole width.
         x = U(12);
-        var state = info.Players is { } players && info.Running ? $"{info.State}  ·  {T($"Players: {players}")}" : info.State;
-        var columns = new[] { (T("Status"), state, info.StateColour, 48), (T("World"), info.World, Ore.Text, 20), ("TCP", info.Tcp, Ore.Text, 11), ("UDP", info.Udp, Ore.Text, 21) };
+        string Or(string? value) => value is { Length: > 0 } ? value : "—";
+        var columns = new[]
+        {
+            (T("Status"), info.State, info.StateColour, 30), (T("Players"), info.Running ? Or(info.Players) : "—", Ore.Text, 10), (T("World"), info.World, Ore.Text, 24),
+            (T("Version"), Or(info.Version), Ore.Text, 12), (T("Auto start"), info.AutoStart ? T("On") : T("Off"), info.AutoStart ? Ore.Green : Ore.Muted, 8),
+            ("TCP", info.Tcp, Ore.Text, 6), ("UDP", info.Udp, Ore.Text, 10),
+        };
         var widths = ColumnWidths([.. columns.Select(c => (Math.Max(WidthOf(c.Item1, Ore.Label), WidthOf(c.Item2, Ore.BodyBold)) + U(12), c.Item4))], edge - x);
         for (var i = 0; i < columns.Length; i++)
         {

@@ -254,67 +254,6 @@ public sealed class InstanceActionsTests : IDisposable
         Assert.DoesNotContain(All(window), c => c.Text.StartsWith("Open"));
     });
 
-    // ───────────────────────────── Announcing ─────────────────────────────
-
-    private static readonly AnnounceTarget[] Targets =
-    [
-        new("A", Color.Aqua, "Players: 1", "one", "admins"),
-        new("B", Color.Lime, "Players: 2", "one", null),
-        new("C", Color.Red, "Players: 0", null, null),
-    ];
-
-    [Fact]
-    public void A_channel_that_instances_share_gets_a_message_once()
-    {
-        var channels = AnnounceDialog.ChannelsOf(Targets, [0, 1, 2], []);
-        Assert.Equal("one", Assert.Single(channels).Webhook);
-        Assert.Equal([0, 1], channels[0].About);
-
-        channels = AnnounceDialog.ChannelsOf(Targets, [1], [0, 1, 2]); // public of B, private of A
-        Assert.Equal(["one", "admins"], channels.Select(c => c.Webhook));
-        Assert.Equal([1], channels[0].About);
-        Assert.Equal([0], channels[1].About);
-
-        // An instance whose two channels have the same webhook gets it once as well.
-        AnnounceTarget[] same = [new("A", Color.Aqua, "", "one", "one")];
-        Assert.Equal([0], Assert.Single(AnnounceDialog.ChannelsOf(same, [0], [0])).About);
-    }
-
-    [Theory]
-    [InlineData(0, new[] { 0 }, new[] { 0 })]
-    [InlineData(2, new[] { 2 }, new int[0])] // it has no webhook
-    [InlineData(-1, new[] { 0, 1, 2 }, new[] { 0, 1 })] // its server is stopped: the others
-    public void An_announcement_is_for_the_open_instance_at_first(int open, int[] chat, int[] discord) => OreTests.OnUiThread(() =>
-    {
-        using var window = new AnnounceDialog(Targets, open, 400, SystemIcons.Application);
-        Assert.Equal(chat, window.InChat);
-        Assert.Equal(discord, window.OnPublic);
-        Assert.Empty(window.OnPrivate); // what is for the admins is only posted when asked for
-        var send = All(window).OfType<OreButton>().Single(b => b.Text == "Send Announcement");
-        Assert.False(send.Enabled); // nothing typed
-        All(window).OfType<OreTextBox>().Single().Text = "Hello";
-        Assert.True(send.Enabled);
-        All(window).OfType<OreCheckBox>().Single(c => c.AccessibleName == "Game chat of all instances").Checked = true;
-        All(window).OfType<OreCheckBox>().Single(c => c.AccessibleName == "Public channel of all instances").Checked = true;
-        All(window).OfType<OreCheckBox>().Single(c => c.AccessibleName == "Private channel of all instances").Checked = true;
-        Assert.Equal([0, 1, 2], window.InChat);
-        Assert.Equal([0, 1], window.OnPublic);
-        Assert.Equal([0], window.OnPrivate);
-        foreach (var box in All(window).OfType<OreCheckBox>()) box.Checked = false;
-        Assert.False(send.Enabled);
-        All(window).OfType<OreCheckBox>().Single(c => c.AccessibleName == "A. Discord: Private channel").Checked = true;
-        Assert.True(send.Enabled); // only for the admins of A
-        Assert.Equal(3 + 3 + 2 + 1, All(window).OfType<OreCheckBox>().Count()); // only what there is to choose
-    });
-
-    [Fact]
-    public void Without_a_webhook_an_announcement_says_nothing_about_Discord() => OreTests.OnUiThread(() =>
-    {
-        using var window = new AnnounceDialog([Targets[2], Targets[2]], 0, 400, SystemIcons.Application);
-        Assert.Equal(3, All(window).OfType<OreCheckBox>().Count());
-        Assert.DoesNotContain(All(window), c => c.Text.Contains("Discord"));
-    });
-
     // ───────────────────────────── Kicking ─────────────────────────────
 
     [Theory]

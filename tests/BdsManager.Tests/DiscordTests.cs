@@ -125,7 +125,12 @@ public class DiscordTests
     [InlineData("say §a", null)]
     [InlineData("saying no", null)]
     [InlineData("stop", null)]
-    public void Only_say_is_an_announcement(string command, string? text) => Assert.Equal(text, DiscordWebhook.Announcement(command));
+    [InlineData("title @a title §cWelcome back", "Welcome back")]
+    [InlineData("title @a actionbar Hi", "Hi")]
+    [InlineData("title @a clear", null)]
+    [InlineData("tellraw @a {\"rawtext\":[{\"text\":\"§dHello \"},{\"text\":\"all\"}]}", "Hello all")]
+    [InlineData("tellraw @a {broken", null)]
+    public void Only_messages_for_the_players_are_announcements(string command, string? text) => Assert.Equal(text, DiscordWebhook.Announcement(command));
 
     [Fact]
     public void Reads_how_long_to_wait()

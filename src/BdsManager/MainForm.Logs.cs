@@ -14,6 +14,7 @@ public sealed partial class MainForm
     private readonly OreComboBox _logFilterBox = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 210, AccessibleName = T("Lines to show") };
     private readonly OreTextBox _logSearchBox = new() { Width = 300, PlaceholderText = T("Search"), AccessibleName = T("Search") };
     private readonly OreButton _logOpenButton = new() { Text = T("Open Log Externally"), AutoSize = true };
+    private readonly OreButton _logDeleteButton = new() { Text = T("Delete Log Files"), AutoSize = true, Kind = ButtonKind.Destructive };
     private readonly OreButton _logFolderButton = new() { Text = T("Open Log Folder"), AutoSize = true };
     private readonly OreButton _logArchiveButton = new() { Text = T("Open Archived Logs"), AutoSize = true, AccessibleDescription = T("Open the folder with the logs of deleted instances in File Explorer") };
     private readonly OreButton _appLogButton = new()
@@ -26,21 +27,14 @@ public sealed partial class MainForm
         Text = T("Purge Archived Logs…"), AutoSize = true, Kind = ButtonKind.Destructive, Anchor = AnchorStyles.Right, Margin = new Padding(3, 3, 3, 12),
         AccessibleDescription = T("Delete the archived logs of all instances, after asking"),
     };
-    private readonly OreComboBox _logSourceBox = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 440, AccessibleName = T("Log files to show"), Visible = false, Margin = new Padding(3, 0, 3, 8) };
+    private readonly OreComboBox _logSourceBox = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 440, Anchor = AnchorStyles.Left | AnchorStyles.Right, AccessibleName = T("Log files to show"), Visible = false, Margin = new Padding(3, 0, 3, 8) };
     private IReadOnlyList<LogArchive> _logArchives = []; // in the drop-down, after the current files
     private readonly OreButton _logRefreshButton = new() { Text = T("Refresh"), AutoSize = true };
     private readonly Label _logSummary = new() { AutoSize = true, Margin = new Padding(3, 8, 3, 3) };
     private readonly OreComboBox _logKeepBox = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 140, AccessibleName = T("How long log files are kept") };
     private string _logSizes = ""; // of the file shown and of all of them
-    private readonly TextBox _logFileBox = new()
-    {
-        Multiline = true,
-        ReadOnly = true,
-        ScrollBars = ScrollBars.Vertical,
-        Dock = DockStyle.Fill,
-        Font = new Font("Consolas", 10f),
-        BorderStyle = BorderStyle.None,
-    };
+    private readonly ConsoleBox _logFileBox = new() { Dock = DockStyle.Fill };
+    private readonly OreCheckBox _logNewestBox = new() { Text = T("Newest on top"), AutoSize = true, Switch = true, Anchor = AnchorStyles.Left, Margin = new Padding(3, 5, 3, 3) };
     private readonly System.Windows.Forms.Timer _logSearchTimer = new() { Interval = 300 };
     private string[] _logLines = [];
     private bool _fillingLogDays;
@@ -120,6 +114,19 @@ public sealed partial class MainForm
         top.Controls.Add(_logFolderButton, 2, 0);
         top.Controls.Add(_logArchiveButton, 3, 0);
         top.Controls.Add(_logOpenButton, 3, 1);
+        _logDeleteButton.Anchor = AnchorStyles.Left | AnchorStyles.Right; // as wide as "Open Log Folder"
+        top.Controls.Add(_logDeleteButton, 2, 1);
+        _logDeleteButton.Click += async (_, _) => await DeleteSelectedLogAsync();
+        top.Controls.Add(_logNewestBox, 0, 1);
+        top.SetColumnSpan(_logNewestBox, 2);
+        _logNewestBox.Checked = _main.LogNewestFirst;
+        _logNewestBox.CheckedChanged += (_, _) =>
+        {
+            if (_main.LogNewestFirst == _logNewestBox.Checked) return;
+            _main.LogNewestFirst = _logNewestBox.Checked;
+            SaveSettings();
+            ShowLogLines();
+        };
         SameHeight(top);
         grid.Controls.Add(top, 0, 0);
         grid.SetColumnSpan(top, 2);
@@ -149,11 +156,11 @@ public sealed partial class MainForm
         grid.Controls.Add(bottom, 0, 4);
         grid.SetColumnSpan(bottom, 2);
 
-        _logDays.SelectedIndexChanged += async (_, _) => { if (!_fillingLogDays && SelectedLog != null) await ReadLogAsync(toEnd: false); };
+        _logDays.SelectedIndexChanged += async (_, _) => { if (!_fillingLogDays && SelectedLog != null) await ReadLogAsync(); };
         _logDays.DoubleClick += (_, _) => OpenLogInWindows();
-        _logFilterBox.SelectedIndexChanged += (_, _) => ShowLogLines(toEnd: false);
+        _logFilterBox.SelectedIndexChanged += (_, _) => ShowLogLines();
         _logSearchBox.TextChanged += (_, _) => { _logSearchTimer.Stop(); _logSearchTimer.Start(); };
-        _logSearchTimer.Tick += (_, _) => { _logSearchTimer.Stop(); For(null, () => ShowLogLines(toEnd: false)); };
+        _logSearchTimer.Tick += (_, _) => { _logSearchTimer.Stop(); For(null, () => ShowLogLines()); };
         _logOpenButton.Click += (_, _) => OpenLogInWindows();
         _logFolderButton.Click += (_, _) => OpenLogsFolder();
         _logArchiveButton.Click += (_, _) => OpenLogArchive();
@@ -242,6 +249,46 @@ public sealed partial class MainForm
         RefreshLogsPage();
     }
 
+    /// <summary>Deletes the log file of the day that is selected in the list, after asking.</summary>
+    private async Task DeleteSelectedLogAsync()
+    {
+        if (SelectedLog is not { } log) return;
+        var day = log.Day == DateTime.Today ? T("today") : log.Day.ToString("yyyy-MM-dd");
+        var size = FormatSize(log.Size);
+        var path = log.Path;
+        var bin = HasRecycleBin(path);
+        var delete = new TaskDialogButton(T("Delete Log Files"));
+        var page = new TaskDialogPage
+        {
+            Caption = T("BDS Manager: Logs"),
+            Heading = T($"Delete the log of {day}?"),
+            Text = T($"This clears everything logged on that day ({size}):\n{path}") + "\n\n" +
+                   (bin ? T("It is moved to the Recycle Bin.") : T("It is deleted for good: this drive has no Recycle Bin.")) + " " +
+                   T("The logs of other days and the player history are kept."),
+            Icon = TaskDialogIcon.Warning,
+            Buttons = { delete, TaskDialogButton.Cancel },
+            DefaultButton = TaskDialogButton.Cancel, // only on purpose
+            AllowCancel = true,
+        };
+        if (Prompt.Show(this, page, general: true) != delete) return;
+        try
+        {
+            // Today's file is open for writing: it is closed first, and a new one starts with the next line.
+            await Task.Run(() => _activityLog.WhileClosed(() =>
+            {
+                if (bin) RecycleBin.Delete(path, isFolder: false);
+                else File.Delete(path);
+            }));
+            Log($"Deleted the log file {Path.GetFileName(path)} ({size}){(bin ? ", moved to the Recycle Bin" : "")}.");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or OperationCanceledException)
+        {
+            Log($"The log file {Path.GetFileName(path)} could not be deleted: {ex.Message}");
+            Error(T($"The log file could not be deleted.\n\n{ex.Message}"));
+        }
+        RefreshLogsPage();
+    }
+
     /// <summary>Opens logs\BDS-Manager logs, the log of BDS Manager itself, in File Explorer.</summary>
     private void OpenAppLogFolder()
     {
@@ -274,11 +321,25 @@ public sealed partial class MainForm
         foreach (var archive in archives)
         {
             var name = archive.Instance + (archive.World == null ? "" : "  ·  " + archive.World);
-            _logSourceBox.Items.Add(T($"Archive: {name}"));
+            _logSourceBox.Items.Add(T($"Archive: {name}") + ArchiveDetails(archive.Folder));
         }
         _logSourceBox.SelectedIndex = archives.ToList().FindIndex(a => a.Folder.Equals(shown, StringComparison.OrdinalIgnoreCase)) + 1;
         _logSourceBox.Visible = archives.Count > 0;
         _fillingLogDays = false;
+    }
+
+    /// <summary>When an archive was made and which days it has, to tell archives apart in the drop-down; empty if that can't be read.</summary>
+    private static string ArchiveDetails(string folder)
+    {
+        try
+        {
+            var days = LogFiles.List(folder).Select(d => d.Day).Order().ToList();
+            if (days.Count == 0) return "";
+            var when = Directory.GetCreationTime(folder).ToString("yyyy-MM-dd HH:mm");
+            var (first, last) = (days[0].ToString("yyyy-MM-dd"), days[^1].ToString("yyyy-MM-dd"));
+            return "  ·  " + T($"archived {when}") + "  ·  " + (days.Count == 1 ? T($"log of {first}") : T($"logs from {first} to {last}"));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return ""; }
     }
 
     /// <summary>Lists the days there are files for, keeping the one that is shown; the newest one at first.</summary>
@@ -304,13 +365,13 @@ public sealed partial class MainForm
         _fillingLogDays = false;
         var (files, total) = (days.Count, FormatSize(days.Sum(d => d.Size)));
         _logSizes = files == 0 ? "" : T($"all {files} log file(s): {total}");
-        await ReadLogAsync(toEnd: SelectedLog?.Day == DateTime.Today); // today's newest lines are the interesting ones
+        await ReadLogAsync(); // today's newest lines are the interesting ones
     }
 
-    private async Task ReadLogAsync(bool toEnd)
+    private async Task ReadLogAsync()
     {
         var reading = ++_logReading;
-        _logOpenButton.Enabled = SelectedLog != null;
+        _logOpenButton.Enabled = _logDeleteButton.Enabled = SelectedLog != null;
         string[] lines = [];
         string? problem = null;
         if (SelectedLog is { } log)
@@ -320,18 +381,18 @@ public sealed partial class MainForm
         }
         if (reading != _logReading || IsDisposed) return;
         _logLines = lines;
-        ShowLogLines(toEnd);
+        ShowLogLines();
         if (problem != null) _logSummary.Text = problem;
     }
 
     /// <summary>Shows the lines chosen with the drop-down and the search box.</summary>
-    private void ShowLogLines(bool toEnd)
+    private void ShowLogLines()
     {
         var lines = LogFiles.Filter(_logLines, (LogFilter)Math.Max(0, _logFilterBox.SelectedIndex), _logSearchBox.Text.Trim()).ToList();
         var shown = lines.Count > MaxLogLinesShown ? lines[^MaxLogLinesShown..] : lines;
-        _logFileBox.Text = string.Join(Environment.NewLine, shown);
-        _logFileBox.SelectionStart = toEnd ? _logFileBox.TextLength : 0;
-        _logFileBox.ScrollToCaret();
+        // The newest lines are always in view: at the end, or at the top if they come first.
+        var newestFirst = _main.LogNewestFirst;
+        _logFileBox.ShowAll(string.Join("\n", newestFirst ? shown.AsEnumerable().Reverse() : shown), toEnd: !newestFirst);
         var size = FormatSize(SelectedLog?.Size ?? 0);
         _logSummary.Text = (lines.Count == _logLines.Length ? T($"{lines.Count} line(s)") : T($"{lines.Count} of {_logLines.Length} lines")) +
             (shown.Count < lines.Count ? " · " + T($"the last {MaxLogLinesShown} are shown, Open in Windows has them all") : "") +

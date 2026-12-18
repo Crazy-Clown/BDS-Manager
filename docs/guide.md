@@ -7,6 +7,7 @@ Everything BDS Manager does, page by page. For a short overview, installing and 
 - [Upgrading from BDS-Updater](#upgrading-from-bds-updater)
 - [The pages](#the-pages)
 - [What it does](#what-it-does)
+  - [BDS Mode](#bds-mode)
   - [Instances](#instances)
   - [Keeping the server running](#keeping-the-server-running)
   - [Discord Webhook Integration](#discord-webhook-integration)
@@ -37,9 +38,9 @@ Shown with a made-up server, players and addresses. The look is inspired by Ore 
 
 **Server**
 
-**BDS Instance Manager** creates, opens and manages your servers. Its **Select instance** list, with the name and colour of each instance, switches this and all other pages to another one. Below it is the chosen one at a glance: installed and latest versions, who is online, uptime and the world that is loaded, with buttons to start and stop it. **Bedrock Server Updater** checks minecraft.net and installs new server versions, automatically if you like. **Uptime Settings** starts it again after a crash, restarts it every day and starts it with Windows, each if you want it to. **Reset Server Configurations** are kept when the server updates; **Restore Settings…** brings back an earlier copy, and **Reset to Defaults…** puts them back to the standard ones. **Advanced Server Configurations** has the other settings of `server.properties`, such as the idle timeout and script debugging.
+**BDS Instance Manager** creates, opens and manages your servers. Its **Select instance** list, with the name and colour of each instance, switches this and all other pages to another one. Below it is the chosen one at a glance: installed and latest versions, who is online, uptime and the world that is loaded, with buttons to start and stop it. **Bedrock Server Updater** checks minecraft.net and installs new server versions, automatically if you like. **Restart and Recovery Settings** starts it again after a crash, restarts it every day and starts it with Windows, each if you want it to. **Reset Server Configurations** are kept when the server updates; **Restore Settings…** brings back an earlier copy, and **Reset to Defaults…** puts them back to the standard ones. **Advanced Server Configurations** has the other settings of `server.properties`, such as the idle timeout and script debugging.
 
-The other sections, **Bedrock Server Updater**, **Uptime Settings**, **Discord Webhook Integration**, **Advanced Server Configurations** and **Reset Server Configurations**, are folded in at first. Click a title bar to open or close one; BDS Manager remembers which ones you left open, except the advanced ones, which fold in again when you leave the page. While the updater is closed, its title bar still shows a running download or an available update.
+The other sections, **Bedrock Server Updater**, **Restart and Recovery Settings**, **Discord Webhook Integration**, **Advanced Server Configurations** and **Reset Server Configurations**, are folded in at first. Click a title bar to open or close one; BDS Manager remembers which ones you left open, except the advanced ones, which fold in again when you leave the page. While the updater is closed, its title bar still shows a running download or an available update.
 
 **Server Metrics** is a page of its own, below Backups. It is off at first; turn **Server Metrics on** to use it. While it is off, nothing is measured. At the top, **All Instances** shows how busy all servers together and this PC are, with graphs of the last 10 minutes. Below it, every instance has a section in its colour that you can fold in, with only its own numbers: the processor use, memory, players and storage of that server. Those begin paused: click **Resume All**, or play in the corner of a card, for what you want to follow, and pause it again the same way. A paused card is dimmed and measures nothing, and BDS Manager remembers your choice. While a server is stopped, its cards are paused; the ones you follow go on when it starts. Point at a graph to see the value at that moment.
 - **Processor:** the server's share of all processors, as in Task Manager, and that of the whole PC in the bar below.
@@ -53,7 +54,7 @@ A ⚠ appears when the memory of the PC or the drive is more than 90 % full. The
 
 **Console**
 
-The server's live console together with BDS Manager's own activity log. Type server commands at the bottom and click **Send**. The [Logs](#logs-player-history-and-log-files) page has everything for as long as you keep it, 30 days at first.
+The server's live console together with BDS Manager's own activity log. Type server commands at the bottom and click **Send**. The button left of the box chooses what you send: **Console** (any command), **Say**, **Whisper** (a private message to one player), **Tellraw** or **Title**. For a message you can pick a colour and, except for Say, who it is for; typing `@` lists the players who are online. While you type a command, game rules, advanced server settings (as `name=value`) and message commands for the online players are suggested. Coloured messages are shown in their colour in the console and in the log viewer. **Dark console** is in the title bar of the box. The [Logs](#logs-player-history-and-log-files) page has everything for as long as you keep it, 30 days at first.
 
 <img src="screenshots/console.png" alt="BDS Manager: Console" width="700">
 
@@ -167,6 +168,15 @@ BDS Manager in English, German, French or Spanish, switched straight away with t
 - **Offers to start the server** when the update is done. The server runs with its console shown in the app, so you can type commands such as `list` or `say`.
 - **Opens every prompt in the middle of BDS Manager,** wherever its window is, including all questions and messages during a download and install. When BDS Manager is hidden in the tray, they open in the middle of the screen.
 
+### BDS Mode
+
+BDS Manager works in one of two modes, which you choose when it first starts and can change at any time with the orange **BDS Mode** button at the top right:
+
+- **Single-Instance Mode** runs one Bedrock server. The instance bar and the BDS Instance Manager are hidden, the big button in the sidebar is a plain **Start Server** / **Stop Server**, and the Network Settings page shows the settings of that one server only.
+- **Multi-Instance Mode** runs several servers side by side, with **Server Actions**, the instance bar and the advanced network settings.
+
+Switching stops running servers safely first, with the same checks as stopping or quitting. If you have several instances and switch to Single-Instance Mode, you choose which one to use; the others are kept on disk and come back in Multi-Instance Mode.
+
 ### Instances
 
 Each Bedrock Dedicated Server you run with BDS Manager is an instance. **BDS Instance Manager**, at the top of the Server page, has a list to choose the instance that all pages show, and two buttons:
@@ -202,7 +212,7 @@ The right-click menu can also open the instance or its folder, copy its path, an
 - **Click an instance** to switch to it: all pages then show that one, and its card says **Currently Selected Instance**.
 - **Updates** are shown for each instance: its card says **Up to date**, or has a blue **Update to …** button that shows the instance and offers to install the update. BDS Manager looks them up for every instance with automatic update checks, once a day.
 - **Server Actions,** the big orange button at the top left, lists all instances, running or not, in their colours. Each has **Start** or **Stop**, and an **Auto start** switch; **Start All** and **Stop All** are for all of them at once. If players are online, you are asked before their server stops. While no instance is open, it is a green **Create Instance** button instead, which opens the New Instance window; once an instance is open, it is Server Actions again.
-- **Auto start** chooses the servers that BDS Manager starts again after a crash, and that it starts when it starts with Windows, for example after the PC restarted. For the second, **Start BDS Manager when you sign in to Windows** has to be on too; that switch is in the same list. To switch Auto start on or off for all instances at once, use [**Uptime Settings**](#keeping-the-server-running).
+- **Auto start** chooses the servers that BDS Manager starts again after a crash, and that it starts when it starts with Windows, for example after the PC restarted. For the second, **Start BDS Manager when you sign in to Windows** has to be on too; that switch is in the same list. To switch Auto start on or off for all instances at once, use [**Restart and Recovery Settings**](#keeping-the-server-running).
 - **The menu of the tray icon** (right-click it) has **Start** or **Stop** for every instance, in its colour, and **Start All** and **Stop All**. While a server runs, the last item is **Stop All and Exit**: it asks once, naming the players online, then stops every server safely and closes BDS Manager.
 - **Ports:** two servers can't use the same ports. A new or duplicated instance gets the first free TCP port from 19132 up (19132, 19133, 19134 and so on) and the first free block of UDP ports from 19194 up (19194-19294, 19295-19395, 19396-19496 and so on), saved in its own `server.properties`. Ports of an instance that you removed from BDS Manager are used again, and ports that another program on the PC uses are left out. **Keep the public IP up to date automatically** is on for it from the start. Before every start BDS Manager checks that the instance has a valid TCP port and UDP range, and fills in free ones if it doesn't. If you start a server whose ports are in use by another server or program, BDS Manager gives it free ports of its own without asking, also free of the instances that are stopped, and notes the new values in the log. Its firewall rules then follow the new ports at the usual check before the start. Only one of the servers that run can be found by itself in the Friends tab on your network (`enable-lan-visibility`), because that always uses port 19132; players add the others with their address and port.
 - **When you start a server,** a small window shows the ports players need and the addresses, to copy or to set up in your router. Turn **Show this at every start** off if you don't want it; a switch on the Network Settings page turns it on again. If BDS Manager has a question about the allowlist, it comes after you close this window.
@@ -218,7 +228,7 @@ The right-click menu can also open the instance or its folder, copy its path, an
 
 ### Keeping the server running
 
-Three switches under **Uptime Settings** on the Server page, all off until you turn them on. The daily restart is set for each instance.
+Three switches under **Restart and Recovery Settings** on the Server page, all off until you turn them on. The daily restart is set for each instance.
 
 - **Auto start all instances after a crash, and when BDS Manager starts with Windows.** This switches **Auto start** on or off for every instance, also for those you add later. To choose it for each instance, use **Server Actions**: while some have it and others don't, this switch is grey, and **Open Server Actions…** beside it takes you there. After a crash, BDS Manager starts the server again within a few seconds and shows a notification. If it has already done so 3 times within an hour, it leaves the server stopped and says so. Stopping the server yourself, also with `stop` in the console, doesn't count as a crash. A server that hangs but doesn't close isn't noticed.
 - **Restart the server every day at** a time you choose, in steps of half an hour. If players are online, it can:
@@ -236,13 +246,13 @@ BDS Manager can post what happens with your server on your own Discord server. E
 - **Public Server Notifications**, for the channel your players read: when the server is online, and who is playing.
 - **Private Admin Notifications**, for a channel only your admins can read: crashes, backups and updates.
 
-You can set up both, or only one. It is all under **Discord Webhook Integration** on the Server page, for the instance chosen at the top of the page. **Enable Module** at the top of that section is the main switch, and it is off at first. Off stops all messages, announcements too, for every instance, and folds the section in. Its title then says **Off**. Your webhooks and choices are kept for when you switch it on again.
+You can set up both, or only one. It is all under **Discord Webhook Integration** on the Server page, for the instance chosen at the top of the page. **Enable Module** at the top of that section is the main switch, and it is off at first. Off stops all messages, announcements too, for every instance; the title of the section then says **Off**, and **Settings…** beside the switch is greyed out. Your webhooks and choices are kept for when you switch it on again.
 
 For each of the two channels:
 
 1. In Discord, on a PC or in a browser, point at the channel and click its gear (**Edit Channel**). Click **Integrations**, **Webhooks**, then **New Webhook**. You need the **Manage Webhooks** permission on that Discord server.
 2. Click the new webhook, then **Copy Webhook URL**.
-3. In BDS Manager, switch on **Enable Module**. Under **Public Server Notifications** or **Private Admin Notifications**, click **Set Up Discord Integration…**, paste the URL and click **Save and Send Test Message**. The message appears in the channel straight away.
+3. In BDS Manager, switch on **Enable Module** and click **Settings…** beside it. In the window that opens, under **Public Server Notifications** or **Private Admin Notifications**, click **Set Up Discord Integration…**, paste the URL and click **Save and Send Test Message**. The message appears in the channel straight away.
 
 **Send Test Message** sends it again, **Change Webhook…** takes another URL, and **Disconnect Discord** makes BDS Manager forget the URL of that channel; your choices are kept.
 
@@ -259,7 +269,7 @@ Then switch on what each channel gets. Every message has its own switch.
 | Player joined (off at first) | ➡️ **Alex** joined (2/10 online). |
 | Player left (off at first) | ⬅️ **Alex** left (1/10 online). |
 | First-time players (off at first) | 🎉 **Alex** joined for the first time (1/10 online). |
-| Console "say" messages (off at first) | 📢 Build contest tonight at 8! |
+| Console social messages: say, tellraw and title (off at first) | 📢 Build contest tonight at 8! |
 | Daily restart warnings | ⏰ **Survival Island** restarts in 10 minutes. (The same warnings as in the game chat, so only if players are online.) |
 
 **Private Admin Notifications**
@@ -275,10 +285,10 @@ Then switch on what each channel gets. Every message has its own switch.
 | BDS Manager updates available | 🆕 BDS Manager 4.3.0 is available (installed: 4.2.1), with a link to its release page. |
 | BDS Manager update succeeded | ✅ BDS Manager was updated to version 4.3.0. |
 | BDS Manager update failed | ⚠️ BDS Manager could not be updated to version 4.3.0. It still runs version 4.2.1. |
-| Console "say" messages (off at first) | 📢 Build contest tonight at 8! |
+| Console social messages: say, tellraw and title (off at first) | 📢 Build contest tonight at 8! |
 | Daily restart warnings (off at first) | ⏰ **Survival Island** restarts in 10 minutes. |
 
-**Your own announcements:** click **Announce…** on the Console page, type your message, and tick where it goes: for each running instance its game chat, its public channel, its private channel, or several of these. Only servers that are running are listed, and a channel only where its webhook is set up. At first the game chat and the public channel of the instance you are looking at are ticked; the private channel only gets it if you tick it. With **Console "say" messages** on, whatever you type in the Console with `say` is posted too.
+**Your own messages:** on the Console page, choose **Say**, **Tellraw** or **Title** with the button left of the box, and a colour if you like. With **Post on Discord** ticked, the message is also posted in the channels of that instance that have **Console social messages** switched on, in its colour. A `say`, `tellraw` or `title` typed as a command is posted the same way.
 
 - **A crash in the public channel:** it has no switch for crashes. With **Server offline** on, it says that the server is restarting, or that it is offline if it stays stopped.
 - **Each update is mentioned once,** when the automatic checks (or yours) find it, and again when it is installed. With **Check for updates** or **Automatic updates** switched off, only your own checks find them.
@@ -292,12 +302,11 @@ Then switch on what each channel gets. Every message has its own switch.
 
 #### Discord with several instances
 
-Every instance has its own two webhooks and its own choices. The section shows those of the instance chosen at the top of the page, and says its name.
+Every instance has its own two webhooks and its own choices. The Settings window shows those of the instance chosen at the top of the page, and says its name.
 
 - **Instances can post in the same channel:** give them the same webhook URL.
 - **Each message has the name and the colour of its instance**, so you can tell them apart in the same channel. Switch off **Messages in the colour of the instance** for plain messages of that instance that end with its name.
 - News about BDS Manager itself is posted once in each channel, not once for every instance.
-- **Announce…** lets you tick the running instances a message is for, or all at once. Instances that share a channel get it posted there once, with their names if it isn't for all of them.
 
 ### Setting up a new server
 

@@ -6,7 +6,6 @@ namespace BdsManager;
 public sealed partial class MainForm
 {
     private const int MaxDiscordAddressLength = 400;
-    private const int MaxAnnouncementLength = 400;
     private static readonly TimeSpan DiscordExitWait = TimeSpan.FromSeconds(5);
 
     /// <summary>The part of the section for one of the two channels of the instance.</summary>
@@ -14,7 +13,7 @@ public sealed partial class MainForm
     {
         public bool IsPrivate => isPrivate;
         public string Title { get; } = isPrivate ? T("Private Admin Notifications") : T("Public Server Notifications");
-        public Label Status { get; } = new() { AutoSize = true, Anchor = AnchorStyles.Left | AnchorStyles.Right, UseMnemonic = false, Margin = new Padding(4, 2, 4, 6) };
+        public Label Status { get; } = new() { AutoSize = true, Anchor = AnchorStyles.Left, MaximumSize = new Size(760, 0), UseMnemonic = false, Margin = new Padding(4, 2, 4, 6) };
         public OreButton SetUp { get; } = new() { AutoSize = true };
         public OreButton Test { get; } = new() { Text = T("Send Test Message"), AutoSize = true };
         public OreButton Remove { get; } = new() { Text = T("Disconnect Discord"), AutoSize = true };
@@ -22,12 +21,14 @@ public sealed partial class MainForm
     }
 
     private readonly OreCheckBox _discordOnBox = KeepRunningSwitch(T("Enable Module"));
-    private readonly TableLayoutPanel _discordBody = Grid(1); // everything below the main switch
+    private readonly TableLayoutPanel _discordBody = Grid(1); // what the Settings window shows
     private OreSection? _discordSection;
+    private readonly OreButton _discordSettingsButton = new() { Text = T("Settings…"), AutoSize = true };
+    private OreForm? _discordWindow;
     private readonly Label _discordInstanceLabel = new() { AutoSize = true, UseMnemonic = false, Font = Ore.BodyBold, Margin = new Padding(4, 6, 4, 2) };
     private readonly OreCheckBox _discordColouredBox = KeepRunningSwitch(T("Messages in the colour of the instance"));
     private readonly DiscordPanel _discordPublic = new(false), _discordPrivate = new(true);
-    private readonly OreButton _announceButton = new() { Text = T("Announce…"), AutoSize = true };
+    private readonly OreCheckBox _discordPostBox = new() { Text = T("Post on Discord"), AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(8, 5, 3, 3) };
     private readonly DiscordSender _discord;
 
     private bool _discordTesting;
@@ -42,7 +43,7 @@ public sealed partial class MainForm
         DiscordEvent.Joined => T("Player joined"),
         DiscordEvent.Left => T("Player left"),
         DiscordEvent.FirstTime => T("First-time players"),
-        DiscordEvent.Say => T("Console \"say\" messages"),
+        DiscordEvent.Say => T("Console social messages"),
         DiscordEvent.RestartWarning => T("Daily restart warnings"),
         DiscordEvent.Crash => T("Server crashes"),
         DiscordEvent.BackupSucceeded => T("Backup succeeded"),
@@ -58,24 +59,58 @@ public sealed partial class MainForm
     {
         var all = Grid(1);
         all.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        all.Controls.Add(Row(_discordOnBox));
-        all.Controls.Add(_discordBody);
-        var grid = _discordBody;
-        grid.Margin = Padding.Empty;
-        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        grid.Controls.Add(new Label
+        _discordSettingsButton.Margin = new Padding(16, 3, 3, 3);
+        all.Controls.Add(Row(_discordOnBox, _discordSettingsButton));
+        all.Controls.Add(new Label
         {
             Text = T("Each instance can post in two Discord channels: a public one for your players and a private one for your admins. Each has its own webhook and its own notifications."),
             AutoSize = true, Anchor = AnchorStyles.Left | AnchorStyles.Right, Margin = new Padding(4, 4, 4, 2),
         });
+        // The webhooks and the choice of messages are in a window of their own, behind Settings.
+        var grid = _discordBody;
+        grid.Margin = Padding.Empty;
+        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         grid.Controls.Add(_discordInstanceLabel);
         grid.Controls.Add(Row(_discordColouredBox));
         foreach (var panel in DiscordPanels) BuildDiscordPanel(grid, panel);
+        _discordWindow = BuildDiscordWindow();
         ShowDiscord();
         _discordOnBox.CheckedChanged += (_, _) => For(null, () => SwitchDiscord(_discordOnBox.Checked));
+        _discordSettingsButton.Click += (_, _) => ShowDiscordSettings();
         _discordColouredBox.CheckedChanged += (_, _) => ChangeDiscord(d => d.Coloured = _discordColouredBox.Checked);
         return _discordSection = Group(T("Discord Webhook Integration"), all);
     }
+
+    /// <summary>The window behind Settings. It is made once and only hidden when it closes, so it keeps what it shows.</summary>
+    private OreForm BuildDiscordWindow()
+    {
+        var window = new OreForm
+        {
+            Text = T("Discord Webhook Integration"), Icon = _appIcon, FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false,
+            ShowInTaskbar = false, StartPosition = FormStartPosition.CenterParent, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            AutoScaleDimensions = new SizeF(96F, 96F), AutoScaleMode = AutoScaleMode.Dpi,
+        };
+        var close = new OreButton { Text = T("Close"), AutoSize = true, DialogResult = DialogResult.Cancel, Anchor = AnchorStyles.Right, Margin = new Padding(3, 14, 3, 0), MinimumSize = new Size(110, 0) };
+        var stack = new TableLayoutPanel { ColumnCount = 1, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(14) };
+        stack.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize)); // as wide as the row of buttons and the two columns of switches need, in every language
+        stack.Controls.Add(_discordBody);
+        stack.Controls.Add(close);
+        window.Controls.Add(stack);
+        window.CancelButton = close;
+        TitleStrip.OnTopOf(window, OreIcons.Notifications);
+        LangForms.Remember(window);
+        return window;
+    }
+
+    private void ShowDiscordSettings()
+    {
+        if (!_main.DiscordModule || _discordWindow is not { IsDisposed: false, Visible: false } window) return;
+        ShowDiscord();
+        window.ShowDialog(this);
+    }
+
+    /// <summary>Questions about Discord belong to the Settings window while that is open.</summary>
+    private Form DiscordOwner => _discordWindow is { IsDisposed: false, Visible: true } window ? window : this;
 
     private void BuildDiscordPanel(TableLayoutPanel grid, DiscordPanel panel)
     {
@@ -109,7 +144,7 @@ public sealed partial class MainForm
         panel.Remove.Click += (_, _) => DisconnectDiscord(panel);
     }
 
-    /// <summary>"Enable Module". Off: nothing is posted for any instance, and the section is folded in. The webhooks and choices are kept.</summary>
+    /// <summary>"Enable Module". Off: nothing is posted for any instance, and Settings can't be opened. The webhooks and choices are kept.</summary>
     private void SwitchDiscord(bool on)
     {
         if (_showingInstance || _main.DiscordModule == on) return;
@@ -117,9 +152,6 @@ public sealed partial class MainForm
         SaveSettings();
         Log(on ? "The Discord module is on: messages are posted." : "The Discord module is off: nothing is posted for any instance. The webhooks and choices are kept.");
         ShowDiscord();
-        if (_discordSection is not { } section) return;
-        section.Collapsed = !on;
-        if (on) BeginInvoke(() => ShowWhole(section));
     }
 
     // ───────────────────────────── The settings ─────────────────────────────
@@ -157,7 +189,8 @@ public sealed partial class MainForm
 
         var showing = _showingInstance;
         _showingInstance = true;
-        _discordOnBox.Checked = _discordBody.Visible = on;
+        _discordOnBox.Checked = _discordSettingsButton.Enabled = _discordPostBox.Enabled = on;
+        _discordPostBox.Checked = _main.ConsoleToDiscord;
         _discordSection?.SetSummary(on ? "" : T("Off"), Ore.Muted);
         _discordInstanceLabel.Visible = _discordColouredBox.Visible = several;
         if (instance != null)
@@ -202,7 +235,7 @@ public sealed partial class MainForm
         while (true)
         {
             var save = new TaskDialogButton(T("Save and Send Test Message")); // a button belongs to one question only
-            var answer = Prompt.Show(this, new TaskDialogPage
+            var answer = Prompt.Show(DiscordOwner, new TaskDialogPage
             {
                 Heading = panel.IsPrivate ? T("Set up private admin notifications") : T("Set up public server notifications"),
                 Text = T("In Discord, on a PC or in a browser:\n\n" +
@@ -223,7 +256,7 @@ public sealed partial class MainForm
                 await TestDiscordAsync(panel, instance);
                 return;
             }
-            Error(T("This isn't the URL of a Discord webhook. It starts with https://discord.com/api/webhooks/ followed by a number and a long code."));
+            Prompt.Message(DiscordOwner, T("This isn't the URL of a Discord webhook. It starts with https://discord.com/api/webhooks/ followed by a number and a long code."), TaskDialogIcon.Error);
         }
     }
 
@@ -251,17 +284,17 @@ public sealed partial class MainForm
         if (result.Answer == DiscordAnswer.Sent)
         {
             Log("The test message was posted on Discord.");
-            Info(T("The test message was sent. Look for it in your Discord channel."));
+            Prompt.Message(DiscordOwner, T("The test message was sent. Look for it in your Discord channel."), TaskDialogIcon.Information);
             return;
         }
         Log($"The test message could not be posted on Discord: {result.Detail}");
-        Error(result.Answer switch
+        Prompt.Message(DiscordOwner, result.Answer switch
         {
             DiscordAnswer.Gone => T("Discord doesn't know this webhook. It may have been deleted, or the URL wasn't copied completely. Copy it again and use Change Webhook…"),
             DiscordAnswer.Wait => T("Discord is receiving too many messages for this channel just now. Try again in a minute."),
             DiscordAnswer.Unreachable => T($"Discord could not be reached. Check the internet connection and try again.\n\n{result.Detail}"),
             _ => T($"Discord didn't take the message.\n\n{result.Detail}"),
-        });
+        }, TaskDialogIcon.Error);
     }
 
     private void DisconnectDiscord(DiscordPanel panel)
@@ -276,7 +309,7 @@ public sealed partial class MainForm
             DefaultButton = TaskDialogButton.No,
             AllowCancel = true,
         };
-        if (Prompt.Show(this, page, general: true, about: DiscordAbout(instance)) != TaskDialogButton.Yes) return;
+        if (Prompt.Show(DiscordOwner, page, general: true, about: DiscordAbout(instance)) != TaskDialogButton.Yes) return;
         ChangeDiscordOf(instance, d => d.Channel(panel.IsPrivate).ProtectedAddress = "");
         Log($"Discord: the {(panel.IsPrivate ? "private admin" : "public server")} notifications are off for \"{instance.Name}\": the webhook address was removed.");
     }
@@ -438,53 +471,22 @@ public sealed partial class MainForm
 
     // ───────────────────────────── Announcements ─────────────────────────────
 
-    /// <summary>A command typed in the console was sent: "say" also goes to Discord, where that is on.</summary>
+    /// <summary>
+    /// A message was sent from the Console page, as the "say" command it amounts to. It also goes to Discord if that is ticked there,
+    /// to the channels of the instance that have these messages on. A colour it has becomes the colour of the message on Discord.
+    /// </summary>
     private void DiscordConsoleCommand(string command)
     {
-        if (DiscordWebhook.Announcement(command) is { } text) PostOnDiscord(DiscordEvent.Say, "📢 " + text);
-    }
-
-    /// <summary>
-    /// The Announce button: a message of the user's own for the players of the instances chosen in the window, in their game chats,
-    /// in their public or private channels on Discord, or several of these.
-    /// </summary>
-    private void Announce()
-    {
-        // Only those that are up now: the others have no players to write to.
-        var instances = AllInstances.Where(i => RunOf(i).Server is { IsRunning: true, HasStarted: true, IsStopping: false }).ToList();
-        if (instances.Count == 0)
+        if (!_main.ConsoleToDiscord || DiscordWebhook.Announcement(command) is not { } text) return;
+        // A title is marked, as it is not in the chat of the game.
+        if (command.TrimStart().TrimStart('/').StartsWith("title ", StringComparison.OrdinalIgnoreCase)) text = "[TITLE] " + text;
+        var colour = ConsoleInput.Runs(command).FirstOrDefault(r => r.Colour != null).Colour;
+        foreach (var address in DiscordAddresses(DiscordEvent.Say))
         {
-            Info(T("No server is running, so there is nobody to send an announcement to. Start a server first."));
-            return;
-        }
-        var targets = instances.Select(i => For(RunOf(i), () => AnnounceTargetOf(i))).ToList();
-        using var dialog = new AnnounceDialog(targets, _main.CurrentInstance is { } open ? instances.IndexOf(open) : -1, MaxAnnouncementLength, _appIcon);
-        if (dialog.ShowDialog(this) != DialogResult.OK) return;
-        var command = "say " + dialog.Message;
-        if (DiscordWebhook.Announcement(command) is not { } text) return;
-
-        foreach (var i in dialog.InChat)
-            For(RunOf(instances[i]), () => Log(_server.SendCommand(command) ? $"> {command}" : "The server is not running under BDS Manager, so the announcement was not sent to the game chat."));
-        foreach (var (webhook, about) in AnnounceDialog.ChannelsOf(targets, dialog.OnPublic, dialog.OnPrivate))
-        {
-            if (about.Count == 1) For(RunOf(instances[about[0]]), () => PostTo(webhook, "📢 " + text));
-            // About all who post there, so without a name; otherwise it says which ones it is for.
-            else _discord.Post(webhook, "📢 " + text + (about.Count == AllInstances.Count(i => For(RunOf(i), () => AnnounceAddress(false) == webhook || AnnounceAddress(true) == webhook))
-                ? "" : "  ·  " + string.Join(", ", about.Select(i => DiscordWebhook.Bold(targets[i].Name)))));
-            Log($"Announced on Discord for {string.Join(", ", about.Select(i => targets[i].Name))}: {text}");
+            if (colour is { } shown) _discord.Post(address, "📢 " + text, new DiscordMark(Here.Instance?.Name ?? "BDS Manager", shown.ToArgb() & 0xFFFFFF));
+            else PostTo(address, "📢 " + text);
         }
     }
-
-    /// <summary>What a message for the instance at hand can be sent to.</summary>
-    private AnnounceTarget AnnounceTargetOf(Instance instance)
-    {
-        var online = _players.OnlineCount;
-        return new AnnounceTarget(instance.Name, InstanceColours.Of(instance), T($"Players: {online}"), AnnounceAddress(false), AnnounceAddress(true));
-    }
-
-    /// <summary>The webhook of a channel of the instance at hand that an announcement can go to; null if there is none now.</summary>
-    private string? AnnounceAddress(bool isPrivate) =>
-        _main.DiscordModule && _settings.Discord.Channel(isPrivate).ReadAddress() is { } address && !_discord.IsGone(address) ? address : null;
 
     /// <summary>BDS Manager is closing: posts what is still to be said, for a few seconds at most.</summary>
     private void FinishDiscord()

@@ -194,14 +194,42 @@ public static partial class DiscordWebhook
         return text.ToString();
     }
 
-    /// <summary>The text of a "say" command, without Minecraft's colour codes; null for any other command.</summary>
+    /// <summary>
+    /// The words of a message for the players, without Minecraft's colour codes: of a "say", a "tellraw" or a "title" command
+    /// (also its subtitle or action bar). Null for any other command.
+    /// </summary>
     public static string? Announcement(string command)
     {
         command = command.Trim().TrimStart('/');
-        if (!command.StartsWith("say ", StringComparison.OrdinalIgnoreCase)) return null;
-        var text = ColourCode().Replace(command[4..], "").Trim();
+        string? message = null;
+        if (command.StartsWith("say ", StringComparison.OrdinalIgnoreCase)) message = command[4..];
+        else if (TitleCommand().Match(command) is { Success: true } title) message = title.Groups[1].Value;
+        else if (TellrawCommand().Match(command) is { Success: true } tellraw) message = RawText(tellraw.Groups[1].Value);
+        if (message == null) return null;
+        var text = ColourCode().Replace(message, "").Trim();
         return text.Length > 0 ? text : null;
     }
+
+    /// <summary>The texts of a tellraw's JSON, put together; null if it isn't one.</summary>
+    private static string? RawText(string json)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            if (document.RootElement.ValueKind != JsonValueKind.Object || !document.RootElement.TryGetProperty("rawtext", out var parts) || parts.ValueKind != JsonValueKind.Array) return null;
+            var all = new StringBuilder();
+            foreach (var part in parts.EnumerateArray())
+                if (part.ValueKind == JsonValueKind.Object && part.TryGetProperty("text", out var text) && text.ValueKind == JsonValueKind.String) all.Append(text.GetString());
+            return all.ToString();
+        }
+        catch (JsonException) { return null; }
+    }
+
+    [GeneratedRegex("^title\\s+(?:\"[^\"]*\"|\\S+)\\s+(?:title|subtitle|actionbar)\\s+(.+)$", RegexOptions.IgnoreCase)]
+    private static partial Regex TitleCommand();
+
+    [GeneratedRegex("^tellraw\\s+(?:\"[^\"]*\"|\\S+)\\s+(\\{.*\\})$", RegexOptions.IgnoreCase)]
+    private static partial Regex TellrawCommand();
 
     [GeneratedRegex("§.?")]
     private static partial Regex ColourCode();

@@ -14,8 +14,12 @@ internal sealed class ModeDialog : OreForm
     private readonly ModeCard _single = new(BdsMode.Single), _multi = new(BdsMode.Multi);
     private readonly OreButton _confirm = new() { Text = T("Confirm"), AutoSize = true, Kind = ButtonKind.Secondary, Enabled = false, MinimumSize = new Size(180, 40) };
     private readonly OreSection _about = new() { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Dock = DockStyle.Fill };
-    private readonly Label _points = new() { AutoSize = true, UseMnemonic = false, MinimumSize = new Size(640, 150), MaximumSize = new Size(640, 0), Margin = new Padding(6, 4, 6, 4) };
-    private readonly string? _hiddenNote;
+    private readonly Label _points = new() { AutoSize = true, UseMnemonic = false, MinimumSize = new Size(640, 0), MaximumSize = new Size(640, 0), Margin = new Padding(6, 4, 6, 4) };
+    private readonly OreComboBox _instanceBox;
+    private readonly Label _instanceLabel = new() { AutoSize = true, UseMnemonic = false, MaximumSize = new Size(640, 0), Margin = new Padding(6, 4, 6, 2) };
+
+    /// <summary>Which of the instances Single-Instance Mode is to show; -1 if there was nothing to choose.</summary>
+    public int Instance => _instanceBox.Items.Count > 1 ? _instanceBox.SelectedIndex : -1;
     private BdsMode? _pointedAt;
 
     /// <summary>The mode that is highlighted; null until one was clicked.</summary>
@@ -23,9 +27,16 @@ internal sealed class ModeDialog : OreForm
 
     /// <param name="chosen">The mode that is highlighted at first; null for none.</param>
     /// <param name="switching">True behind the BDS Mode button: there is a mode already, and Cancel keeps it.</param>
-    /// <param name="others">How many instances Single-Instance Mode would hide.</param>
-    public ModeDialog(BdsMode? chosen, bool switching, int others, Icon icon)
+    /// <param name="instances">The instances there are, with their colours. With several, the one to use in Single-Instance Mode is chosen here.</param>
+    /// <param name="open">Which of them is open now.</param>
+    public ModeDialog(BdsMode? chosen, bool switching, IReadOnlyList<(string Name, Color Colour)> instances, int open, Icon icon)
     {
+        _instanceBox = new OreComboBox
+        {
+            DropDownStyle = ComboBoxStyle.DropDownList, Width = 320, Anchor = AnchorStyles.Left, Margin = new Padding(6, 2, 6, 6),
+            AccessibleName = T("Instance to use in Single-Instance Mode"),
+            ColourOf = i => i >= 0 && i < instances.Count ? instances[i].Colour : null, // its square before the name
+        };
         SuspendLayout();
         AutoScaleDimensions = new SizeF(96F, 96F);
         AutoScaleMode = AutoScaleMode.Dpi;
@@ -36,7 +47,6 @@ internal sealed class ModeDialog : OreForm
         StartPosition = FormStartPosition.Manual; // see OnLoad
         AutoSize = true;
         AutoSizeMode = AutoSizeMode.GrowAndShrink;
-        _hiddenNote = others > 0 ? T("Your other instances are kept, and hidden in this mode. They come back when you switch to Multi-Instance Mode.") : null;
 
         var cards = new TableLayoutPanel { ColumnCount = 2, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Margin = Padding.Empty, Anchor = AnchorStyles.None };
         var column = 0;
@@ -59,6 +69,14 @@ internal sealed class ModeDialog : OreForm
 
         var inside = new TableLayoutPanel { ColumnCount = 1, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Dock = DockStyle.Fill };
         inside.Controls.Add(_points);
+        if (instances.Count > 1)
+        {
+            _instanceLabel.Text = T("Instance to use in Single-Instance Mode. The others are kept, and come back in Multi-Instance Mode:");
+            _instanceBox.Items.AddRange([.. instances.Select(i => i.Name)]);
+            _instanceBox.SelectedIndex = Math.Clamp(open, 0, instances.Count - 1);
+            inside.Controls.Add(_instanceLabel);
+            inside.Controls.Add(_instanceBox);
+        }
         _about.Controls.Add(inside);
 
         _confirm.Click += (_, _) => { if (Chosen != null) DialogResult = DialogResult.OK; };
@@ -123,6 +141,8 @@ internal sealed class ModeDialog : OreForm
     /// <summary>The box below is shared: it is about the mode pointed at, otherwise about the one that is chosen.</summary>
     private void ShowAbout()
     {
+        // The instance is chosen for Single-Instance Mode only: with the other mode in the box, it isn't there.
+        _instanceBox.Visible = _instanceLabel.Visible = (_pointedAt ?? Chosen) == BdsMode.Single;
         if ((_pointedAt ?? Chosen) is not { } mode)
         {
             _about.Text = T("What each mode offers");
@@ -132,7 +152,7 @@ internal sealed class ModeDialog : OreForm
         }
         _about.Text = TitleOf(mode);
         _points.ForeColor = Ore.Text;
-        _points.Text = string.Join("\n", PointsOf(mode).Select(p => "•  " + p)) + (mode == BdsMode.Single && _hiddenNote != null ? "\n\n" + _hiddenNote : "");
+        _points.Text = string.Join("\n", PointsOf(mode).Select(p => "•  " + p));
     }
 
     protected override void OnLoad(EventArgs e)

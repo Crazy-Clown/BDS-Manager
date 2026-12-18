@@ -21,6 +21,7 @@ public sealed partial class MainForm
         _instanceCards.OpenClicked += async i => await ShowInstanceAsync(i);
         _instanceCards.NetworkClicked += ShowNetworkOf;
         _instanceCards.UpdateClicked += async i => await UpdateInstanceAsync(i);
+        _instanceCards.RenameClicked += async i => await ForAsync(null, () => RenameInstanceAsync(i));
         _instanceCards.ColourClicked += i =>
         {
             if (_instanceCards.SwatchOf(i) is { } swatch) ColourPalette.Open(swatch, i.Colour ?? -1, colour => SetInstanceColour(i, colour));

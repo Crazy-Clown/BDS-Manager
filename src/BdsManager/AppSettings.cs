@@ -19,6 +19,8 @@ public sealed class AppSettings
         public List<string> ClosedSections = [];
         public List<string> PausedMetrics = [MetricsPanel.Storage];
         public bool DarkConsole = true;
+        public bool LogNewestFirst;
+        public bool ConsoleToDiscord = true;
         public int? FirewallTcpPort;
         public string? FirewallUdpPorts;
         public string? FirewallProgram;
@@ -235,6 +237,12 @@ public sealed class AppSettings
     /// </summary>
     [AppWide]
     public bool DarkConsole { get => _wide.DarkConsole; set => _wide.DarkConsole = value; }
+    /// <summary>The log viewer has the newest lines at the top, not at the bottom.</summary>
+    [AppWide]
+    public bool LogNewestFirst { get => _wide.LogNewestFirst; set => _wide.LogNewestFirst = value; }
+    /// <summary>Messages sent from the Console page are also posted on Discord, in the channels that have them switched on.</summary>
+    [AppWide]
+    public bool ConsoleToDiscord { get => _wide.ConsoleToDiscord; set => _wide.ConsoleToDiscord = value; }
 
     public DateTime? LastBackup { get; set; }
     /// <summary>The same for the worlds of a Preview server, from before there were instances. Read only, to bring it across.</summary>

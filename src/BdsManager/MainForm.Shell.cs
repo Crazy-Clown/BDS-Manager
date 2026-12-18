@@ -40,7 +40,10 @@ public sealed partial class MainForm
         Controls.Add(_header);
         _instanceBar.Chosen += i => BeginInvoke(async () => await ForAsync(null, () => ShowInstanceAsync(i))); // once the list has closed
 
-        // Backups that are running are shown at the left of the header.
+        // BDS Mode is at the left of the header, and after it the backups that are running.
+        _header.Controls.Add(_modeButton);
+        ShowMode();
+        _header.Layout += (_, _) => _modeButton.Location = new Point(_header.Width - _languageButton.Width - _modeButton.Width - LogicalToDeviceUnits(24), (_header.Height - LogicalToDeviceUnits(6) - _modeButton.Height) / 2);
         _header.Controls.Add(_backupNotice);
         _header.Layout += (_, _) => _backupNotice.Location = new Point(LogicalToDeviceUnits(14), (_header.Height - LogicalToDeviceUnits(6) - _backupNotice.Height) / 2);
 
@@ -51,7 +54,7 @@ public sealed partial class MainForm
             (_header.Height - LogicalToDeviceUnits(6) - _languageButton.Height) / 2);
         _header.Controls.Add(_appUpdateNotice);
         _header.Layout += (_, _) => _appUpdateNotice.Location = new Point(
-            _header.Width - _languageButton.Width - _appUpdateNotice.Width - LogicalToDeviceUnits(24),
+            _header.Width - _languageButton.Width - _modeButton.Width - _appUpdateNotice.Width - LogicalToDeviceUnits(34),
             (_header.Height - LogicalToDeviceUnits(6) - _appUpdateNotice.Height) / 2);
 
         _tabs.SelectedIndexChanged += (_, _) =>
@@ -140,6 +143,7 @@ public sealed partial class MainForm
         LangForms.Switch(to, this, [_tray.ContextMenuStrip!, _worldMenu, _worldListMenu, _adapterMenu]);
         ShowDiscord();
         if (_warningsForm != null) LangForms.Switch(to, _warningsForm);
+        if (_discordWindow != null) LangForms.Switch(to, _discordWindow);
         ShowLanguage();
         ShowPage();
 
@@ -151,6 +155,7 @@ public sealed partial class MainForm
         RefreshAddons();
         RefreshAppUpdate();
         TranslateGameRules();
+        ShowCommandKind();
         TranslateAdvanced();
         RefreshLogsPage();
         RefreshAbout(evenIfHidden: true);
@@ -180,9 +185,8 @@ public sealed partial class MainForm
         }
 
         _stopAndQuitButton.Margin = new Padding(14, 4, 14, 14);
-        var sidebar = new TableLayoutPanel { Dock = DockStyle.Left, Width = SidebarWidth, ColumnCount = 1, RowCount = 7, BackColor = Ore.Page };
+        var sidebar = new TableLayoutPanel { Dock = DockStyle.Left, Width = SidebarWidth, ColumnCount = 1, RowCount = 6, BackColor = Ore.Page };
         sidebar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        sidebar.RowStyles.Add(new RowStyle(SizeType.Absolute, ModeHeight)); // BDS Mode
         var picture = new RowStyle(SizeType.Absolute, PictureHeight);
         sidebar.RowStyles.Add(picture);
         sidebar.RowStyles.Add(new RowStyle(SizeType.Absolute, 70)); // the instance, its world and its state
@@ -190,21 +194,19 @@ public sealed partial class MainForm
         sidebar.RowStyles.Add(new RowStyle(SizeType.AutoSize));     // pages
         sidebar.RowStyles.Add(new RowStyle(SizeType.Percent, 100)); // spare room
         sidebar.RowStyles.Add(new RowStyle(SizeType.Absolute, 58)); // Stop Servers and Quit
-        sidebar.Controls.Add(_modeButton, 0, 0);
-        sidebar.Controls.Add(_scene, 0, 1);
-        sidebar.Controls.Add(state, 0, 2);
-        sidebar.Controls.Add(hero, 0, 3);
-        sidebar.Controls.Add(pages, 0, 4);
-        sidebar.Controls.Add(_stopAndQuitButton, 0, 6);
-        ShowMode();
+        sidebar.Controls.Add(_scene, 0, 0);
+        sidebar.Controls.Add(state, 0, 1);
+        sidebar.Controls.Add(hero, 0, 2);
+        sidebar.Controls.Add(pages, 0, 3);
+        sidebar.Controls.Add(_stopAndQuitButton, 0, 5);
 
         // In a short window the picture makes way for the pages, whose buttons get lower too.
         var shown = true; // _scene.Visible is false for as long as the window itself isn't shown
         sidebar.SizeChanged += (_, _) =>
         {
-            var show = sidebar.Height >= LogicalToDeviceUnits(764 + ModeHeight);
+            var show = sidebar.Height >= LogicalToDeviceUnits(764);
             // The pages share what the other rows leave: 194 units and the picture.
-            var left = (sidebar.Height - LogicalToDeviceUnits(196 + ModeHeight + (show ? PictureHeight : 8))) / _navigation.Count;
+            var left = (sidebar.Height - LogicalToDeviceUnits(196 + (show ? PictureHeight : 8))) / _navigation.Count;
             var row = Math.Clamp(left, LogicalToDeviceUnits(30), LogicalToDeviceUnits(show ? 42 : 38));
             foreach (var button in _navigation) button.Height = row;
             if (shown == show) return;
@@ -220,7 +222,6 @@ public sealed partial class MainForm
     }
 
     private const int PictureHeight = 126;
-    private const int ModeHeight = 44;
 
     /// <summary>Ctrl+Tab and Ctrl+Shift+Tab go to the next and previous page.</summary>
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData)

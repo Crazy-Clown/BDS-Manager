@@ -134,9 +134,7 @@ public sealed partial class MainForm
     /// <summary>The console of the open instance: every instance has its own.</summary>
     private void ShowConsole()
     {
-        _logBox.Text = Open.Console;
-        _logBox.SelectionStart = _logBox.TextLength;
-        _logBox.ScrollToCaret();
+        _logBox.ShowAll(Open.Console);
     }
 
     /// <summary>Forgets what is kept for instances that aren't listed any more. The settings of the others are read again when they are needed.</summary>

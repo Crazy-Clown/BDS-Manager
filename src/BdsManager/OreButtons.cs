@@ -105,6 +105,18 @@ internal sealed class OreButton : Button
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
     public string[]? Picture { get; init; }
 
+    /// <summary>A square in front of the text shows a colour the button stands for; see Swatch.</summary>
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public bool HasSwatch { get; init; }
+
+    /// <summary>The colour of the square; null draws it empty and crossed out, for "none".</summary>
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public Color? Swatch
+    {
+        get;
+        set { field = value; Invalidate(); }
+    }
+
     private int U(int units) => LogicalToDeviceUnits(units);
 
     private Font TextFont => Text.Any(char.IsDigit) ? Ore.Number : Font; // version numbers stay easy to read
@@ -117,7 +129,7 @@ internal sealed class OreButton : Button
     {
         var text = TextRenderer.MeasureText(Text.Length == 0 ? " " : Text, TextFont, Size.Empty, TextFormatFlags.HidePrefix);
         foreach (var other in OtherTexts) text.Width = Math.Max(text.Width, TextRenderer.MeasureText(other, TextFont, Size.Empty, TextFormatFlags.HidePrefix).Width);
-        return new Size(Math.Max(MinimumSize.Width, text.Width + U(Shield || Picture != null ? 50 : 24)), Math.Max(MinimumSize.Height, text.Height + U(16)));
+        return new Size(Math.Max(MinimumSize.Width, text.Width + U(Shield || Picture != null ? 50 : HasSwatch ? 48 : 24)), Math.Max(MinimumSize.Height, text.Height + U(16)));
     }
 
     protected override void OnPaint(PaintEventArgs e)
@@ -158,6 +170,21 @@ internal sealed class OreButton : Button
             var taken = U(8) + size + U(4);
             if (TextRenderer.MeasureText(Text, TextFont, Size.Empty, flags).Width > face.Width - 2 * taken)
                 face = new Rectangle(face.X + taken, face.Y, face.Width - taken, face.Height);
+        }
+        if (HasSwatch)
+        {
+            // The square, then the text in the room that is left, so they never overlap.
+            var size = U(16);
+            var square = new Rectangle(face.X + U(8), face.Y + (face.Height - size) / 2, size, size);
+            using (var fill = new SolidBrush(Swatch ?? Ore.Page)) g.FillRectangle(fill, square);
+            using (var edge = new Pen(Ore.Outline, Math.Max(1, U(1)))) g.DrawRectangle(edge, square.X, square.Y, square.Width - 1, square.Height - 1);
+            if (Swatch == null)
+            {
+                using var none = new Pen(Ore.Muted, Math.Max(1, U(2)));
+                g.DrawLine(none, square.Left + U(2), square.Bottom - U(3), square.Right - U(3), square.Top + U(2));
+            }
+            var taken = U(8) + size + U(2);
+            face = new Rectangle(face.X + taken, face.Y, face.Width - taken, face.Height);
         }
         if (Hero && Enabled && Kind != ButtonKind.Caution) // dark text has no use for a shadow
             Ore.DrawText(g, Text, Font, face with { X = face.X + U(2), Y = face.Y + U(2) }, skin.Lip, flags);

@@ -60,9 +60,13 @@ What each source file of BDS Manager is for. Back to the [README](../README.md).
 | `src/BdsManager/MainForm.Performance.cs` | The Server Metrics page |
 | `src/BdsManager/Metrics.cs` | Measures the server, this PC and the disk space used, and keeps the last 10 minutes |
 | `src/BdsManager/MetricsPanel.cs` | Draws the cards and graphs of the Server Metrics page |
-| `src/BdsManager/MainForm.KeepRunning.cs` | "Uptime Settings" on the Server page: restarts after a crash, the daily restart and starting with Windows |
-| `src/BdsManager/AnnounceDialog.cs` | The window to send a message to the players of one or several instances |
+| `src/BdsManager/MainForm.KeepRunning.cs` | "Restart and Recovery Settings" on the Server page: restarts after a crash, the daily restart and starting with Windows |
 | `src/BdsManager/MainForm.Discord.cs` | "Discord Webhook Integration" on the Server page, and the messages |
+| `src/BdsManager/MainForm.Mode.cs` | BDS Mode: the button, and switching between Single-Instance and Multi-Instance Mode |
+| `src/BdsManager/ModeDialog.cs` | The window to choose the mode, with its two pictures |
+| `src/BdsManager/MainForm.ConsoleBox.cs` | The Console page's box: the type, colour and recipient buttons, and its suggestions |
+| `src/BdsManager/ConsoleInput.cs` | Turns what is typed on the Console page into a command; colour codes; what the box suggests |
+| `src/BdsManager/ConsoleBox.cs` | The console's and the log viewer's text, with Minecraft's colour codes shown as colours |
 | `src/BdsManager/DiscordWebhook.cs` | The webhook address (checked and encrypted) and the form messages are sent in |
 | `src/BdsManager/DiscordSender.cs` | Posts messages in the background, in order, and tries again if needed |
 | `src/BdsManager/CrashRestarts.cs` | Decides whether a server that crashed is started again |

@@ -2,7 +2,7 @@ using System.Globalization;
 
 namespace BdsManager;
 
-// "Uptime Settings" on the Server page: starting the server again after a crash, restarting it every day, and
+// "Restart and Recovery Settings" on the Server page: starting the server again after a crash, restarting it every day, and
 // starting BDS Manager with Windows.
 public sealed partial class MainForm
 {
@@ -48,7 +48,7 @@ public sealed partial class MainForm
         _windowsStartBox.CheckedChanged += (_, _) => SetWindowsStart(_windowsStartBox.Checked);
         _keepRunningTimer.Tick += (_, _) => ForActive(KeepRunningAsync);
         _keepRunningTimer.Start();
-        return Group(T("Uptime Settings"), grid);
+        return Group(T("Restart and Recovery Settings"), grid);
     }
 
     private static string TimeText(int minute) => DateTime.Today.AddMinutes(minute).ToString("t", CultureInfo.CurrentCulture);

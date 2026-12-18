@@ -53,15 +53,7 @@ public sealed partial class MainForm : OreForm
     };
     private readonly OreProgressBar _progress = new() { AccessibleName = T("Update progress") };
     private readonly Label _progressLabel = new() { AutoSize = true, Text = T("Idle"), Anchor = AnchorStyles.Left };
-    private readonly TextBox _logBox = new()
-    {
-        Multiline = true,
-        ReadOnly = true,
-        ScrollBars = ScrollBars.Vertical,
-        Dock = DockStyle.Fill,
-        Font = new Font("Consolas", 10f),
-        BorderStyle = BorderStyle.None,
-    };
+    private readonly ConsoleBox _logBox = new() { Dock = DockStyle.Fill };
     private readonly OreTextBox _commandBox = new() { Anchor = AnchorStyles.Left | AnchorStyles.Right, PlaceholderText = T("Server command, e.g. list or say Hello") };
     private readonly OreButton _sendButton = new() { Text = T("Send"), AutoSize = true };
     private readonly OreCheckBox _darkConsoleBox = new() { Text = T("Dark console"), AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(8, 5, 3, 3) };
@@ -294,7 +286,7 @@ public sealed partial class MainForm : OreForm
         _tabs.Add(BuildGameRulesTab());
         _tabs.Add(_permissionsTab = TabWith(T("Permissions"), OreIcons.Permissions, BuildPermissionsGroups()));
         _tabs.Add(_addonsTab = BuildAddonsTab());
-        _tabs.Add(_networkTab = TabWith(T("Network Settings"), OreIcons.PublicAccess, BuildRunningPortsGroup(), BuildNetworkSettingsGroup(), BuildAdaptersGroup(), BuildRouterGroup()));
+        _tabs.Add(_networkTab = TabWith(T("Network Settings"), OreIcons.Network, BuildRunningPortsGroup(), BuildNetworkSettingsGroup(), BuildAdaptersGroup(), BuildRouterGroup()));
         _tabs.Add(BuildBackupsTab());
         _tabs.Add(BuildMetricsTab());
         _tabs.Add(BuildLogsTab());
@@ -302,20 +294,25 @@ public sealed partial class MainForm : OreForm
         BuildShell();
 
         // Log and console
-        var logGrid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 4, RowCount = 2 };
-        logGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        var logGrid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 6, RowCount = 2 };
         logGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        logGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        logGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        logGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         logGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         logGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         logGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         logGrid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         var logFrame = new OreFrame(_logBox);
         logGrid.Controls.Add(logFrame, 0, 0);
-        logGrid.SetColumnSpan(logFrame, 4);
-        logGrid.Controls.Add(_commandBox, 0, 1);
-        logGrid.Controls.Add(_sendButton, 1, 1);
-        logGrid.Controls.Add(_announceButton, 2, 1);
-        logGrid.Controls.Add(_darkConsoleBox, 3, 1);
+        logGrid.SetColumnSpan(logFrame, 6);
+        BuildCommandKind();
+        logGrid.Controls.Add(_commandKindButton, 0, 1);
+        logGrid.Controls.Add(_commandColourButton, 1, 1);
+        logGrid.Controls.Add(_commandToButton, 2, 1);
+        logGrid.Controls.Add(_commandBox, 3, 1);
+        logGrid.Controls.Add(_sendButton, 4, 1);
+        logGrid.Controls.Add(_discordPostBox, 5, 1);
         _darkConsoleBox.Checked = _settings.DarkConsole;
         ApplyConsoleColours();
         _darkConsoleBox.CheckedChanged += (_, _) =>
@@ -323,9 +320,21 @@ public sealed partial class MainForm : OreForm
             _settings.DarkConsole = _darkConsoleBox.Checked;
             SaveSettings();
             ApplyConsoleColours();
+            ShowConsole(); // its colours again, for the new background
+            ShowLogLines();
         };
         var logGroup = WithPicture(Group(T("Activity and server console"), logGrid), OreIcons.Console);
         logGroup.AutoSize = false; // fills the page
+        // The switch for the dark console sits in the title bar, at its right end.
+        logGroup.Controls.Add(_darkConsoleBox);
+        _darkConsoleBox.Font = Ore.Label;
+        _darkConsoleBox.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+        _darkConsoleBox.BringToFront();
+        void PlaceDarkBox() => _darkConsoleBox.Location = new Point(
+            logGroup.Width - _darkConsoleBox.Width - logGroup.Padding.Right,
+            Math.Max(LogicalToDeviceUnits(3), (logGroup.Padding.Top + logGroup.Font.Height - _darkConsoleBox.Height) / 2 + LogicalToDeviceUnits(4)));
+        logGroup.Layout += (_, _) => PlaceDarkBox();
+        _darkConsoleBox.SizeChanged += (_, _) => PlaceDarkBox();
         _consoleTab.Controls.Add(logGroup);
         _tabs.SelectedIndexChanged += (_, _) =>
         {
@@ -390,11 +399,24 @@ public sealed partial class MainForm : OreForm
         _updateButton.Click += async (_, _) => await CheckForUpdatesAsync(userInitiated: true);
         _installPendingButton.Click += async (_, _) => await InstallPendingAsync();
         _sendButton.Click += (_, _) => SendConsoleCommand();
-        _announceButton.Click += (_, _) => Announce();
+        _discordPostBox.CheckedChanged += (_, _) =>
+        {
+            if (_showingInstance || _main.ConsoleToDiscord == _discordPostBox.Checked) return;
+            _main.ConsoleToDiscord = _discordPostBox.Checked;
+            SaveSettings();
+        };
         _commandBox.KeyDown += (_, e) =>
         {
             if (e.KeyCode != Keys.Enter) return;
             e.SuppressKeyPress = true;
+            // Choosing a suggestion, with a click or the arrow keys, only fills it in: Windows presses Enter for a click by itself.
+            // It is sent with the next Enter, or with Send.
+            if (_commandFromList)
+            {
+                _commandFromList = false;
+                _commandBox.SelectionStart = _commandBox.TextLength;
+                return;
+            }
             SendConsoleCommand();
         };
 
@@ -496,6 +518,7 @@ public sealed partial class MainForm : OreForm
         FinishDiscord();
         foreach (var run in _runs.Values) run.Dispose();
         _warningsForm?.Dispose();
+        _discordWindow?.Dispose();
         _activityLog.Dispose();
         _appLog.Stop();
         _appLog.Dispose();
@@ -1261,15 +1284,45 @@ public sealed partial class MainForm : OreForm
 
     private void SendConsoleCommand()
     {
-        var command = _commandBox.Text.Trim();
-        if (command.Length == 0) return;
+        var typed = _commandBox.Text.Trim();
+        if (typed.Length == 0) return;
+        if (_commandKind == CommandKind.Console && ConsoleInput.Setting(typed, _advancedKnown) is var (option, value))
+        {
+            SetFromConsole(option, value);
+            return;
+        }
+        var kind = _commandKind;
+        var to = kind is CommandKind.Console or CommandKind.Say ? null : _commandTo;
+        // "@Steve hello" is for Steve alone. A "say" can't be for one player, so it is whispered then.
+        if (kind != CommandKind.Console && ConsoleInput.Addressed(typed, _players.OnlineNames) is var (name, message))
+        {
+            if (message.Length == 0) return; // the message is still to be typed
+            (to, typed) = (name, message);
+            if (kind == CommandKind.Say) kind = CommandKind.Whisper;
+        }
+        if (to != null && _server.IsRunning && !_players.OnlineNames.Contains(to))
+        {
+            Log($"{to} is not online, so the message was not sent. Choose who it is for again.");
+            return;
+        }
+        var colour = kind == CommandKind.Console ? null : _commandColour; // a command is sent as typed
+        var command = ConsoleInput.Command(kind, typed, colour, to);
+        // A tellraw or a title is for the players who are there: with nobody online the server only reports an error.
+        if (to == null && kind is CommandKind.Whisper or CommandKind.Tellraw or CommandKind.Title && _server.IsRunning && _players.OnlineCount == 0)
+        {
+            Log("No players are online, so the message was not sent to the game.");
+            DiscordConsoleCommand(kind == CommandKind.Whisper ? ConsoleInput.Command(CommandKind.Say, typed, colour) : command);
+            _commandBox.Clear();
+            return;
+        }
         if (!_server.SendCommand(command))
         {
             Log("The server is not running under BDS Manager, so the command was not sent.");
             return;
         }
         Log($"> {command}");
-        DiscordConsoleCommand(command);
+        // On Discord a tellraw or a title reads like a "say": the words, without the colour. A message for one player stays between the two.
+        if (to == null) DiscordConsoleCommand(kind == CommandKind.Whisper ? ConsoleInput.Command(CommandKind.Say, typed, colour) : command);
         _commandBox.Clear();
     }
 
@@ -1366,7 +1419,7 @@ public sealed partial class MainForm : OreForm
         ShowAddonWorld();
         RefreshGameRules();
         RefreshAdvanced();
-        _sendButton.Enabled = _commandBox.Enabled = running;
+        _sendButton.Enabled = _commandBox.Enabled = _commandKindButton.Enabled = _commandColourButton.Enabled = _commandToButton.Enabled = running;
         _newInstanceButton.Enabled = !_busy && !_startChecking;
         _manageInstancesButton.Enabled = !OpenBlocked;
         _resetSettingsButton.Enabled = _restoreSettingsButton.Enabled = !_busy && ServerDirectory != null;
@@ -1438,8 +1491,12 @@ public sealed partial class MainForm : OreForm
         _activityLog.Write(AllInstances.Count > 1 && Here.Instance is { } instance ? $"[{instance.Name}] {line}" : line);
         if (Elsewhere) return;
         if (_logBox.TextLength > MaxLogChars)
-            _logBox.Text = _logBox.Text[^(MaxLogChars / 2)..];
-        _logBox.AppendText(line + Environment.NewLine);
+        {
+            var all = Here.Console; // has this line already
+            _logBox.ShowAll(all[^Math.Min(all.Length, MaxLogChars / 2)..]);
+            return;
+        }
+        _logBox.AddLine(line);
     }
 
     // ───────────────────────────── Log file and server warnings ─────────────────────────────
