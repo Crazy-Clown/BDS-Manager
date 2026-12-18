@@ -18,12 +18,16 @@ public sealed class BackupStrategy
     /// <summary>After the first backup, only the files that changed; otherwise the whole world every time.</summary>
     public bool Incremental { get; set; } = true;
 
+    /// <summary>No backups: the worlds of the instances that use it are never backed up, not even by hand. Their backups are kept.</summary>
+    public bool Off { get; set; }
+
     public bool SameAs(BackupStrategy other) =>
-        (Automatic, Minutes, Keep, Incremental) == (other.Automatic, other.Minutes, other.Keep, other.Incremental);
+        (Off, Automatic, Minutes, Keep, Incremental) == (other.Off, other.Automatic, other.Minutes, other.Keep, other.Incremental);
 
     /// <summary>What it does, in a few words.</summary>
     public string Summary()
     {
+        if (Off) return T("No backups are made");
         var (minutes, keep) = (Minutes, Keep);
         return (Automatic ? T($"Every {minutes} minutes") : T("Only by hand")) + "  ·  " + T($"keeps the newest {keep}") + "  ·  " + (Incremental ? T("Incremental") : T("Full"));
     }
@@ -50,7 +54,7 @@ public static class BackupStrategies
     public static void Change(BackupStrategy strategy, BackupStrategy to, IEnumerable<Instance> instances)
     {
         foreach (var instance in instances.Where(i => strategy.Name.Equals(i.Strategy, StringComparison.CurrentCultureIgnoreCase))) instance.Strategy = to.Name;
-        (strategy.Name, strategy.Automatic, strategy.Minutes, strategy.Keep, strategy.Incremental) = (to.Name, to.Automatic, to.Minutes, to.Keep, to.Incremental);
+        (strategy.Name, strategy.Off, strategy.Automatic, strategy.Minutes, strategy.Keep, strategy.Incremental) = (to.Name, to.Off, to.Automatic, to.Minutes, to.Keep, to.Incremental);
     }
 
     /// <summary>Takes a strategy away, unless it is the only one. The instances that use it get the default.</summary>
@@ -69,6 +73,22 @@ public static class BackupStrategies
 
     /// <summary>What a new BDS Manager begins with. The first backup of a world is always a full one.</summary>
     public static BackupStrategy First() => new() { Name = T("Default"), Automatic = true, Minutes = 15, Keep = 24, Incremental = true };
+
+    /// <summary>The strategy for instances that are never backed up.</summary>
+    public static BackupStrategy None() => new() { Name = T("No Backups"), Off = true, Automatic = false };
+
+    /// <summary>
+    /// Adds a No Backups strategy to the end of the list, unless there is one already. True if it was added.
+    /// It is done once (AppSettings.NoBackupsOffered), so one the user deleted doesn't come back.
+    /// </summary>
+    public static bool OfferNone(List<BackupStrategy> all)
+    {
+        if (all.Any(s => s.Off)) return false;
+        var none = None();
+        for (var n = 2; Named(all, none.Name) != null; n++) none.Name = T("No Backups") + $" {n}";
+        all.Add(none);
+        return true;
+    }
 
     /// <summary>The choices an instance had on the Backups page before there were strategies.</summary>
     public static BackupStrategy From(AppSettings settings, string name) =>

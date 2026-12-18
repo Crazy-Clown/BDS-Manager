@@ -189,6 +189,7 @@ public sealed partial class MainForm
     private void ServerCrashed(int exitCode)
     {
         Log($"The server stopped unexpectedly (exit code {exitCode}).");
+        _appLog.Error($"Server stopped unexpectedly (exit code {exitCode})");
         var restart = _settings.RestartAfterCrash && !_exiting ? _crashRestarts.Next(DateTime.Now) : null;
         DiscordServerCrashed(restart != null ? _crashRestarts.Count : null);
         if (!_settings.RestartAfterCrash || _exiting) return;
@@ -196,6 +197,7 @@ public sealed partial class MainForm
         {
             _crashRestartAt = DateTime.Now + wait;
             Log($"BDS Manager starts the server again in {wait.TotalSeconds:N0} seconds.");
+            _appLog.Info($"Auto start after a crash in {wait.TotalSeconds:N0} seconds");
             Notify(10000, T("The server stopped unexpectedly"), T("BDS Manager is starting it again."), ToolTipIcon.Warning);
             return;
         }
@@ -211,7 +213,7 @@ public sealed partial class MainForm
     {
         if (_busy || _startChecking || _exiting) return; // looked at again in a moment
         var now = DateTime.Now;
-        if (_server.IsRunning && Here.NextBackup is { } backup && now >= backup)
+        if (_server.IsRunning && BackingUpHere && Here.NextBackup is { } backup && now >= backup)
         {
             ApplyBackupSchedule();
             await BackUpNowAsync(scheduled: true);
@@ -264,7 +266,7 @@ public sealed partial class MainForm
     /// <summary>Stops the server safely and starts it again: no questions, no windows.</summary>
     private async Task RestartForScheduleAsync()
     {
-        SetBusy(true);
+        SetBusy(true, "Scheduled daily restart");
         try
         {
             Log("Daily restart: stopping the server (saving worlds)…");

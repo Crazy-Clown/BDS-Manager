@@ -104,7 +104,7 @@ public sealed partial class MainForm
     {
         if (_busy || ServerDirectory is null) return;
         IReadOnlyList<LocalWorld> found = [];
-        SetBusy(true);
+        SetBusy(true, "Look for worlds of Minecraft on this PC");
         UseWaitCursor = true;
         try { found = await Task.Run(() => LocalWorlds.List(MinecraftFolders())); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Log("Couldn't look for Minecraft worlds on this PC."); }
@@ -145,7 +145,7 @@ public sealed partial class MainForm
         Exception? failure = null;
         var cancelled = false;
         using var cancel = new CancellationTokenSource();
-        SetBusy(true);
+        SetBusy(true, "Import world from another Windows user");
         var window = ShowAddonProgress(T($"Copying \"{world.Name}\""), T("Reading the world…"), T("This can take a few minutes for a large world."), cancel.Cancel);
         try
         {
@@ -191,7 +191,7 @@ public sealed partial class MainForm
         // What the file is, is decided by what's in it, not by its extension.
         WorldArchive? found = null;
         Exception? failure = null;
-        SetBusy(true);
+        SetBusy(true, "Check world file to import");
         UseWaitCursor = true;
         try { found = await Task.Run(() => WorldImport.Inspect(file)); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or NotSupportedException) { failure = ex; }
@@ -218,7 +218,7 @@ public sealed partial class MainForm
         }
         if (AskWorldImport(world, fileName, worlds, local, intro) is not { } name) return;
 
-        SetBusy(true);
+        SetBusy(true, "Import world");
         var from = local ? "Minecraft on this PC" : fileName;
         Log($"Importing the world \"{name}\" from {from}…");
         var cancelled = false;
@@ -460,7 +460,7 @@ public sealed partial class MainForm
         var stopped = false;
         if (IsOpen()) // looked at again: the server may have been started from the tray meanwhile
         {
-            SetBusy(true);
+            SetBusy(true, "Stop server to export a world");
             try
             {
                 if (!await EnsureServerStoppedAsync(dir, T($"Exporting \"{world}\"")))
@@ -484,7 +484,7 @@ public sealed partial class MainForm
         Exception? failure = null;
         var cancelled = false;
         using var cancel = new CancellationTokenSource();
-        SetBusy(true);
+        SetBusy(true, "Export world");
         Log($"Exporting \"{world}\"…");
         var window = ShowAddonProgress(T($"Exporting \"{world}\""), T("Reading the world…"),
             T("This can take a few minutes for a large world."), cancel.Cancel);

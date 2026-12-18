@@ -34,6 +34,16 @@ public sealed class DeleteInstanceWindowTests : IDisposable
     private const string Sure = "Confirm Deletion";
 
     [Fact]
+    public void Without_the_Windows_Firewall_there_is_no_step_for_it_and_no_rules_are_removed() => OreTests.OnUiThread(() =>
+    {
+        using var window = Shown(Facts() with { FirewallOff = true, Rules = () => throw new InvalidOperationException("The rules are not looked for.") });
+        Assert.DoesNotContain(All(window).OfType<SetupStep>(), s => s.Title == "Windows Firewall");
+        Box(window, Sure).Checked = true;
+        Assert.True(Button(window, "Delete Instance").Enabled);
+        Assert.Null(window.Plan().Firewall);
+    });
+
+    [Fact]
     public void Nothing_is_deleted_before_the_tick_and_backups_are_kept_at_first() => OreTests.OnUiThread(() =>
     {
         using var window = Shown(Facts(running: true));
@@ -48,7 +58,7 @@ public sealed class DeleteInstanceWindowTests : IDisposable
         Assert.False(Button(window, "Delete Instance").Enabled);
         Assert.True(window.Plan().Backups);
         Assert.Equal(["Survival", "Server:", "moved to the Recycle Bin", "Worlds:", "Hills, Caves  ·  moved to the Recycle Bin", "Players:", "Alex, Steve  ·  disconnected",
-            "Backups:", "moved to the Recycle Bin", "Logs:", "moved to the archive"], All(All(window).OfType<DeleteStatus>().Single()).OfType<Label>().Select(l => l.Text).Where(t => t != "Status"));
+            "Backups:", "moved to the Recycle Bin", "Logs:", "moved to the archive"], All(All(window).OfType<DeleteStatus>().Single()).OfType<Label>().Select(l => l.Text).Where(t => t != "Pending"));
     });
 
     [Fact]

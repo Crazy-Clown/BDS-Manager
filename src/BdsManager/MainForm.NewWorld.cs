@@ -51,14 +51,8 @@ public sealed partial class MainForm
         }
 
         var run = Here;
-        var ports = PortsHere();
+        // No warning about ports another running server uses: the server gets ports of its own when it starts.
         string? clash = null;
-        foreach (var other in RunningRuns.Where(r => r != run))
-            if (For(other, PortsHere).ClashesWith(ports) is { Count: > 0 } clashes)
-            {
-                var (who, same) = (other.Instance!.Name, string.Join(", ", clashes));
-                clash = T($"\"{who}\" uses {same} too, so the two can't run at the same time.");
-            }
         var facts = new NewWorldFacts(HereName, run.Instance is { } instance ? InstanceColours.Of(instance) : Ore.Green, worldsDir, taken, values, remembered,
             _server.IsRunning || HasExternalServer(), _settings.PlayersPerWorld, listed, permitted,
             clash);
@@ -80,7 +74,7 @@ public sealed partial class MainForm
         }
         var name = plan.Name;
         var folder = Path.Combine(dir, "worlds", name);
-        SetBusy(true);
+        SetBusy(true, "Create world");
         try
         {
             window.Begin(NewWorldStage.List);
@@ -252,7 +246,7 @@ public sealed partial class MainForm
         var run = Here;
         var facts = new DeleteWorldFacts(HereName, run.Instance is { } instance ? InstanceColours.Of(instance) : Ore.Green,
             [.. chosen.Select(w => new DoomedWorld(w.Name, w.Exists, BackupsHere.Count(b => b.World.Equals(w.Name, StringComparison.OrdinalIgnoreCase))))],
-            active?.Name, successors, mustStop, mustStop ? [.. _players.OnlineNames] : [], HasRecycleBin(dir), HasRecycleBin(BackupLocation));
+            active?.Name, successors, mustStop, mustStop ? [.. _players.OnlineNames] : [], HasRecycleBin(dir), HasRecycleBin(BackupLocation)) { BackupsOff = !_main.BackupsOn, NoNewBackup = StrategyHere.Off };
         DeleteWorldWindow window = null!;
         using (window = TitleStrip.OnTopOf(new DeleteWorldWindow(facts, _appIcon) { Run = plan => ForAsync(run, () => DeleteWorldsAsync(facts, plan, window, worlds, dir)) }, OreIcons.Worlds))
         {
@@ -275,7 +269,7 @@ public sealed partial class MainForm
         var backedUp = 0;
         var earlier = BackupsHere.Where(b => facts.Worlds.Any(w => w.Name.Equals(b.World, StringComparison.OrdinalIgnoreCase))).ToList();
         string Failed(string world, string why) => T($"\"{world}\" could not be deleted.\n\n{why}");
-        SetBusy(true);
+        SetBusy(true, "Delete world");
         try
         {
             if (facts.MustStop)

@@ -30,6 +30,69 @@ internal sealed class OreButton : Button
         set { _kind = value; Invalidate(); }
     }
 
+    /// <summary>
+    /// Why the button is greyed out, shown as a tip while the mouse is over it. A disabled control gets no mouse
+    /// events, so its parent watches the mouse instead.
+    /// </summary>
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public string? WhyDisabled
+    {
+        get => _whyDisabled;
+        set
+        {
+            _whyDisabled = value;
+            if (!Enabled) Watch();
+        }
+    }
+
+    private string? _whyDisabled;
+    private Control? _watched;
+    private ToolTip? _whyTip;
+    private bool _whyShown;
+
+    protected override void OnParentChanged(EventArgs e)
+    {
+        base.OnParentChanged(e);
+        if (_whyDisabled != null) Watch();
+    }
+
+    private void Watch()
+    {
+        if (_watched == Parent) return;
+        if (_watched != null) { _watched.MouseMove -= ParentMouseMove; _watched.MouseLeave -= ParentMouseLeave; }
+        _watched = Parent;
+        if (_watched != null) { _watched.MouseMove += ParentMouseMove; _watched.MouseLeave += ParentMouseLeave; }
+    }
+
+    private void ParentMouseMove(object? sender, MouseEventArgs e)
+    {
+        var over = !Enabled && Visible && !string.IsNullOrEmpty(_whyDisabled) && Bounds.Contains(e.Location);
+        if (over == _whyShown) return;
+        if (!over) { HideWhy(); return; }
+        _whyTip ??= new ToolTip { ShowAlways = true };
+        _whyTip.Show(_whyDisabled, this, 0, Height + 2, 8000);
+        _whyShown = true;
+    }
+
+    private void ParentMouseLeave(object? sender, EventArgs e) => HideWhy();
+
+    private void HideWhy()
+    {
+        if (!_whyShown) return;
+        _whyShown = false;
+        _whyTip?.Hide(this);
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            if (_watched != null) { _watched.MouseMove -= ParentMouseMove; _watched.MouseLeave -= ParentMouseLeave; }
+            _whyTip?.Dispose();
+        }
+        base.Dispose(disposing);
+    }
+
     /// <summary>The big button in the sidebar: capitals with a shadow.</summary>
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public bool Hero { get; init; }
@@ -121,7 +184,14 @@ internal sealed class OreButton : Button
 
     protected override void OnKeyUp(KeyEventArgs e) { _keyDown = false; Invalidate(); base.OnKeyUp(e); }
     protected override void OnLostFocus(EventArgs e) { _keyDown = _mouseDown = false; Invalidate(); base.OnLostFocus(e); }
-    protected override void OnEnabledChanged(EventArgs e) { _hover = _mouseDown = _keyDown = false; Invalidate(); base.OnEnabledChanged(e); }
+    protected override void OnEnabledChanged(EventArgs e)
+    {
+        _hover = _mouseDown = _keyDown = false;
+        Invalidate();
+        base.OnEnabledChanged(e);
+        if (Enabled) HideWhy();
+        else if (_whyDisabled != null) Watch();
+    }
 }
 
 /// <summary>A check box: a square with a pixel tick, or an on/off switch for a setting.</summary>

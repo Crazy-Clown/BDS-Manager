@@ -11,8 +11,9 @@ public sealed record PlannedPlayer(string Name, string Permission);
 /// <param name="Strategy">The backup strategy; null for the default one.</param>
 /// <param name="OwnStrategy">A new backup strategy made for this instance, instead.</param>
 /// <param name="Colour">Its number in <see cref="InstanceColours.All"/>; null for the next one that isn't used.</param>
+/// <param name="OwnDefault">The new backup strategy becomes the default one.</param>
 internal sealed record InstancePlan(string Name, string Folder, bool Preview, string World, string Seed, IReadOnlyDictionary<string, string> Settings,
-    IReadOnlyList<PlannedPlayer> Players, NetworkAdapter? Adapter, InstancePorts Ports, bool Firewall, string? Strategy, BackupStrategy? OwnStrategy, int? Colour = null)
+    IReadOnlyList<PlannedPlayer> Players, NetworkAdapter? Adapter, InstancePorts Ports, bool Firewall, string? Strategy, BackupStrategy? OwnStrategy, int? Colour = null, bool OwnDefault = false)
 {
     /// <summary>What goes into server.properties, except for the ports.</summary>
     public Dictionary<string, string> Properties() =>

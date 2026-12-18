@@ -63,7 +63,7 @@ public sealed partial class MainForm
         var mustStop = Plan(backup, wanted).ServerMustStop && (_server.IsRunning || HasExternalServer());
         if (mustStop && Ask(T("The server is running and has to stop before these settings can be restored.\n\nStop it now and restore them?"), MessageBoxIcon.Warning) != DialogResult.Yes) return;
 
-        SetBusy(true);
+        SetBusy(true, "Restore settings");
         var stopped = false;
         string? problem = null;
         var reloaded = "";
@@ -131,7 +131,7 @@ public sealed partial class MainForm
             names = dialog.Names;
         }
 
-        SetBusy(true);
+        SetBusy(true, "Reset settings");
         var stopped = false;
         string? problem = null;
         try

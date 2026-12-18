@@ -117,7 +117,11 @@ internal sealed class OreMessage : OreForm
             {
                 Text = choice.Text ?? "", Checked = choice.Checked, AutoSize = true, MaximumSize = new Size(width, 0), Margin = new Padding(0, 4, 0, 2),
             };
-            radio.CheckedChanged += (_, _) => { if (radio.Checked) _choices[radio].Checked = true; };
+            radio.CheckedChanged += (_, _) =>
+            {
+                if (!radio.Checked) return;
+                foreach (var (other, each) in _choices) each.Checked = other == radio; // exactly one is chosen
+            };
             _choices[radio] = choice;
             body.Controls.Add(radio);
         }

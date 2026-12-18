@@ -208,7 +208,7 @@ public sealed partial class MainForm : IPlayerListHost
         if (ask && Ask((on ? T("The allowlist is on from the next time the server starts.") : T("The allowlist is off from the next time the server starts.")) +
                        T("\n\nRestart the server now for it to take effect?")) != DialogResult.Yes) return;
         if (!_server.IsRunning) return; // stopped meanwhile
-        SetBusy(true);
+        SetBusy(true, "Change allow list");
         try
         {
             if (!await StopServerAsync(on ? T("Restarting the server to turn the allowlist on") : T("Restarting the server to turn the allowlist off"))) return;

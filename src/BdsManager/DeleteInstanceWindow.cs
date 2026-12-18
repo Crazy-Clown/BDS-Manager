@@ -19,7 +19,17 @@ internal sealed record FirewallRemoval(IReadOnlyList<string> Names, IReadOnlyLis
 /// <param name="Rules">Looks up its firewall rules, in the background.</param>
 internal sealed record DeleteInstanceFacts(string Name, string Folder, bool Open, bool Running, IReadOnlyList<string> Online, bool Missing, bool Deletable,
     IReadOnlyList<string> Worlds, IReadOnlyList<string> Staying, long? Size, bool RecycleBin,
-    string? Backups, IReadOnlyList<string> BackedUp, bool BackupsRecycleBin, string LogArchive, bool Only, Color Colour, Func<Task<FirewallRemoval>> Rules);
+    string? Backups, IReadOnlyList<string> BackedUp, bool BackupsRecycleBin, string LogArchive, bool Only, Color Colour, Func<Task<FirewallRemoval>> Rules)
+{
+    /// <summary>World backups are off: the backups of the instance are kept, and can't be deleted here.</summary>
+    public bool BackupsOff { get; init; }
+
+    /// <summary>BDS Manager doesn't use the Windows Firewall: its rules are neither shown nor removed.</summary>
+    public bool FirewallOff { get; init; }
+
+    /// <summary>The instance that is opened afterwards, if this one is open: the newest of the others.</summary>
+    public string? Next { get; init; }
+}
 
 /// <summary>What happens to the lines of the instance in the log files, which all instances share.</summary>
 internal enum LogsPlan { Keep, Archive, Delete }
@@ -39,6 +49,9 @@ internal sealed class DeleteInstanceWindow : OreForm
 {
     private const int TextWidth = 620;
     private const string Dot = "  ·  ";
+
+    /// <summary>Which instance is open after deleting the open one, to add to what is said about its server.</summary>
+    private string Afterwards() => !_facts.Open ? "" : " " + (_facts.Next is { } next ? T($"Afterwards, \"{next}\" is opened.") : T("Afterwards, no instance is open."));
 
     private readonly DeleteInstanceFacts _facts;
     private readonly Label _heading = new() { AutoSize = true, MaximumSize = new Size(700, 0), UseMnemonic = false, Font = Ore.Title, Margin = new Padding(2, 0, 2, 6) };
@@ -60,7 +73,6 @@ internal sealed class DeleteInstanceWindow : OreForm
     private readonly OreButton _delete = new() { AutoSize = true, Kind = ButtonKind.Destructive };
     private readonly OreButton _back = new() { Text = T("Back to the Choices"), AutoSize = true, Visible = false };
     private readonly OreButton _cancel = new() { Text = T("Cancel"), AutoSize = true };
-    private readonly OreButton _openArchive = new() { Text = T("Open the Log Archive"), AutoSize = true, Visible = false };
     private readonly List<string> _noted = [];
     private FirewallRemoval? _rules;
     private bool _ownFirewall, _ownLogs, _following;
@@ -75,7 +87,7 @@ internal sealed class DeleteInstanceWindow : OreForm
     public DeleteInstanceWindow(DeleteInstanceFacts facts, Icon icon)
     {
         _facts = facts;
-        _status = new DeleteStatus(facts.Name, facts.Colour) { Dock = DockStyle.Fill, Margin = new Padding(4, 0, 4, 10) };
+        _status = new DeleteStatus(facts.Name, facts.Colour, T("Pending")) { Dock = DockStyle.Fill, Margin = new Padding(4, 0, 4, 10) };
         var canDelete = facts is { Missing: false, Deletable: true };
         _steps = Steps(files: canDelete, firewall: true, backups: facts.Backups != null, logs: true);
         _stages = Steps(false, false, false, false);
@@ -95,6 +107,7 @@ internal sealed class DeleteInstanceWindow : OreForm
         _steps[DeleteStage.Firewall].Body.Controls.AddRange([_firewall, _ruleNames]);
         if (!FirewallRules.IsAdministrator())
             _steps[DeleteStage.Firewall].Body.Controls.Add(Note(T("Windows asks whether Windows PowerShell may make changes. That is BDS Manager removing the rules: choose Yes.")));
+        _backups.Enabled = !facts.BackupsOff; // the backups are kept while world backups are off
         if (facts.Backups is { } backups)
             _steps[DeleteStage.Backups].Body.Controls.AddRange([_backups, Note(backups), Note(T("Worlds with backups:") + " " + PlayerLists.NameList(facts.BackedUp, 20)),
                 Note(T("If you keep them, another instance can take them with Import… on the Backups page."))]);
@@ -103,11 +116,13 @@ internal sealed class DeleteInstanceWindow : OreForm
             Note(facts.Only ? T("It is the only instance, so this is about everything in the log files.") : T("The log files are shared by all instances. Only the lines of this one are moved or deleted."))]);
         foreach (var step in _steps.Values)
         {
+            if (facts.BackupsOff && step == _steps[DeleteStage.Backups]) continue; // no Backups step while world backups are off: they are kept
+            if (facts.FirewallOff && step == _steps[DeleteStage.Firewall]) continue; // nor a Windows Firewall step while BDS Manager doesn't use it
             step.Toggled += Toggle;
             _choices.Controls.Add(step);
         }
         _progress.Controls.Add(_bar);
-        _progress.Controls.AddRange([.. _stages.Values]);
+        _progress.Controls.AddRange([.. _stages.Values.Where(s => (!facts.BackupsOff || s != _stages[DeleteStage.Backups]) && (!facts.FirewallOff || s != _stages[DeleteStage.Firewall]))]);
 
         _page.Dock = DockStyle.Top;
         _page.Padding = new Padding(16, 14, 16, 4);
@@ -116,7 +131,7 @@ internal sealed class DeleteInstanceWindow : OreForm
 
         _cancel.Anchor = AnchorStyles.Right;
         var left = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = false, Margin = Padding.Empty };
-        left.Controls.AddRange([_delete, _back, _openArchive]);
+        left.Controls.AddRange([_delete, _back]);
         var footer = new TableLayoutPanel { Dock = DockStyle.Bottom, ColumnCount = 2, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(12, 8, 12, 10) };
         footer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         footer.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -139,8 +154,6 @@ internal sealed class DeleteInstanceWindow : OreForm
                 (_ownLogs, _sure.Checked) = (true, false);
                 Check();
             };
-        _openArchive.Click += (_, _) =>
-            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", $"\"{_facts.LogArchive}\"") { UseShellExecute = true })?.Dispose();
         _sure.CheckedChanged += (_, _) => Check();
         _delete.Click += async (_, _) => await AcceptAsync();
         _back.Click += (_, _) => ShowChoices();
@@ -198,7 +211,7 @@ internal sealed class DeleteInstanceWindow : OreForm
         _heading.ForeColor = Ore.Text;
         _intro.Text = T("This is what happens, step by step. Nothing is changed before you click the red button.");
         (_choices.Visible, _progress.Visible) = (true, false);
-        (_delete.Visible, _back.Visible, _openArchive.Visible) = (true, false, false);
+        (_delete.Visible, _back.Visible) = (true, false);
         _sure.Checked = false;
         (_cancel.Text, _cancel.Enabled) = (T("Cancel"), true);
         _status.Visible = true;
@@ -217,9 +230,9 @@ internal sealed class DeleteInstanceWindow : OreForm
         _following = false;
 
         var online = PlayerLists.NameList(_facts.Online, 3);
-        if (!_facts.Running) Tell(DeleteStage.Server, SetupState.Skipped, _facts.Open ? T("It isn't running. Afterwards, no instance is open.") : T("It isn't running."));
-        else if (_facts.Online.Count > 0) Tell(DeleteStage.Server, SetupState.Warning, T($"It is stopped safely first. This disconnects: {online}"));
-        else Tell(DeleteStage.Server, SetupState.Ready, T("It is running, and is stopped safely first."));
+        if (!_facts.Running) Tell(DeleteStage.Server, SetupState.Skipped, _facts.Open ? _facts.Next is { } next ? T($"It isn't running. Afterwards, \"{next}\" is opened.") : T("It isn't running. Afterwards, no instance is open.") : T("It isn't running."));
+        else if (_facts.Online.Count > 0) Tell(DeleteStage.Server, SetupState.Warning, T($"It is stopped safely first. This disconnects: {online}") + (_facts.Open ? "." : "") + Afterwards());
+        else Tell(DeleteStage.Server, SetupState.Ready, T("It is running, and is stopped safely first.") + Afterwards());
 
         if (_facts.Missing) Tell(DeleteStage.Files, SetupState.Skipped, T("bedrock_server.exe is missing from its folder, so no files are deleted."));
         else if (!_facts.Deletable) Tell(DeleteStage.Files, SetupState.Skipped, T("Kept: the folder isn't only a server folder. Delete them in File Explorer."));
@@ -238,6 +251,7 @@ internal sealed class DeleteInstanceWindow : OreForm
 
         var worlds = PlayerLists.NameList(_facts.BackedUp, 3);
         if (_facts.Backups == null) Tell(DeleteStage.Backups, SetupState.Skipped, T("It has no backups."));
+        else if (_facts.BackupsOff) Tell(DeleteStage.Backups, SetupState.Skipped, T("World backups are off: no backup is made, and the existing ones are kept"));
         else if (_backups.Checked) Tell(DeleteStage.Backups, SetupState.Ready, Where(_facts.BackupsRecycleBin) + Dot + worlds);
         else Tell(DeleteStage.Backups, SetupState.Skipped, T("Kept") + Dot + worlds);
 
@@ -321,7 +335,7 @@ internal sealed class DeleteInstanceWindow : OreForm
         _intro.Text = T("This can take a moment if the server has large worlds.");
         foreach (var stage in _stages.Values) stage.Show(SetupState.Waiting, "");
         (_choices.Visible, _progress.Visible) = (false, true);
-        _status.Visible = _sure.Visible = _delete.Visible = _back.Visible = _openArchive.Visible = false;
+        _status.Visible = _sure.Visible = _delete.Visible = _back.Visible = false;
         _bar.Start(_stages.Count);
         (_cancel.Text, _cancel.Enabled) = (T("Close"), false);
         _scroller.AutoScrollPosition = Point.Empty;
@@ -386,7 +400,6 @@ internal sealed class DeleteInstanceWindow : OreForm
     {
         Working = false;
         _intro.Text = string.Join("\n\n", _noted.Prepend(text));
-        _openArchive.Visible = _stages[DeleteStage.Logs].State == SetupState.Done && Directory.Exists(_facts.LogArchive);
         _cancel.Enabled = true;
         FitHeight();
         _cancel.Focus();
@@ -412,6 +425,11 @@ internal sealed class DeleteInstanceWindow : OreForm
         FitHeight();
         WindowPlacement.Center(this);
         ActiveControl = _cancel;
-        LookUpRules();
+        if (!_facts.FirewallOff) LookUpRules();
+        else
+        {
+            _rules = new([], []); // nothing to remove
+            Check();
+        }
     }
 }

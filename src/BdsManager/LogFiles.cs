@@ -11,6 +11,7 @@ public enum LogFilter
 {
     Everything,
     Server,
+    Players,
     Manager,
     Problems,
 }
@@ -76,6 +77,7 @@ public static partial class LogFiles
             LogFilter.Server => !ManagerLine().IsMatch(line),
             LogFilter.Manager => ManagerLine().IsMatch(line),
             LogFilter.Problems => ManagerLine().IsMatch(line) ? ManagerProblem().IsMatch(line) : ServerProblemLine().IsMatch(line),
+            LogFilter.Players => PlayerLists.ParsePlayerLine(line) != null || ManagerLine().Match(line) is { Success: true } m && line[m.Length..].StartsWith("Kicked ", StringComparison.Ordinal),
             _ => true,
         }) && (search.Length == 0 || line.Contains(search, StringComparison.CurrentCultureIgnoreCase)));
 

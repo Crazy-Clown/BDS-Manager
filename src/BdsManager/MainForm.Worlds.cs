@@ -132,7 +132,7 @@ public sealed partial class MainForm
 
     // ───────────────────────────── Right-click menus ─────────────────────────────
 
-    private readonly OreButton _backUpWorldButton = new() { Text = T("Back Up World"), AutoSize = true };
+    private readonly OreButton _backUpWorldButton = new() { Text = T("Backup World"), AutoSize = true };
     private readonly ContextMenuStrip _worldMenu = new() { ShowItemToolTips = true }; // right-click on a world
     private readonly ContextMenuStrip _worldListMenu = new();  // right-click on the list's empty area
     private readonly ToolStripMenuItem _menuStartWorld = new(T("Start World"));
@@ -140,7 +140,7 @@ public sealed partial class MainForm
     private readonly ToolStripMenuItem _menuLoadWorld = new(T("Load World"));
     private readonly ToolStripMenuItem _menuOpenFolder = new(T("Open World Folder"));
     private readonly ToolStripMenuItem _menuEditWorld = new(T("Edit World…"));
-    private readonly ToolStripMenuItem _menuBackUpWorld = new(T("Back Up World"));
+    private readonly ToolStripMenuItem _menuBackUpWorld = new(T("Backup World"));
     private readonly ToolStripMenuItem _menuDeleteWorld = new(T("Delete World…"));
     private readonly ToolStripMenuItem _menuImportWorld = new(T("Import World…"));
     private readonly ToolStripMenuItem _menuImportLocal = new(T("Import Local World…"));
@@ -183,7 +183,8 @@ public sealed partial class MainForm
             // Edit World changes server.properties, which holds the active world's settings.
             _menuEditWorld.Enabled = !_busy && world is { Active: true };
             _menuEditWorld.ToolTipText = world is null or { Active: true } ? null : T("Only the active world can be edited. Load this world first.");
-            _menuBackUpWorld.Enabled = !_busy && world is { Exists: true };
+            _menuBackUpWorld.Enabled = !_busy && BackingUpHere && world is { Exists: true };
+            _menuBackUpWorld.ToolTipText = world is { Exists: true } ? WhyNoBackups(null) : null;
             _menuExportWorld.Enabled = _exportWorldButton.Enabled;
             _menuImportHere.Enabled = _menuImportLocalHere.Enabled = _importWorldButton.Enabled;
             _menuDeleteWorld.Enabled = !_busy;
@@ -205,6 +206,46 @@ public sealed partial class MainForm
 
     /// <summary>The world the server BDS Manager runs has open, or null if it isn't running.</summary>
     private string? RunningWorldName() => _server.IsRunning ? _loadedWorld ?? ActiveWorldName() : null;
+
+    /// <summary>
+    /// Start Server in Manage Instances. With several worlds it asks which one to start, and loads it first if it isn't the
+    /// active one; with none it asks for a new world (in StartServer).
+    /// </summary>
+    private async Task StartChosenWorldAsync()
+    {
+        if (_busy || _startChecking || _server.IsRunning) return;
+        List<string> worlds = WorldsDirectory is { } dir && Directory.Exists(dir)
+            ? [.. LevelDat.ListWorlds(dir).Concat(NewWorlds.Names(_settings.NewWorlds, dir)).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.CurrentCultureIgnoreCase)]
+            : [];
+        if (worlds.Count < 2)
+        {
+            StartServer();
+            return;
+        }
+
+        var active = ActiveWorldName();
+        var choices = worlds.Select(w => new TaskDialogRadioButton(w) { Checked = w.Equals(active, StringComparison.OrdinalIgnoreCase) }).ToList();
+        if (!choices.Any(c => c.Checked)) choices[0].Checked = true;
+        var start = new TaskDialogButton(T("Start Server"));
+        var page = new TaskDialogPage
+        {
+            Caption = T("BDS Manager: Worlds"),
+            Heading = T($"Which world should \"{HereName}\" start with?"),
+            Text = active != null && worlds.Contains(active, StringComparer.OrdinalIgnoreCase)
+                ? T($"\"{active}\" is the active world. Choose another one to load it and start the server with it.")
+                : T("Choose the world to load and start the server with."),
+            Icon = TaskDialogIcon.Information,
+            Buttons = { start, TaskDialogButton.Cancel },
+            DefaultButton = start,
+            AllowCancel = true,
+        };
+        foreach (var choice in choices) page.RadioButtons.Add(choice);
+        ShowMainWindow();
+        if (Prompt.Show(this, page) != start || choices.FirstOrDefault(c => c.Checked)?.Text is not { } chosen) return;
+
+        if (chosen.Equals(active, StringComparison.OrdinalIgnoreCase)) StartServer();
+        else await LoadWorldAsync(chosen, start: true);
+    }
 
     /// <summary>Starts the server with the selected world, loading it first if it isn't the active one.</summary>
     private async Task StartSelectedWorldAsync()
@@ -299,7 +340,7 @@ public sealed partial class MainForm
                 Log($"Settings for \"{name}\" saved; they apply when the server next restarts.");
                 return;
             }
-            SetBusy(true);
+            SetBusy(true, "Edit world");
             try
             {
                 if (!await StopServerAsync(T("Restarting the server to apply the world settings"))) return;
@@ -503,7 +544,8 @@ public sealed partial class MainForm
         _openWorldFolderButton.Enabled = selected != null;
         _deleteWorldButton.Enabled = !_busy && SelectedWorlds.Count > 0;
         _deleteWorldButton.Text = DeleteText(SelectedWorlds);
-        _backUpWorldButton.Enabled = !_busy && selected is { Exists: true };
+        _backUpWorldButton.Enabled = !_busy && BackingUpHere && selected is { Exists: true };
+        _backUpWorldButton.WhyDisabled = selected is { Exists: true } ? WhyNoBackups(null) : null;
         _exportWorldButton.Enabled = !_busy && selected is { Exists: true };
         _editWorldButton.Enabled = !_busy && _worldList.Items.Cast<ListViewItem>().Any(i => ((WorldRow)i.Tag!).Active); // whichever row is selected
     }
@@ -560,7 +602,7 @@ public sealed partial class MainForm
             if (Ask(T($"The server is running. Stop it now so you can switch to \"{target}\"?\n\n" +
                       $"The current world is saved as the server stops.")) != DialogResult.Yes)
                 return false;
-            SetBusy(true);
+            SetBusy(true, "Load world");
             try
             {
                 if (!await EnsureServerStoppedAsync(dir, T($"Switching to \"{target}\"")))

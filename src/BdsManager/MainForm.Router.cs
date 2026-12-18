@@ -19,6 +19,8 @@ public sealed partial class MainForm
 
     private static Label StepText() => new() { AutoSize = true, UseMnemonic = false, Margin = new Padding(6, 7, 3, 5) };
 
+    private OreSection? _routerSection;
+
     private OreSection BuildRouterGroup()
     {
         var grid = Grid(1);
@@ -71,7 +73,7 @@ public sealed partial class MainForm
                 if (width > 100 && label.MaximumSize.Width != width) label.MaximumSize = new Size(width, 0);
         };
         grid.Controls.Add(careful);
-        return Foldable("network-router", Group(T("Router configuration requirements"), grid), OreIcons.Router, openAtFirst: true);
+        return _routerSection = Foldable("network-router", Group(T("Router configuration requirements"), grid), OreIcons.Router, openAtFirst: true);
     }
 
     private static TableLayoutPanel TwoColumns()
@@ -124,6 +126,8 @@ public sealed partial class MainForm
     /// <summary>With several instances, the box has the ports and addresses of each: every one needs its own rules, and can have its own adapter.</summary>
     private void ShowRouterInstances(IReadOnlyList<InstanceInfo> all)
     {
+        // No instance is open: there is nothing to forward yet, so it shows once one is created.
+        if (_routerSection != null) _routerSection.Visible = _main.CurrentInstance != null;
         if (all.Count < 2) return;
         var targets = all.Select(i => (Info: i, Net: For(RunOf(i.Instance), () => (Pc: LocalIpHere ?? T("this PC"), Address: PublicIpHere() ?? T("<your public IP>"),
             Router: AdapterHere == null ? null : AdapterOf()?.Gateway)))).ToList();

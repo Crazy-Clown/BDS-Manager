@@ -76,7 +76,15 @@ public sealed partial class MainForm : OreForm
     /// <param name="startServer">Start the server straight away: it was stopped to update BDS Manager.</param>
     public MainForm(bool startMinimized, bool updated = false, bool startServer = false)
     {
-        _activityLog.DaysToKeep = _settings.LogDays;
+        _activityLog.DaysToKeep = _appLog.DaysToKeep = _settings.LogDays;
+        int movedLogs;
+        try { movedLogs = InstanceLogs.MoveIntoContent(LogsRoot); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { movedLogs = -1; }
+        _appLog.Start();
+        if (movedLogs > 0) _appLog.Info($"Moved {movedLogs} log file(s) of the instances into the content folder");
+        else if (movedLogs < 0) _appLog.Warning("The log files of the instances could not all be moved into the content folder");
+        if (startMinimized) _appLog.Info("Started with Windows");
+        if (updated) _appLog.Info("Started after updating BDS Manager");
         var instancesLog = LoadInstances();
         // Start in the tray only when there is a server to look after; otherwise show the window so it can be set up.
         _allowShow = !startMinimized || ServerNeedsSetup;
@@ -369,7 +377,7 @@ public sealed partial class MainForm : OreForm
         _newInstanceButton.Click += async (_, _) => await NewInstanceAsync();
         _manageInstancesButton.Click += async (_, _) => await ManageInstancesAsync();
         _autoUpdateBox.CheckedChanged += async (_, _) => await SetAutoUpdateAsync(_autoUpdateBox.Checked);
-        _actionsButton.Click += (_, _) => ShowServerActions();
+        _actionsButton.Click += async (_, _) => { if (_main.CurrentInstance == null) await NewInstanceAsync(); else ShowServerActions(); };
         _stopAndQuitButton.Click += async (_, _) => await StopServerAndQuitAsync();
         _updateButton.Click += async (_, _) => await CheckForUpdatesAsync(userInitiated: true);
         _installPendingButton.Click += async (_, _) => await InstallPendingAsync();
@@ -458,6 +466,7 @@ public sealed partial class MainForm : OreForm
         }
 
         // Windows is shutting down (or exit was forced): give the servers a chance to save.
+        _appLog.Info(e.CloseReason == CloseReason.WindowsShutDown ? "Windows is shutting down: stopping the servers" : "Shutting down: stopping the servers");
         var stopping = RunningRuns.Select(r => (r.Server, Stopped: r.Server.StopAsync(TimeSpan.FromSeconds(15)))).ToList();
         foreach (var (server, stopped) in stopping)
             if (!stopped.GetAwaiter().GetResult()) server.Kill();
@@ -480,6 +489,8 @@ public sealed partial class MainForm : OreForm
         foreach (var run in _runs.Values) run.Dispose();
         _warningsForm?.Dispose();
         _activityLog.Dispose();
+        _appLog.Stop();
+        _appLog.Dispose();
         base.OnFormClosed(e);
     }
 
@@ -781,7 +792,7 @@ public sealed partial class MainForm : OreForm
         _latest != null && _latest.Preview == ServerIsPreview && Version.TryParse(_settings.InstalledVersion, out var installed) && (installed < _latest.Version || TestForceUpdate);
 
     /// <param name="confirmed">True if the user already chose to reinstall the version they have.</param>
-    private Task DownloadAndInstallAsync(bool confirmed = false) => RunUpdateOperationAsync(async () =>
+    private Task DownloadAndInstallAsync(bool confirmed = false) => RunUpdateOperationAsync("Update BDS", async () =>
     {
         SetStatus(T("Checking minecraft.net for the latest version…"), marquee: true);
         var release = await LookUpReleaseAsync(ServerIsPreview, SharedAnswer);
@@ -818,7 +829,7 @@ public sealed partial class MainForm : OreForm
     }
 
     /// <summary>Installs a download the user postponed earlier.</summary>
-    private Task InstallPendingAsync() => RunUpdateOperationAsync(async () =>
+    private Task InstallPendingAsync() => RunUpdateOperationAsync("Install downloaded BDS update", async () =>
     {
         if (_pending is not { } pending) return;
         if (!Downloader.IsServerPackage(pending.ZipPath))
@@ -834,7 +845,7 @@ public sealed partial class MainForm : OreForm
 
     /// <summary>Shared wrapper: one update operation at a time, with errors reported in one place.</summary>
     /// <param name="needsServer">False when it is about a new instance, so none has to be open.</param>
-    private async Task RunUpdateOperationAsync(Func<Task> operation, bool needsServer = true)
+    private async Task RunUpdateOperationAsync(string process, Func<Task> operation, bool needsServer = true)
     {
         if (_busy) return;
         ShowMainWindow();
@@ -844,7 +855,7 @@ public sealed partial class MainForm : OreForm
             return;
         }
 
-        SetBusy(true);
+        SetBusy(true, process);
         _installStarted = false;
         try
         {
@@ -1104,6 +1115,7 @@ public sealed partial class MainForm : OreForm
         _crashRestartAt = null;
         if (interactive) _crashRestarts.Reset();
         if (!CanStartHere(out var dir)) return;
+        if (interactive && !WorldReadyForStart()) return;
 
         _startChecking = true;
         RefreshServerState();
@@ -1140,14 +1152,42 @@ public sealed partial class MainForm : OreForm
             _server.Start(dir);
             ApplyBackupSchedule();
             Log($"Server started (process {_server.ProcessId}, instance \"{HereName}\").");
+            _appLog.Info(interactive ? "Server started" : "Server started automatically");
             if (interactive && showPorts) ShowStartPorts();
         }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
         {
             Log($"Could not start the server: {ex.Message}");
+            _appLog.Error("Server could not start");
             Error(T($"Could not start the server.\n\n" + $"{ex.Message}"));
         }
         RefreshServerState();
+    }
+
+    /// <summary>
+    /// True if the server has a world to start with. When all its worlds were deleted, the server would quietly make one from
+    /// the settings left behind, so the user is asked to create one in the New World window instead.
+    /// </summary>
+    private bool WorldReadyForStart()
+    {
+        if (WorldsDirectory is not { } worlds || !Directory.Exists(worlds)) return true; // a new server: it makes its first world
+        if (LevelDat.ListWorlds(worlds).Count > 0 || NewWorlds.Names(_settings.NewWorlds, worlds).Count > 0) return true;
+
+        ShowMainWindow();
+        var create = new TaskDialogButton(T("New World…"));
+        var answer = Prompt.Show(this, new TaskDialogPage
+        {
+            Caption = T("BDS Manager: Worlds"),
+            Heading = T($"\"{HereName}\" has no worlds"),
+            Text = T("All worlds of this instance were deleted. Create a new world to start the server with: you choose its name, game mode, difficulty and seed."),
+            Icon = TaskDialogIcon.Information,
+            Buttons = { create, TaskDialogButton.Cancel },
+            DefaultButton = create,
+            AllowCancel = true,
+        });
+        if (answer == create) CreateNewWorld(afterSetUp: true);
+        else Log("The server was not started: it has no worlds.");
+        return false;
     }
 
     /// <summary>True if the server folder has bedrock_server.exe and it isn't already running outside BDS Manager.</summary>
@@ -1192,7 +1232,11 @@ public sealed partial class MainForm : OreForm
         Log("Stopping the server (saving worlds)…");
         var stopped = _server.StopAsync(StopTimeout);
         RefreshServerState(); // it is stopping
-        if (await stopped) return true;
+        if (await stopped)
+        {
+            _appLog.Info("Server stopped");
+            return true;
+        }
 
         ShowMainWindow();
         if (Ask(T($"The server did not stop within {StopTimeout.TotalSeconds:N0} seconds.\n\n" +
@@ -1203,6 +1247,7 @@ public sealed partial class MainForm : OreForm
         }
         _server.Kill();
         Log("Server was force-closed.");
+        _appLog.Warning("Server was force-closed: it did not stop in time");
         return true;
     }
 
@@ -1321,8 +1366,15 @@ public sealed partial class MainForm : OreForm
         RefreshAbout(); // only while the About page is shown
     }
 
-    private void SetBusy(bool busy)
+    /// <param name="process">What it is busy with, for the log of BDS Manager itself ("Update BDS"): no instance or world names.</param>
+    private void SetBusy(bool busy, string? process = null)
     {
+        if (Here.AppProcess is { } running && (!busy || process != null))
+        {
+            _appLog.End(running);
+            Here.AppProcess = null;
+        }
+        if (busy && process != null) Here.AppProcess = _appLog.Begin(process);
         _busy = busy;
         if (Elsewhere)
         {
@@ -1357,7 +1409,14 @@ public sealed partial class MainForm : OreForm
 
     private void Log(string message) => RunOnUi(() => AppendLog($"[{DateTime.Now:HH:mm:ss}] {message}"));
 
-    /// <summary>Opens Data\logs (one log file per day) in File Explorer.</summary>
+    /// <summary>Opens Data\logs, with the folders "content" and "BDS-Manager logs", in File Explorer.</summary>
+    private static void OpenLogsRoot()
+    {
+        Directory.CreateDirectory(LogsRoot);
+        Process.Start(new ProcessStartInfo("explorer.exe", $"\"{LogsRoot}\"") { UseShellExecute = true })?.Dispose();
+    }
+
+    /// <summary>Opens Data\logs\content (one log file per day) in File Explorer.</summary>
     private void OpenLogsFolder()
     {
         Directory.CreateDirectory(_activityLog.Directory);
@@ -1377,8 +1436,14 @@ public sealed partial class MainForm : OreForm
 
     // ───────────────────────────── Log file and server warnings ─────────────────────────────
 
-    /// <summary>The activity and server console on the disk: Data\logs\yyyy-MM-dd.log.</summary>
-    private readonly ActivityLog _activityLog = new(Path.Combine(AppSettings.AppDataDirectory, "logs"));
+    /// <summary>The activity and server console on the disk: Data\logs\content\yyyy-MM-dd.log.</summary>
+    private readonly ActivityLog _activityLog = new(Path.Combine(LogsRoot, InstanceLogs.ContentFolder));
+
+    /// <summary>Data\logs: "content" with the logs of the instances and worlds, and "BDS-Manager logs" with that of BDS Manager itself.</summary>
+    private static string LogsRoot => Path.Combine(AppSettings.AppDataDirectory, "logs");
+
+    /// <summary>The log of BDS Manager itself (logs\BDS-Manager logs): its starts and stops and its processes, no instance or world data.</summary>
+    private readonly AppLog _appLog = new(LogsRoot);
     private ServerWarningsForm? _warningsForm;
 
     /// <summary>

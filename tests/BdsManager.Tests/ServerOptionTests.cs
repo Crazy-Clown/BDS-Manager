@@ -208,3 +208,24 @@ public sealed class ServerOptionTests
         });
     }
 }
+
+public sealed class InstanceCardColumnTests
+{
+    [Fact]
+    public void Columns_get_what_their_text_needs_and_share_the_rest()
+    {
+        var widths = InstanceCard.ColumnWidths([(200, 48), (100, 20), (50, 11), (90, 21)], 640);
+        Assert.InRange(widths.Sum(), 636, 640);
+        Assert.True(widths[2] >= 50 && widths[3] >= 90 && widths[0] >= 200);
+    }
+
+    [Fact]
+    public void Short_columns_keep_their_width_when_there_is_no_room_for_all()
+    {
+        var widths = InstanceCard.ColumnWidths([(400, 48), (300, 20), (50, 11), (90, 21)], 500);
+        Assert.Equal(50, widths[2]);
+        Assert.Equal(90, widths[3]);
+        Assert.Equal(180, widths[0]);
+        Assert.Equal(180, widths[1]);
+    }
+}

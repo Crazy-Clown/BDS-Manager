@@ -122,6 +122,24 @@ public sealed class SeveralInstancesTests : IDisposable
     }
 
     [Fact]
+    public void A_No_Backups_strategy_is_added_once_and_makes_no_backups()
+    {
+        List<BackupStrategy> all = [new() { Name = "Default", Automatic = true }, new() { Name = BackupStrategies.None().Name }];
+        Assert.True(BackupStrategies.OfferNone(all));
+        var none = all[^1];
+        Assert.True(none.Off);
+        Assert.False(none.Automatic);
+        Assert.NotEqual(all[1].Name, none.Name); // a strategy of the user has that name already
+        Assert.False(BackupStrategies.OfferNone(all)); // there is one
+        Assert.False(none.SameAs(new BackupStrategy { Automatic = false }));
+
+        var copy = new BackupStrategy { Name = "Default" };
+        var instance = new Instance { Strategy = "Default" };
+        BackupStrategies.Change(copy, none, [instance]);
+        Assert.True(copy.Off);
+    }
+
+    [Fact]
     public void A_new_BDS_Manager_backs_up_every_15_minutes()
     {
         var settings = Store.Load();

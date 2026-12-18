@@ -7,12 +7,49 @@ internal sealed record LogArchive(string Instance, string? World, string Folder)
 
 /// <summary>
 /// Takes the lines of one instance out of the daily log files, which all instances share: "[Survival] [16:44:26] …".
-/// They are deleted, or archived in logs\archive\&lt;instance&gt;\&lt;world&gt;\&lt;date&gt;.log. Lines from while no world was
+/// They are deleted, or archived in logs\content\archive\&lt;instance&gt;\&lt;world&gt;\&lt;date&gt;.log. Lines from while no world was
 /// loaded, or from before its name was known, go into the folder of the instance itself.
 /// </summary>
 internal static class InstanceLogs
 {
     public const string ArchiveFolder = "archive";
+
+    /// <summary>The folder in the logs folder with the logs of the instances and their worlds (the daily files and the archive).</summary>
+    public const string ContentFolder = "content";
+
+    /// <summary>
+    /// Moves the daily files and the archive that versions before 4.2.1 kept in the logs folder itself into its
+    /// <see cref="ContentFolder"/>. A day that is in both is joined, the older lines first. The number of files moved.
+    /// </summary>
+    public static int MoveIntoContent(string logs)
+    {
+        if (!Directory.Exists(logs)) return 0;
+        var content = Path.Combine(logs, ContentFolder);
+        var moved = 0;
+        void Move(string file, string to)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(to)!);
+            if (File.Exists(to))
+            {
+                File.WriteAllText(to, File.ReadAllText(file) + File.ReadAllText(to));
+                File.Delete(file);
+            }
+            else File.Move(file, to);
+            moved++;
+        }
+        foreach (var file in Directory.GetFiles(logs, "*.log"))
+            if (DateTime.TryParseExact(Path.GetFileNameWithoutExtension(file), "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture,
+                    System.Globalization.DateTimeStyles.None, out _))
+                Move(file, Path.Combine(content, Path.GetFileName(file)));
+        var archive = Path.Combine(logs, ArchiveFolder);
+        if (Directory.Exists(archive))
+        {
+            foreach (var file in Directory.GetFiles(archive, "*", SearchOption.AllDirectories))
+                Move(file, Path.Combine(content, ArchiveFolder, Path.GetRelativePath(archive, file)));
+            Directory.Delete(archive, recursive: true);
+        }
+        return moved;
+    }
 
     /// <summary>The folder the lines of an instance are archived in. A new one if there is one with that name from an earlier instance.</summary>
     public static string ArchiveFor(string logs, string instance)

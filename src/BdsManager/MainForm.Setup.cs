@@ -125,7 +125,7 @@ public sealed partial class MainForm
     {
         ServerRelease? installed = null;
         var started = false;
-        await RunUpdateOperationAsync(async () =>
+        await RunUpdateOperationAsync("Install BDS", async () =>
         {
             var dir = ServerDirectory!;
             Directory.CreateDirectory(dir);

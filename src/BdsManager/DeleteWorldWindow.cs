@@ -11,7 +11,14 @@ internal sealed record DoomedWorld(string Name, bool Exists, int Backups);
 /// <param name="MustStop">The server runs the loaded world, so it has to be stopped.</param>
 /// <param name="Online">The players on it.</param>
 internal sealed record DeleteWorldFacts(string Instance, Color Colour, IReadOnlyList<DoomedWorld> Worlds, string? Active, IReadOnlyList<string> Successors,
-    bool MustStop, IReadOnlyList<string> Online, bool RecycleBin, bool BackupsRecycleBin);
+    bool MustStop, IReadOnlyList<string> Online, bool RecycleBin, bool BackupsRecycleBin)
+{
+    /// <summary>World backups are off: none is made, and the existing ones are kept.</summary>
+    public bool BackupsOff { get; init; }
+
+    /// <summary>The instance has a strategy without backups: none is made first. Its existing ones can still be deleted.</summary>
+    public bool NoNewBackup { get; init; }
+}
 
 /// <param name="BackUp">Back the worlds up first.</param>
 /// <param name="Backups">Delete the backups they have too.</param>
@@ -47,8 +54,8 @@ internal sealed class DeleteWorldWindow : WizardWindow<DeleteWorldStage>
         _delete.Text = count == 1 ? T("Delete World") : T($"Delete {count} Worlds");
         _status = new DeleteStatus(facts.Instance, facts.Colour) { Dock = DockStyle.Fill, Margin = new Padding(4, 0, 4, 10) };
         _steps = Steps(backups: AnyCreated || BackupCount > 0, next: facts.MustStop, choose: facts.Successors.Count > 1);
-        _backUp.Checked = _backUp.Enabled = AnyCreated;
-        _backups.Enabled = BackupCount > 0;
+        _backUp.Checked = _backUp.Enabled = AnyCreated && !facts.BackupsOff && !facts.NoNewBackup;
+        _backups.Enabled = BackupCount > 0 && !facts.BackupsOff;
         _steps[DeleteWorldStage.BackUp].Body.Controls.AddRange([
             _backUp, Note(AnyCreated ? T("If that fails, the world is not deleted. The backup is listed on the Backups page, where the world can be restored from it.") : T("Not played yet, so there is nothing to back up.")),
             _backups, Note(BackupCount == 0 ? T("There are none.") : string.Join("\n", facts.Worlds.Where(w => w.Backups > 0).Take(20).Select(w => $"{w.Name}: {w.Backups}")))]);
@@ -56,7 +63,8 @@ internal sealed class DeleteWorldWindow : WizardWindow<DeleteWorldStage>
         if (facts.Successors.Count > 0) _successor.SelectedIndex = 0;
         if (facts.MustStop) Add(_steps[DeleteWorldStage.Next], T("World to load"), _successor, T("The server always needs a world. Its own settings come back when it is loaded."));
 
-        Build(count == 1 ? T("Delete World") : T("Delete Worlds"), icon, [.. _steps.Values.Distinct()], _steps, null, [_status, _sure], _delete);
+        // While world backups are off, there is no Backups step at all.
+        Build(count == 1 ? T("Delete World") : T("Delete Worlds"), icon, [.. _steps.Values.Distinct().Where(s => !facts.BackupsOff || s != _steps[DeleteWorldStage.BackUp])], _steps, null, [_status, _sure], _delete);
         _backUp.CheckedChanged += (_, _) => { _sure.Checked = false; Check(); };
         _backups.CheckedChanged += (_, _) => { _sure.Checked = false; Check(); };
         _successor.SelectedIndexChanged += (_, _) => Check();
@@ -110,8 +118,9 @@ internal sealed class DeleteWorldWindow : WizardWindow<DeleteWorldStage>
 
         string GoneLater(bool recycleBin) => recycleBin ? T("moved to the Recycle Bin") : T("deleted for good");
         var backups = BackupCount;
-        var made = !AnyCreated ? T("Not played yet, so there is nothing to back up.") : _backUp.Checked ? T("A new backup is made first") : T("No new backup is made");
-        if (backups > 0) made += Dot + T("Historical backups:") + " " + (_backups.Checked ? GoneLater(_facts.BackupsRecycleBin) : T("kept")) + $" ({backups})";
+        var made = _facts.BackupsOff ? T("World backups are off: no backup is made, and the existing ones are kept")
+            : _facts.NoNewBackup ? T("Its backup strategy makes no backups, so no new backup is made") : !AnyCreated ? T("Not played yet, so there is nothing to back up.") : _backUp.Checked ? T("A new backup is made first") : T("No new backup is made");
+        if (backups > 0 && !_facts.BackupsOff) made += Dot + T("Historical backups:") + " " + (_backups.Checked ? GoneLater(_facts.BackupsRecycleBin) : T("kept")) + $" ({backups})";
         Tell(DeleteWorldStage.BackUp, AnyCreated && _backUp.Checked || _backups.Checked ? SetupState.Ready : SetupState.Skipped, made);
 
         var names = PlayerLists.NameList([.. _facts.Worlds.Select(w => w.Name)], 3);
@@ -119,7 +128,7 @@ internal sealed class DeleteWorldWindow : WizardWindow<DeleteWorldStage>
 
         var next = Plan().Successor;
         var active = _facts.Active;
-        var noOther = T($"No other world. A new, empty \"{active}\" is made at the next start.");
+        var noOther = T("No other world is left in this instance.");
         if (_facts.MustStop && next != null) Tell(DeleteWorldStage.Next, SetupState.Ready, T($"\"{next}\" is loaded instead"));
         else if (_facts.MustStop) Tell(DeleteWorldStage.Next, SetupState.Warning, noOther);
 
@@ -127,8 +136,8 @@ internal sealed class DeleteWorldWindow : WizardWindow<DeleteWorldStage>
         void Row(string name, string text, bool lost) => rows.Add((name, text, lost ? Ore.Orange : Ore.Text));
         Row(T("Worlds:"), PlayerLists.NameList([.. _facts.Worlds.Select(w => w.Name)], 8) + Dot + (AnyCreated ? GoneLater(_facts.RecycleBin) : T("deleted for good")), true);
         if (_facts.Online.Count > 0) Row(T("Players:"), PlayerLists.NameList(_facts.Online, 8) + Dot + T("disconnected"), true);
-        if (AnyCreated) Row(T("New backup:"), _backUp.Checked ? T("made first") : T("none"), !_backUp.Checked);
-        if (backups > 0) Row(T("Historical backups:"), _backups.Checked ? GoneLater(_facts.BackupsRecycleBin) : T("kept"), _backups.Checked);
+        if (AnyCreated && !_facts.BackupsOff && !_facts.NoNewBackup) Row(T("New backup:"), _backUp.Checked ? T("made first") : T("none"), !_backUp.Checked);
+        if (backups > 0 && !_facts.BackupsOff) Row(T("Historical backups:"), _backups.Checked ? GoneLater(_facts.BackupsRecycleBin) : T("kept"), _backups.Checked);
         if (next != null) Row(T("Next world:"), next, false);
         else if (active != null && !_facts.MustStop) Row(T("Next world:"), noOther, true); // there is no step that says it
         _status.Show(rows);

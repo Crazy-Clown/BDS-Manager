@@ -513,7 +513,7 @@ public sealed partial class MainForm
             return;
         }
 
-        SetBusy(true);
+        SetBusy(true, "Import add-on");
         Log($"Importing {Path.GetFileName(file)}…");
         List<ImportedPack>? imported = null;
         Exception? failure = null;
@@ -804,7 +804,7 @@ public sealed partial class MainForm
         var removals = new List<(PackKind Kind, WorldPack Pack, AddonPacks.RemovalPlan Plan)>(chosen.Select(c => (ui.Kind, c.Pack, c.Plan)));
         if (alsoLinked?.Checked == true) removals.AddRange(linked.Select(l => (l.Linked.Kind, l.Linked.Pack, l.Plan)));
 
-        SetBusy(true);
+        SetBusy(true, "Remove add-on");
         Log(removals.Count == 1 ? $"Removing \"{pack.DisplayName}\"…" : $"Removing {removals.Count} packs…");
         var window = ShowAddonProgress(removals.Count == 1 ? T($"Removing \"{pack.DisplayName}\"") : T($"Removing {removals.Count} packs"),
             T("Getting ready…"), T("The pack folders are moved to the Recycle Bin."));

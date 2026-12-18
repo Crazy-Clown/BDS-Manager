@@ -12,10 +12,20 @@ public sealed partial class MainForm
     private readonly OreChoice _logsChoice = new(T("Player history"), T("Log files")) { MinimumSize = new Size(440, 44), Margin = new Padding(3, 3, 3, 12) };
     private readonly OreListView _logDays = new() { Dock = DockStyle.Fill, MultiSelect = false };
     private readonly OreComboBox _logFilterBox = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 210, AccessibleName = T("Lines to show") };
-    private readonly OreTextBox _logSearchBox = new() { Width = 170, PlaceholderText = T("Search"), AccessibleName = T("Search") };
-    private readonly OreButton _logOpenButton = new() { Text = T("Open in Windows"), AutoSize = true };
-    private readonly OreButton _logFolderButton = new() { Text = T("Open Folder"), AutoSize = true };
-    private readonly OreButton _logArchiveButton = new() { Text = T("Archived Logs"), AutoSize = true, AccessibleDescription = T("Open the folder with the logs of deleted instances in File Explorer") };
+    private readonly OreTextBox _logSearchBox = new() { Width = 300, PlaceholderText = T("Search"), AccessibleName = T("Search") };
+    private readonly OreButton _logOpenButton = new() { Text = T("Open Log Externally"), AutoSize = true };
+    private readonly OreButton _logFolderButton = new() { Text = T("Open Log Folder"), AutoSize = true };
+    private readonly OreButton _logArchiveButton = new() { Text = T("Open Archived Logs"), AutoSize = true, AccessibleDescription = T("Open the folder with the logs of deleted instances in File Explorer") };
+    private readonly OreButton _appLogButton = new()
+    {
+        Text = T("BDS Manager Logs"), AutoSize = true, Anchor = AnchorStyles.Right, Margin = new Padding(3, 3, 3, 12),
+        AccessibleDescription = T("Open the folder with the log of BDS Manager itself in File Explorer"),
+    };
+    private readonly OreButton _purgeArchiveButton = new()
+    {
+        Text = T("Purge Archived Logs…"), AutoSize = true, Kind = ButtonKind.Destructive, Anchor = AnchorStyles.Right, Margin = new Padding(3, 3, 3, 12),
+        AccessibleDescription = T("Delete the archived logs of all instances, after asking"),
+    };
     private readonly OreComboBox _logSourceBox = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 440, AccessibleName = T("Log files to show"), Visible = false, Margin = new Padding(3, 0, 3, 8) };
     private IReadOnlyList<LogArchive> _logArchives = []; // in the drop-down, after the current files
     private readonly OreButton _logRefreshButton = new() { Text = T("Refresh"), AutoSize = true };
@@ -48,7 +58,16 @@ public sealed partial class MainForm
         files.Visible = false;
         body.Controls.Add(history);
         body.Controls.Add(files);
-        stack.Controls.Add(_logsChoice, 0, 0);
+        var top = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Margin = Padding.Empty };
+        top.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        top.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        top.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        top.Controls.Add(_logsChoice, 0, 0);
+        top.Controls.Add(_appLogButton, 1, 0);
+        top.Controls.Add(_purgeArchiveButton, 2, 0);
+        _appLogButton.Click += (_, _) => OpenAppLogFolder();
+        _purgeArchiveButton.Click += async (_, _) => await PurgeLogArchiveAsync();
+        stack.Controls.Add(top, 0, 0);
         stack.Controls.Add(body, 0, 1);
         _logsTab.Controls.Add(stack);
 
@@ -68,6 +87,7 @@ public sealed partial class MainForm
     private void RefreshLogsPage()
     {
         if (_tabs.SelectedTab != _logsTab) return;
+        _purgeArchiveButton.Enabled = LogArchiveFiles().Count > 0;
         if (_logsChoice.SelectedIndex == 0) RefreshHistory();
         else RefreshLogDays();
     }
@@ -82,14 +102,24 @@ public sealed partial class MainForm
         grid.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         grid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         grid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        _logFilterBox.Items.AddRange([T("Everything"), T("Server only"), T("BDS Manager only"), T("Warnings and errors")]); // as LogFilter
+        _logFilterBox.Items.AddRange([T("Everything"), T("Server only"), T("Player events"), T("BDS Manager only"), T("Warnings and errors")]); // as LogFilter
         _logFilterBox.SelectedIndex = 0;
-        var top = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, 4) };
-        foreach (var c in new Control[] { _logFilterBox, _logSearchBox, _logOpenButton, _logFolderButton, _logArchiveButton, _logRefreshButton })
-        {
-            c.Anchor = AnchorStyles.Left; // centred on the line
-            top.Controls.Add(c);
-        }
+        // The filter, a search box that takes the room left, and the folder buttons; "Open Log Externally" under "Archived Logs"
+        var top = new TableLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Dock = DockStyle.Fill, ColumnCount = 4, RowCount = 2, Margin = new Padding(0, 0, 0, 4) };
+        top.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        top.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        top.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        top.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        foreach (var c in new Control[] { _logFilterBox, _logFolderButton, _logOpenButton }) c.Anchor = AnchorStyles.Left;
+        _logArchiveButton.Anchor = AnchorStyles.Left | AnchorStyles.Right; // as wide as the button under it
+        _logSearchBox.Anchor = AnchorStyles.Left | AnchorStyles.Right;
+        _logSearchBox.MinimumSize = new Size(240, 0);
+        _logOpenButton.Anchor = AnchorStyles.Left | AnchorStyles.Right; // as wide as "Archived Logs"
+        top.Controls.Add(_logFilterBox, 0, 0);
+        top.Controls.Add(_logSearchBox, 1, 0);
+        top.Controls.Add(_logFolderButton, 2, 0);
+        top.Controls.Add(_logArchiveButton, 3, 0);
+        top.Controls.Add(_logOpenButton, 3, 1);
         SameHeight(top);
         grid.Controls.Add(top, 0, 0);
         grid.SetColumnSpan(top, 2);
@@ -108,8 +138,16 @@ public sealed partial class MainForm
         ShowLogDays();
         _logKeepBox.SelectedIndexChanged += (_, _) => SetLogDays();
         var keep = Row(new Label { Text = T("Keep log files for"), AutoSize = true, Font = Ore.Label, Margin = new Padding(3, 3, 8, 3) }, _logKeepBox);
-        grid.Controls.Add(keep, 0, 4);
-        grid.SetColumnSpan(keep, 2);
+        // "Refresh" in the bottom right corner of the box
+        var bottom = new TableLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Margin = Padding.Empty };
+        bottom.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        bottom.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        keep.Anchor = AnchorStyles.Left;
+        _logRefreshButton.Anchor = AnchorStyles.Right;
+        bottom.Controls.Add(keep, 0, 0);
+        bottom.Controls.Add(_logRefreshButton, 1, 0);
+        grid.Controls.Add(bottom, 0, 4);
+        grid.SetColumnSpan(bottom, 2);
 
         _logDays.SelectedIndexChanged += async (_, _) => { if (!_fillingLogDays && SelectedLog != null) await ReadLogAsync(toEnd: false); };
         _logDays.DoubleClick += (_, _) => OpenLogInWindows();
@@ -138,9 +176,9 @@ public sealed partial class MainForm
             ShowLogDays();
             return;
         }
-        _settings.LogDays = _activityLog.DaysToKeep = days;
+        _settings.LogDays = _activityLog.DaysToKeep = _appLog.DaysToKeep = days;
         SaveSettings();
-        try { _activityLog.Prune(); }
+        try { _activityLog.Prune(); _appLog.Prune(); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Log($"Older log files could not be deleted: {ex.Message}"); }
         Log((days == 0 ? "Log files are kept without a limit." : $"Log files are kept for {days} days.") + (count > 0 ? $" Deleted {count} older file(s)." : ""));
         RefreshLogsPage();
@@ -148,7 +186,69 @@ public sealed partial class MainForm
 
     private LogDay? SelectedLog => _logDays.SelectedItems.Count > 0 ? (LogDay)_logDays.SelectedItems[0].Tag! : null;
 
-    /// <summary>Opens Data\logs\archive, with a folder for each deleted instance whose logs were archived, in File Explorer.</summary>
+    /// <summary>Opens Data\logs\content\archive, with a folder for each deleted instance whose logs were archived, in File Explorer.</summary>
+    private string LogArchiveFolder => Path.Combine(_activityLog.Directory, InstanceLogs.ArchiveFolder);
+
+    /// <summary>The files in the log archive, of all instances.</summary>
+    private List<FileInfo> LogArchiveFiles()
+    {
+        try { return Directory.Exists(LogArchiveFolder) ? [.. new DirectoryInfo(LogArchiveFolder).EnumerateFiles("*", SearchOption.AllDirectories)] : []; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return []; }
+    }
+
+    /// <summary>Deletes the archived logs of all instances, after asking. The log files and the player history stay.</summary>
+    private async Task PurgeLogArchiveAsync()
+    {
+        var files = LogArchiveFiles();
+        if (files.Count == 0)
+        {
+            RefreshLogsPage();
+            return;
+        }
+        var folder = LogArchiveFolder;
+        var instances = Directory.GetDirectories(folder).Length;
+        var size = SystemSummary.FormatBytes(files.Sum(f => f.Length));
+        var count = files.Count;
+        var bin = HasRecycleBin(folder);
+        var purge = new TaskDialogButton(T("Purge Archived Logs"));
+        var page = new TaskDialogPage
+        {
+            Caption = T("BDS Manager: Logs"),
+            Heading = T("Purge the archived logs of all instances?"),
+            Text = T($"The log archive has {count} file(s) of {instances} instance(s), {size} in all:\n{folder}") + "\n\n" +
+                   (bin ? T("They are moved to the Recycle Bin.") : T("They are deleted for good: this drive has no Recycle Bin.")) + " " +
+                   T("The current log files and the player history are kept."),
+            Icon = TaskDialogIcon.Warning,
+            Buttons = { purge, TaskDialogButton.Cancel },
+            DefaultButton = TaskDialogButton.Cancel, // only on purpose
+            AllowCancel = true,
+        };
+        if (Prompt.Show(this, page, general: true) != purge) return;
+        try
+        {
+            await Task.Run(() =>
+            {
+                if (bin) RecycleBin.Delete(folder, isFolder: true);
+                else Directory.Delete(folder, recursive: true);
+            });
+            Log($"Purged the archived logs of all instances: {count} file(s), {size}{(bin ? ", moved to the Recycle Bin" : "")}.");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or OperationCanceledException)
+        {
+            Log($"The archived logs could not all be purged: {ex.Message}");
+            Error(T($"The archived logs could not all be purged.\n\n{ex.Message}"));
+        }
+        if (_logSourceBox.SelectedIndex > 0) _logSourceBox.SelectedIndex = 0; // an archive that was shown is gone
+        RefreshLogsPage();
+    }
+
+    /// <summary>Opens logs\BDS-Manager logs, the log of BDS Manager itself, in File Explorer.</summary>
+    private void OpenAppLogFolder()
+    {
+        Directory.CreateDirectory(_appLog.Directory);
+        Process.Start(new ProcessStartInfo("explorer.exe", $"\"{_appLog.Directory}\"") { UseShellExecute = true })?.Dispose();
+    }
+
     private void OpenLogArchive()
     {
         var folder = Path.Combine(_activityLog.Directory, InstanceLogs.ArchiveFolder);

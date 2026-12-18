@@ -11,7 +11,11 @@ namespace BdsManager;
 /// <param name="Strategies">The backup strategies, the default one first.</param>
 internal sealed record NewInstanceSurroundings(IReadOnlyCollection<Instance> All, string InstancesFolder, IReadOnlyList<InterfaceChoice> Interfaces,
     IReadOnlyList<(string Name, InstancePorts Ports)> Others, InstancePorts Free, Func<int, bool> TcpInUse, bool? Firewall, string? FirewallNote,
-    Func<bool, Task<ServerSource?>> Source, IReadOnlyList<BackupStrategy> Strategies);
+    Func<bool, Task<ServerSource?>> Source, IReadOnlyList<BackupStrategy> Strategies)
+{
+    /// <summary>World backups are off: the strategy can't be chosen now, and the instance gets the default one for later.</summary>
+    public bool BackupsOff { get; init; }
+}
 
 /// <summary>The server a new instance gets.</summary>
 /// <param name="Stored">Its package is on this PC already, so nothing has to be downloaded.</param>
@@ -19,7 +23,7 @@ internal sealed record NewInstanceSurroundings(IReadOnlyCollection<Instance> All
 internal sealed record ServerSource(string Version, bool Stored, bool Checked);
 
 /// <summary>The steps of setting up, in their order.</summary>
-internal enum SetupStage { Download, Install, Network, Firewall, Players, World }
+internal enum SetupStage { Download, Install, Network, Firewall, Players, World, Backups }
 
 /// <summary>
 /// Creates a new instance in one window. First it is a checklist: every step is filled in, and Edit unfolds its choices.
@@ -64,6 +68,12 @@ internal sealed class NewInstanceWindow : OreForm
     private readonly OreCheckBox _allowList = Switch(T("Only players on the allowlist can join"));
     private readonly OreChoice _permission = new(PlayerLists.Visitor, PlayerLists.Member, PlayerLists.Operator) { SelectedIndex = 1 };
     private readonly PlannedPlayersBox _players = new();
+    /// <summary>Shown when Create Instance was clicked with the allowlist on and nobody on it.</summary>
+    private readonly Label _emptyAllowList = new()
+    {
+        Text = T("Nobody can join while the allowlist is on and empty. Add at least one player below, or turn the allowlist off, then click Create Instance again."),
+        AutoSize = true, MaximumSize = new Size(640, 0), UseMnemonic = false, ForeColor = Ore.Orange, Font = Ore.Label, Margin = new Padding(3, 2, 3, 6), Visible = false,
+    };
     // Network
     private readonly OreNumberBox _tcp = new() { Minimum = 1, Maximum = 65535, Width = 150 };
     private readonly OreTextBox _udp = new() { Width = PortsWidth };
@@ -80,6 +90,8 @@ internal sealed class NewInstanceWindow : OreForm
     private readonly OreNumberBox _minutes = new() { Minimum = BackupStrategy.MinMinutes, Maximum = BackupStrategy.MaxMinutes, Width = 130, AccessibleName = T("Back up automatically every") };
     private readonly OreNumberBox _keep = new() { Minimum = 1, Maximum = BackupStrategy.MaxKeep, Width = 130, AccessibleName = T("Keep the newest") };
     private readonly OreRadioButton _incremental = new() { Text = T("Incremental: only files that changed"), AutoSize = true }, _full = new() { Text = T("Full backup every time"), AutoSize = true };
+    private readonly OreTextBox _ownName = new() { Width = 360, MaxLength = BackupStrategies.MaxNameLength, AccessibleName = T("Strategy name") };
+    private readonly OreCheckBox _ownDefault = Switch(T("Make it the default strategy"));
 
     private readonly SetupStep _instanceStep = new(T("Instance"), OreIcons.Instances, choices: true), _worldStep = new(T("World"), OreIcons.Worlds, choices: true),
         _playersStep = new(T("Players"), OreIcons.Players, choices: true), _networkStep = new(T("Network"), OreIcons.Router, choices: true),
@@ -93,8 +105,9 @@ internal sealed class NewInstanceWindow : OreForm
         [SetupStage.Install] = new(T("Install the server"), OreIcons.Instances, choices: false),
         [SetupStage.Network] = new(T("Network"), OreIcons.Router, choices: false),
         [SetupStage.Firewall] = new(T("Windows Firewall"), OreIcons.Permissions, choices: false),
-        [SetupStage.Players] = new(T("Players and backups"), OreIcons.Players, choices: false),
+        [SetupStage.Players] = new(T("Players and Permissions"), OreIcons.Players, choices: false),
         [SetupStage.World] = new(T("Create the world"), OreIcons.Worlds, choices: false),
+        [SetupStage.Backups] = new(T("Backups"), OreIcons.Backups, choices: false),
     };
     private readonly SetupProgress _bar = new() { Dock = DockStyle.Fill, Margin = new Padding(2, 6, 2, 10) };
     private readonly Label _notes = new() { AutoSize = true, MaximumSize = new Size(700, 0), UseMnemonic = false, ForeColor = Ore.Orange, Margin = new Padding(2, 4, 2, 4), Visible = false };
@@ -119,7 +132,7 @@ internal sealed class NewInstanceWindow : OreForm
         _here = here;
         _place = here.InstancesFolder;
         var firewall = here.Firewall != null;
-        _steps = [_instanceStep, _worldStep, _playersStep, _networkStep, .. firewall ? [_firewallStep] : Array.Empty<SetupStep>(), _backupsStep];
+        _steps = [_instanceStep, _worldStep, _playersStep, _networkStep, .. firewall ? [_firewallStep] : Array.Empty<SetupStep>(), .. here.BackupsOff ? Array.Empty<SetupStep>() : [_backupsStep]];
         SuspendLayout();
         AutoScaleDimensions = new SizeF(96F, 96F);
         AutoScaleMode = AutoScaleMode.Dpi;
@@ -145,7 +158,7 @@ internal sealed class NewInstanceWindow : OreForm
         _progress.Controls.Add(_bar);
         foreach (var (stage, step) in _stages)
         {
-            if (!firewall && stage == SetupStage.Firewall) continue;
+            if (!firewall && stage == SetupStage.Firewall || here.BackupsOff && stage == SetupStage.Backups) continue; // nothing about backups while they are off
             _order.Add(stage);
             _progress.Controls.Add(step);
         }
@@ -269,6 +282,7 @@ internal sealed class NewInstanceWindow : OreForm
     private void BuildPlayers()
     {
         Add(_playersStep, T("Allow list"), _allowList);
+        _playersStep.Body.Controls.Add(_emptyAllowList);
         Add(_playersStep, T("Default Player Permission"), _permission, T("What players can do unless they have a permission of their own."));
         _playersStep.Body.Controls.Add(new Label { Text = T("Add players"), AutoSize = true, Font = Ore.Label, Margin = new Padding(3, 8, 3, 2), UseMnemonic = false });
         _playersStep.Body.Controls.Add(_players);
@@ -323,19 +337,23 @@ internal sealed class NewInstanceWindow : OreForm
             var name = _here.Strategies[i].Name;
             _strategy.Items.Add(i == 0 && name != T("Default") ? T($"{name} (default)") : name);
         }
-        _strategy.Items.Add(T("Own settings for this instance"));
+        _strategy.Items.Add(T("Custom (create new)"));
         var start = BackupStrategies.First();
         _minutes.Value = start.Minutes;
         _keep.Value = start.Keep;
         (start.Incremental ? _incremental : _full).Checked = true;
+        _ownBackups.Controls.Add(Line(Say(T("Strategy name:")), _ownName));
+        _ownBackups.Controls.Add(Note(T("It is saved as a backup strategy with this name, which other instances can use too. Without a name, it gets the name of the instance.")));
+        _ownBackups.Controls.Add(_ownDefault);
+        _ownBackups.Controls.Add(Note(T("The default strategy is for new instances, and for every instance without one of its own, with all their worlds. You can change it on the Backups page.")));
         _ownBackups.Controls.Add(Line(_automatic, _minutes, Say(T("minutes while the server is running"))));
         _ownBackups.Controls.Add(Line(Say(T("Keep the newest")), _keep, Say(T("backups of each world"))));
         _ownBackups.Controls.Add(Line(_incremental, _full));
-        _ownBackups.Controls.Add(Note(T("This becomes a backup strategy with the name of the instance.")));
         Add(_backupsStep, T("Backup strategy"), _strategy);
         _backupsStep.Body.Controls.Add(_strategyNote);
         _backupsStep.Body.Controls.Add(_ownBackups);
         _strategy.SelectedIndex = 0;
+        _strategy.Enabled = _ownBackups.Enabled = !_here.BackupsOff;
         _strategy.SelectedIndexChanged += (_, _) =>
         {
             Check();
@@ -345,6 +363,8 @@ internal sealed class NewInstanceWindow : OreForm
         _incremental.CheckedChanged += (_, _) => Check();
         _minutes.ValueChanged += (_, _) => Check();
         _keep.ValueChanged += (_, _) => Check();
+        _ownName.TextChanged += (_, _) => Check();
+        _ownDefault.CheckedChanged += (_, _) => Check();
     }
 
     // ───────────────────────────── The choices ─────────────────────────────
@@ -375,8 +395,11 @@ internal sealed class NewInstanceWindow : OreForm
         return new InstancePlan(InstanceName, Path.Combine(_place, InstanceName), _preview.Checked, _world.Text.Trim(), _seed.Text.Trim(), settings, [.. _players.Players],
             _interface.SelectedIndex < 0 ? null : _here.Interfaces[_interface.SelectedIndex].Adapter,
             new InstancePorts((int)_tcp.Value, null, udp, local, false), _here.Firewall != null && _firewall.Checked,
-            _strategy.SelectedIndex > 0 && !OwnBackups ? _here.Strategies[_strategy.SelectedIndex].Name : null, OwnBackups ? OwnStrategy() : null, _colour);
+            _strategy.SelectedIndex > 0 && !OwnBackups ? _here.Strategies[_strategy.SelectedIndex].Name : null, OwnBackups ? OwnStrategy() : null, _colour, OwnBackups && _ownDefault.Checked);
     }
+
+    /// <summary>The name typed for the own strategy; empty for the name of the instance.</summary>
+    private string OwnName => _ownName.Text.Trim();
 
     private BackupStrategy OwnStrategy()
     {
@@ -384,7 +407,7 @@ internal sealed class NewInstanceWindow : OreForm
         var name = InstanceName.Length > most ? InstanceName[..most].Trim() : InstanceName;
         return new BackupStrategy
         {
-            Name = WorldImport.FreeName(name, n => BackupStrategies.Named(_here.Strategies, n) != null),
+            Name = OwnName.Length > 0 ? OwnName : WorldImport.FreeName(name, n => BackupStrategies.Named(_here.Strategies, n) != null),
             Automatic = _automatic.Checked, Minutes = (int)_minutes.Value, Keep = (int)_keep.Value, Incremental = _incremental.Checked,
         };
     }
@@ -479,7 +502,8 @@ internal sealed class NewInstanceWindow : OreForm
 
         var summary = (_allowList.Checked ? T("Only players on the allowlist can join") : T("Everyone can join")) + dot + T("Default") + ": " + Lang.Value(_permission.SelectedItem);
         if (_players.Players.Count > 0) summary += dot + PlayerLists.NameList([.. _players.Players.Select(p => p.Name)], 3);
-        Tell(_playersStep, null, summary, _allowList.Checked && _players.Players.Count == 0 ? T("The allowlist is on but empty, so nobody can join yet. Add players to it.") : null);
+        _emptyAllowList.Visible &= EmptyAllowList; // gone once a player is added or the allowlist is off
+        Tell(_playersStep, null, summary, EmptyAllowList ? T("The allowlist is on but empty, so nobody can join yet. Add players to it.") : null);
 
         var network = NetworkProblem();
         var clash = network == null ? PortsClash() : null;
@@ -504,7 +528,15 @@ internal sealed class NewInstanceWindow : OreForm
         _minutes.Enabled = _automatic.Checked;
         _strategyNote.Text = strategy.Summary();
         _strategyNote.Visible = !OwnBackups;
-        _backupsStep.Show(SetupState.Ready, (OwnBackups ? T("Own settings") : strategy.Name) + dot + strategy.Summary());
+        if (OwnBackups && OwnName.Length == 0) _ownName.PlaceholderText = _ownDefault.Checked ? T("Required for a default strategy") : strategy.Name; // the name it gets
+        var taken = !OwnBackups ? null
+            : OwnName.Length > 0 ? BackupStrategies.NameProblem(_here.Strategies, OwnName)
+            : _ownDefault.Checked ? T("Enter a name for the strategy: a default strategy needs a name of its own.") : null;
+        var name = strategy.Name;
+        var label = !OwnBackups ? name : _ownDefault.Checked ? T($"New default strategy \"{name}\"") : T($"New strategy \"{name}\"");
+        if (_here.BackupsOff) _backupsStep.Show(SetupState.Skipped, T("World backups are off: no backup is made, and the existing ones are kept"));
+        else if (taken != null) _backupsStep.Show(SetupState.Problem, taken);
+        else _backupsStep.Show(strategy.Off ? SetupState.Skipped : SetupState.Ready, label + dot + strategy.Summary());
 
         _create.Enabled = _steps.All(s => s.State != SetupState.Problem);
     }
@@ -554,11 +586,21 @@ internal sealed class NewInstanceWindow : OreForm
         return true;
     }
 
+    /// <summary>The allowlist is on and nobody is on it, so nobody could join.</summary>
+    private bool EmptyAllowList => _allowList.Checked && _players.Players.Count == 0;
+
     private void Accept()
     {
         if (!_players.AddPending()) // typed, but not added yet
         {
             if (!_playersStep.Open) Toggle(_playersStep);
+            return;
+        }
+        if (EmptyAllowList)
+        {
+            _emptyAllowList.Visible = true;
+            if (!_playersStep.Open) Toggle(_playersStep);
+            else _players.Focus();
             return;
         }
         Check();
@@ -599,10 +641,12 @@ internal sealed class NewInstanceWindow : OreForm
         _bar.Start(_order.Count);
         _cancel.Text = T("Close");
         _scroller.AutoScrollPosition = Point.Empty;
+        FitHeight();
     }
 
     public void Begin(SetupStage stage, string text = "")
     {
+        if (Visible) FitHeight(); // it may have been hidden when the set-up began
         _stage = stage;
         _stages[stage].Show(SetupState.Working, text);
         if (_order.IndexOf(stage) is >= 0 and var i) _bar.Begin(i, _stages[stage].Title);
@@ -664,6 +708,20 @@ internal sealed class NewInstanceWindow : OreForm
         _notes.Visible = _noted.Count > 0;
         if (!Visible) Show();
         Activate();
+        FitHeight();
+    }
+
+    /// <summary>Makes the window taller, as far as the screen allows, so that all the steps of the set-up show without scrolling.</summary>
+    private void FitHeight()
+    {
+        if (!IsHandleCreated || _scroller.Controls.Count == 0) return;
+        _scroller.PerformLayout();
+        var page = _scroller.Controls[0];
+        var need = page.GetPreferredSize(new Size(_scroller.ClientSize.Width, 0)).Height - _scroller.ClientSize.Height;
+        if (need <= 0) return;
+        var area = Screen.FromControl(this).WorkingArea;
+        var height = Math.Min(Height + need, area.Height);
+        SetBounds(Left, Math.Max(area.Top, Math.Min(Top, area.Bottom - height)), Width, height);
     }
 
     /// <summary>Waits until the user closes the window after the set-up.</summary>
@@ -684,6 +742,12 @@ internal sealed class NewInstanceWindow : OreForm
             if (_finished) _closed.TrySetResult(_after);
         }
         base.OnFormClosing(e);
+    }
+
+    protected override void OnVisibleChanged(EventArgs e)
+    {
+        base.OnVisibleChanged(e);
+        if (Visible && (Working || _finished)) BeginInvoke(FitHeight); // after its layout
     }
 
     protected override void OnLoad(EventArgs e)

@@ -54,6 +54,7 @@ public sealed partial class MainForm
                 if (run.Server.IsRunning && run.BackupEvery != BackupEvery()) ApplyBackupSchedule();
             });
         ShowStrategies();
+        UpdateWorldButtons(); // Back Up World follows the strategy
         RefreshAbout();
     }
 
@@ -65,7 +66,18 @@ public sealed partial class MainForm
         StrategiesChanged($"\"{instance.Name}\" is backed up with the strategy \"{strategy}\" now.");
     }
 
-    private int? BackupEvery() => StrategyHere is { Automatic: true, Minutes: var minutes } ? minutes : null;
+    /// <summary>The instance at hand is backed up: world backups are on, and its strategy makes backups.</summary>
+    private bool BackingUpHere => _main.BackupsOn && !StrategyHere.Off;
+
+    /// <summary>Why a backup by hand can't be made of an instance's worlds, or null if it can.</summary>
+    private string? WhyNoBackups(Instance? instance)
+    {
+        if (!_main.BackupsOn) return T("World backups are turned off on the Backups page.");
+        var strategy = instance == null ? StrategyHere : BackupStrategies.Of(Strategies, instance);
+        return strategy.Off ? T("Backup strategy selected has disabled backups.") : null;
+    }
+
+    private int? BackupEvery() => !BackingUpHere ? null : StrategyHere is { Automatic: true, Minutes: var minutes } ? minutes : null;
 
     /// <summary>Starts counting to the next automatic backup of the instance at hand.</summary>
     private void ApplyBackupSchedule()
@@ -122,7 +134,8 @@ public sealed partial class MainForm
                 var own = instance.Strategy is { } name && BackupStrategies.Named(Strategies, name) is { } strategy ? _strategyChoices.IndexOf(strategy) + 1 : 0;
                 Choices(row.Choice, choices, own);
                 row.Status.Text = For(run, BackupStatus);
-                row.BackUp.Enabled = !run.Busy && Instances.HasServer(instance.Folder);
+                row.BackUp.Enabled = !run.Busy && Instances.HasServer(instance.Folder) && !BackupStrategies.Of(Strategies, instance).Off; // No Backups: none by hand either
+                row.BackUp.WhyDisabled = WhyNoBackups(instance);
             }
         }
         finally { _showingStrategies = false; }
@@ -150,7 +163,7 @@ public sealed partial class MainForm
                 new Label { AutoSize = true, UseMnemonic = false, Font = Ore.BodyBold, Anchor = AnchorStyles.Left, Margin = new Padding(3, 3, 16, 3) },
                 new OreComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 240, Anchor = AnchorStyles.Left },
                 new Label { AutoSize = true, UseMnemonic = false, ForeColor = Ore.Muted, Anchor = AnchorStyles.Left, Margin = new Padding(12, 3, 3, 3) },
-                new OreButton { Text = T("Back Up Now"), AutoSize = true, Anchor = AnchorStyles.Right });
+                new OreButton { Text = T("Backup now"), AutoSize = true, Anchor = AnchorStyles.Right });
             row.Choice.SelectedIndexChanged += (_, _) =>
             {
                 if (!_showingStrategies) UseStrategy(instance, row.Choice.SelectedIndex <= 0 ? null : _strategyChoices[row.Choice.SelectedIndex - 1].Name);

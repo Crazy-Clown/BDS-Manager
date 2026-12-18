@@ -5,7 +5,7 @@ namespace BdsManager;
 
 /// <summary>
 /// Writes the activity and server console to the disk as it appears on screen: one file per day in the logs folder
-/// (for example logs\2026-12-13.log), keeping those of the last <see cref="DaysToKeep"/> days.
+/// (for example logs\content\2026-12-13.log), keeping those of the last <see cref="DaysToKeep"/> days.
 /// </summary>
 public sealed class ActivityLog : IDisposable
 {

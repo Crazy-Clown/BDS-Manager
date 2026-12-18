@@ -15,7 +15,7 @@ public sealed partial class MainForm
     private readonly OreButton _historyClearButton = new() { Text = T("Clear History…"), AutoSize = true, Kind = ButtonKind.Destructive };
     private readonly OreListView _historyList = new() { Dock = DockStyle.Fill };
     private readonly Label _historySummary = new() { AutoSize = true, Margin = new Padding(3, 8, 3, 8) };
-    private readonly OreCheckBox _historySwitch = new() { Text = T("Keep a history of players for"), AutoSize = true, Switch = true };
+    private readonly OreCheckBox _historySwitch = new() { Text = T("Keep a history of player logs for"), AutoSize = true, Switch = true };
     private readonly OreComboBox _historyDaysBox = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 140, AccessibleName = T("How long visits are kept") };
     private readonly System.Windows.Forms.Timer _historyTimer = new() { Interval = 60_000 };
     private bool _fillingHistory;
@@ -215,7 +215,7 @@ public sealed partial class MainForm
         var total = SystemSummary.FormatDuration(visits.Aggregate(TimeSpan.Zero, (sum, v) => sum + v.Length(now)));
         _historySummary.Text = _history == null ? T("No instance is open")
             : count > 0 ? T($"{count} visit(s) · {players} player(s) · {total} in all") + (count > MaxVisitsShown ? " · " + T($"the newest {MaxVisitsShown} are shown") : "")
-            : _settings.KeepPlayerHistory ? T("No visits yet. They appear here once players join the server while BDS Manager runs it.")
+            : _settings.KeepPlayerHistory ? T("No player data yet. They appear here once players join the server while BDS Manager runs it.")
             : T("No visits: the history is turned off.");
         _historyExportButton.Enabled = count > 0;
         _historyClearButton.Enabled = _history?.Visits.Any(v => v.Left != null) == true;

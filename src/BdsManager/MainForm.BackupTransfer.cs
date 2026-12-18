@@ -50,7 +50,7 @@ public sealed partial class MainForm
         }
 
         IReadOnlyList<BackupSet>? found = null;
-        if (!await RunBackupTransferAsync(T("Import Backups"), T("Looking for backups…"), folder, quick: true,
+        if (!await RunBackupTransferAsync("Look for backups to import", T("Import Backups"), T("Looking for backups…"), folder, quick: true,
                 (_, cancel) => found = BackupTransfer.Find(folder, cancel), T("The backups could not be imported.")) || found == null) return;
         if (found.Count == 0)
         {
@@ -61,7 +61,7 @@ public sealed partial class MainForm
         // Worlds of Minecraft Preview and of the full release are kept apart.
         IReadOnlyList<BackupSet> others = [];
         var preview = ServerIsPreview;
-        if (!await RunBackupTransferAsync(T("Import Backups"), T("Looking for backups…"), folder, quick: true,
+        if (!await RunBackupTransferAsync("Look for backups to import", T("Import Backups"), T("Looking for backups…"), folder, quick: true,
                 (_, _) => others = found.Where(s => BackupTransfer.IsPreview(s) != preview).ToList(), T("The backups could not be imported."))) return;
         if (others.Count > 0)
         {
@@ -90,11 +90,11 @@ public sealed partial class MainForm
     {
         if (_busy || BackupRoot is not { } root) return;
         IReadOnlyList<BackupSet>? found = null;
-        if (!await RunBackupTransferAsync(T("Export Backups"), T("Looking for backups…"), root, quick: true,
+        if (!await RunBackupTransferAsync("Look for backups to export", T("Export Backups"), T("Looking for backups…"), root, quick: true,
                 (_, cancel) => found = BackupTransfer.FindOwn(root, cancel), T("The backups could not be exported.")) || found == null) return;
         if (found.Count == 0)
         {
-            Info(T("No backups yet. Use Back Up Now, or turn on automatic backups."));
+            Info(T("No backups yet. Use Backup now, or turn on automatic backups."));
             return;
         }
 
@@ -128,7 +128,7 @@ public sealed partial class MainForm
     private async Task<BackupTransferResult?> CopyBackupsAsync(IReadOnlyList<BackupTransferPlan> plans, string root, bool import)
     {
         BackupTransferResult? result = null;
-        await RunBackupTransferAsync(import ? T("Importing backups") : T("Exporting backups"), T("Getting ready…"),
+        await RunBackupTransferAsync(import ? "Import backups" : "Export backups", import ? T("Importing backups") : T("Exporting backups"), T("Getting ready…"),
             T("Each backup is copied and then checked. Cancel keeps the sets that are finished."), quick: false,
             (progress, cancel) => result = BackupTransfer.Copy(plans, root, keep: import, progress, cancel),
             import ? T("The backups could not be imported.") : T("The backups could not be exported."));
@@ -136,13 +136,13 @@ public sealed partial class MainForm
     }
 
     /// <summary>Runs the work with a progress window (for quick work, only if it takes a while). False if it failed or was cancelled.</summary>
-    private async Task<bool> RunBackupTransferAsync(string title, string firstStep, string note, bool quick,
+    private async Task<bool> RunBackupTransferAsync(string process, string title, string firstStep, string note, bool quick,
         Action<IProgress<BackupProgress>?, CancellationToken> work, string failed)
     {
         using var cancel = new CancellationTokenSource();
         BackupProgressForm? window = null;
         Exception? failure = null;
-        SetBusy(true);
+        SetBusy(true, process);
         UseWaitCursor = true;
         try
         {

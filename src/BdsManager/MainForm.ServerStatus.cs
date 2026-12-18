@@ -490,7 +490,7 @@ public sealed partial class MainForm
     {
         if (ServerExePath is not { } program || !File.Exists(program) || _settings.CurrentInstance is not { Name: var name }) return;
         if (!await UsesFirewallAsync()) return;
-        SetBusy(true);
+        SetBusy(true, "Add Windows Firewall rules");
         try
         {
             SetStatus(T("Checking the Windows Firewall rules…"), marquee: true);

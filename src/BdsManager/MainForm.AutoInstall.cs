@@ -247,7 +247,7 @@ public sealed partial class MainForm
     /// <summary>Downloads, stops the server, installs and starts it again: no questions, no windows.</summary>
     private async Task RunAutoInstallAsync(ServerRelease target, string serverDir)
     {
-        SetBusy(true);
+        SetBusy(true, "Automatic BDS update");
         _installStarted = false;
         var stopped = false;
         var installedVersion = InstalledText;

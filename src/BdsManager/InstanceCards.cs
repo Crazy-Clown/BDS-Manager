@@ -87,12 +87,18 @@ internal sealed class InstanceCards : Panel
     }
 }
 
-internal sealed class InstanceCard : Control
+internal sealed partial class InstanceCard : Control
 {
+    [System.Text.RegularExpressions.GeneratedRegex(@"\s*\([^()]*\)")]
+    private static partial System.Text.RegularExpressions.Regex Brackets();
+
     public const int CardHeight = 98;
     private const TextFormatFlags Line = TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis | TextFormatFlags.VerticalCenter;
     private InstanceInfo? _info;
     private bool _hover;
+    private readonly ToolTip _tip = Ore.NewToolTip();
+    private readonly List<(Rectangle Area, string Text)> _cut = []; // texts that didn't fit, as painted last
+    private string? _tipText;
 
     /// <summary>It is the one the pages show. A click on any other card switches to that.</summary>
     public bool IsOpen => _info?.IsOpen == true;
@@ -166,7 +172,69 @@ internal sealed class InstanceCard : Control
     }
 
     protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); base.OnMouseEnter(e); }
-    protected override void OnMouseLeave(EventArgs e) { _hover = false; Invalidate(); base.OnMouseLeave(e); }
+
+    protected override void OnMouseLeave(EventArgs e)
+    {
+        _hover = false;
+        Tip(null);
+        Invalidate();
+        base.OnMouseLeave(e);
+    }
+
+    /// <summary>A text that is cut off is shown whole while the mouse rests on it.</summary>
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        Tip(_cut.FirstOrDefault(c => c.Area.Contains(e.Location)).Text);
+        base.OnMouseMove(e);
+    }
+
+    private void Tip(string? text)
+    {
+        if (text == _tipText) return;
+        _tipText = text;
+        _tip.SetToolTip(this, text);
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) _tip.Dispose();
+        base.Dispose(disposing);
+    }
+
+    private static int WidthOf(string text, Font font) => TextRenderer.MeasureText(text, font, Size.Empty, TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix).Width;
+
+    /// <summary>
+    /// The widths of the columns: each gets what its title and value need, and what is left over is shared out. If there isn't
+    /// room for all, the short ones still get theirs, and the long ones share the rest.
+    /// </summary>
+    internal static int[] ColumnWidths(IReadOnlyList<(int Need, int Share)> columns, int width)
+    {
+        var widths = new int[columns.Count];
+        var total = columns.Sum(c => c.Need);
+        if (total <= width)
+        {
+            var extra = width - total;
+            var shares = Math.Max(1, columns.Sum(c => c.Share));
+            for (var i = 0; i < columns.Count; i++) widths[i] = columns[i].Need + extra * columns[i].Share / shares;
+            return widths;
+        }
+        var left = width;
+        var open = Enumerable.Range(0, columns.Count).OrderBy(i => columns[i].Need).ToList();
+        while (open.Count > 0)
+        {
+            var fair = left / open.Count;
+            var i = open[0];
+            if (columns[i].Need > fair)
+            {
+                foreach (var j in open) widths[j] = fair;
+                break;
+            }
+            widths[i] = columns[i].Need;
+            left -= columns[i].Need;
+            open.RemoveAt(0);
+        }
+        return widths;
+    }
 
     protected override void OnPaint(PaintEventArgs e)
     {
@@ -190,21 +258,37 @@ internal sealed class InstanceCard : Control
         }
         var x = U(42);
         var nameWidth = Math.Min(TextRenderer.MeasureText(info.Name, Ore.Heading, Size.Empty, TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix).Width + U(2), Math.Max(U(80), Math.Max((right - x) / 2, info.IsOpen ? right - x - U(8) - Chip.WidthOf(CurrentText, U, Ore.Body) : 0)));
-        Ore.DrawText(g, info.Name, Ore.Heading, new Rectangle(x, U(10), nameWidth, U(28)), Ore.Text, Line);
+        _cut.Clear();
+        var nameArea = new Rectangle(x, U(10), nameWidth, U(28));
+        Ore.DrawText(g, info.Name, Ore.Heading, nameArea, Ore.Text, Line);
         x += nameWidth + U(8);
         if (info.IsOpen) x = Chip.Paint(g, CurrentText, Ore.PanelLight, Color.White, x, U(15), right, U, Ore.Body) + U(6);
-        foreach (var tag in info.Instance.Tags) x = Chip.Paint(g, tag, Ore.Panel, Ore.Muted, x, U(15), right, U) + U(6);
+        var hidden = false;
+        foreach (var tag in info.Instance.Tags)
+        {
+            var end = Chip.Paint(g, tag, Ore.Panel, Ore.Muted, x, U(15), right, U);
+            hidden |= end == x;
+            x = end + U(6);
+        }
+        if (hidden || WidthOf(info.Name, Ore.Heading) > nameWidth)
+            _cut.Add((new Rectangle(nameArea.X, nameArea.Y, Math.Max(nameArea.Width, right - nameArea.X), nameArea.Height),
+                hidden ? info.Name + "\n" + string.Join("  ·  ", info.Instance.Tags) : info.Name));
 
         // State, world and ports below it, each under its name.
         x = U(12);
         var state = info.Players is { } players && info.Running ? $"{info.State}  ·  {T($"Players: {players}")}" : info.State;
         var columns = new[] { (T("Status"), state, info.StateColour, 48), (T("World"), info.World, Ore.Text, 20), ("TCP", info.Tcp, Ore.Text, 11), ("UDP", info.Udp, Ore.Text, 21) };
-        var width = edge - x;
-        foreach (var (title, value, colour, share) in columns)
+        var widths = ColumnWidths([.. columns.Select(c => (Math.Max(WidthOf(c.Item1, Ore.Label), WidthOf(c.Item2, Ore.BodyBold)) + U(12), c.Item4))], edge - x);
+        for (var i = 0; i < columns.Length; i++)
         {
-            var w = width * share / 100;
+            var (title, value, colour, _) = columns[i];
+            var w = widths[i];
+            var shown = value;
+            // A state that is too long loses what is in brackets first, such as the number of the process: the players are worth more.
+            if (WidthOf(shown, Ore.BodyBold) > w - U(8) && Brackets().Replace(shown, "") is var shorter && shorter != shown) shown = shorter;
             Ore.DrawText(g, title, Ore.Label, new Rectangle(x, U(48), w - U(8), U(18)), Ore.Muted, Line);
-            Ore.DrawText(g, value, Ore.BodyBold, new Rectangle(x, U(66), w - U(8), U(22)), colour, Line);
+            Ore.DrawText(g, shown, Ore.BodyBold, new Rectangle(x, U(66), w - U(8), U(22)), colour, Line);
+            if (WidthOf(value, Ore.BodyBold) > w - U(8) || WidthOf(title, Ore.Label) > w - U(8)) _cut.Add((new Rectangle(x, U(46), w, U(44)), $"{title}: {value}"));
             x += w;
         }
     }

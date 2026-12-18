@@ -42,6 +42,14 @@ public sealed partial class MainForm
     private Control? _backupFilterRow;
     private Control? _backupBottomRow;
 
+    private readonly OreCheckBox _backupsOnBox = KeepRunningSwitch(T("World backups on"));
+    private readonly List<Control> _backupSettingRows = [];
+    private readonly Label _backupsOffNote = new()
+    {
+        AutoSize = true, ForeColor = Ore.Muted, MaximumSize = new Size(820, 0), Margin = new Padding(3, 4, 3, 3),
+        Text = T("While world backups are off, nothing is backed up, and the saved backups below can't be restored, imported, exported or deleted. They are all kept, with your settings, for when you turn backups on again."),
+    };
+    private OreSection? _strategiesSection;
     private readonly OreCheckBox _backupNetworkBox = KeepRunningSwitch(T("Include network settings (ports, public IP, network interface)"));
 
     /// <summary>What goes into a backup of the instance at hand, if the user wants that.</summary>
@@ -53,6 +61,19 @@ public sealed partial class MainForm
     {
         var grid = Grid(1);
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); // the folder row fits the group's width
+        grid.Controls.Add(Row(_backupsOnBox));
+        grid.Controls.Add(_backupsOffNote);
+        _backupsOnBox.Checked = _main.BackupsOn;
+        _backupsOnBox.CheckedChanged += (_, _) => For(null, () =>
+        {
+            if (_main.BackupsOn == _backupsOnBox.Checked) return;
+            _main.BackupsOn = _backupsOnBox.Checked;
+            SaveSettings();
+            Log(_main.BackupsOn ? "World backups are on: each instance is backed up as its strategy says." : "World backups are off for all instances: no backup is made by itself.");
+            foreach (var run in _runs.Values) For(run, () => { if (run.Server.IsRunning) ApplyBackupSchedule(); }); // starts or stops counting
+            ApplyBackupsOn();
+            ShowStrategies();
+        });
 
         var folderRow = Grid(4);
         folderRow.Margin = Padding.Empty;
@@ -68,10 +89,14 @@ public sealed partial class MainForm
         folderRow.Controls.Add(_changeBackupFolderButton, 2, 0);
         folderRow.Controls.Add(_openBackupFolderButton, 3, 0);
         grid.Controls.Add(folderRow);
+        _backupSettingRows.Add(folderRow);
 
-        grid.Controls.Add(BuildDefaultStrategyRow());
+        var strategyRow = BuildDefaultStrategyRow();
+        var networkRow = Row(_backupNetworkBox);
+        grid.Controls.Add(strategyRow);
         grid.Controls.Add(_defaultStrategyNote);
-        grid.Controls.Add(Row(_backupNetworkBox));
+        grid.Controls.Add(networkRow);
+        _backupSettingRows.AddRange([strategyRow, _defaultStrategyNote, networkRow]);
         _backupNetworkBox.Checked = _main.BackupNetworkSettings;
         _backupNetworkBox.CheckedChanged += (_, _) => For(null, () =>
         {
@@ -79,7 +104,7 @@ public sealed partial class MainForm
             SaveSettings();
             Log(_backupNetworkBox.Checked ? "New world backups include the network settings of their instance, and restoring one offers to bring them back." : "World backups don't include the network settings of the instances any more.");
         });
-        grid.Controls.Add(new Label
+        var about = new Label
         {
             AutoSize = true,
             ForeColor = Ore.Muted,
@@ -87,11 +112,27 @@ public sealed partial class MainForm
             Margin = new Padding(3, 6, 3, 3),
             Text = T("A world's first backup is a full ZIP, the locked master; incremental backups then store only the files that " +
                      "changed. Backups include the server's settings files, and are taken live while BDS Manager runs the server."),
-        });
+        };
+        grid.Controls.Add(about);
+        _backupSettingRows.Add(about);
 
         _changeBackupFolderButton.Click += (_, _) => ChooseBackupFolder();
         _openBackupFolderButton.Click += (_, _) => OpenBackupFolder();
         return WithPicture(Group(T("Backup settings"), grid), OreIcons.Settings);
+    }
+
+    /// <summary>
+    /// While world backups are off, only the switch is shown, as on the Server Metrics page: their settings and the strategies
+    /// are folded away. The saved backups can still be restored.
+    /// </summary>
+    private void ApplyBackupsOn()
+    {
+        var on = _main.BackupsOn;
+        foreach (var row in _backupSettingRows) row.Visible = on;
+        _backupsOffNote.Visible = !on;
+        if (_strategiesSection != null) _strategiesSection.Visible = on;
+        UpdateBackupButtons();
+        UpdateWorldButtons();
     }
 
     /// <summary>The Backups page: settings at the top, and the backup list filling the rest of the page.</summary>
@@ -105,7 +146,8 @@ public sealed partial class MainForm
         stack.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         var settings = BuildBackupGroup();
         stack.Controls.Add(settings, 0, 0);
-        var strategies = BuildStrategiesGroup();
+        var strategies = _strategiesSection = BuildStrategiesGroup();
+        ApplyBackupsOn();
         stack.Controls.Add(strategies, 0, 1);
         stack.Controls.Add(BuildBackupListGroup(), 0, 2);
         page.Controls.Add(stack);
@@ -120,7 +162,7 @@ public sealed partial class MainForm
             var caption = listGroup.Height - listGroup.DisplayRectangle.Height; // the group's title and padding
             var wanted = page.Padding.Vertical +
                          settings.Height + settings.Margin.Vertical +
-                         strategies.Height + strategies.Margin.Vertical +
+                         (strategies.Visible ? strategies.Height + strategies.Margin.Vertical : 0) +
                          listGroup.Margin.Vertical + caption +
                          top.Height + top.Margin.Vertical +
                          _backupList.Parent!.MinimumSize.Height + _backupList.Parent.Margin.Vertical +
@@ -130,6 +172,7 @@ public sealed partial class MainForm
         }
         settings.SizeChanged += (_, _) => KeepRoomForList();
         strategies.SizeChanged += (_, _) => KeepRoomForList();
+        strategies.VisibleChanged += (_, _) => KeepRoomForList();
         _backupBottomRow!.SizeChanged += (_, _) => KeepRoomForList();
         page.HandleCreated += (_, _) => KeepRoomForList();
         page.DpiChangedAfterParent += (_, _) => KeepRoomForList();
@@ -287,6 +330,13 @@ public sealed partial class MainForm
     {
         // Scheduled backups only run while BDS Manager is running the server; otherwise the world isn't changing.
         if (scheduled && !_server.IsRunning) return;
+        if (StrategyHere.Off)
+        {
+            var strategy = StrategyHere.Name;
+            Log($"No backup was made: \"{HereName}\" uses the backup strategy \"{strategy}\", which makes no backups.");
+            if (!scheduled) Info(T($"No backup was made: \"{HereName}\" uses the backup strategy \"{strategy}\", which makes no backups. Choose another strategy for it on the Backups page to back it up."));
+            return;
+        }
         if (_busy)
         {
             if (scheduled) Log("Scheduled backup skipped: another task is in progress.");
@@ -360,7 +410,7 @@ public sealed partial class MainForm
         string? saved = null;
         var kind = (hasFull && incremental ? T("Incremental backup") : T("Full backup")) + (scheduled ? "  ·  " + T("scheduled") : "") + (running ? "  ·  " + T("while the server runs") : "");
         var progress = AddActiveBackup(world, kind, scheduled, cancel.Cancel);
-        SetBusy(true);
+        SetBusy(true, scheduled ? "Scheduled world backup" : "World backup");
         Log(running ? $"Backing up \"{world}\" live…" : $"Backing up \"{world}\"…");
         try
         {
@@ -539,7 +589,7 @@ public sealed partial class MainForm
         _backupList.EndUpdate();
 
         _backupListEmpty.Text = _backups.Count == 0
-            ? T("No backups yet. Use Back Up Now, or turn on automatic backups.")
+            ? T("No backups yet. Use Backup now, or turn on automatic backups.")
             : T($"{_backupList.Items.Count} backup(s) shown. Double-click one to restore it; Ctrl+click or Shift+click to select several.");
         UpdateBackupButtons();
     }
@@ -560,6 +610,11 @@ public sealed partial class MainForm
         menu.Items.AddRange([restore, show, export, import, line, delete]);
         menu.Opening += (_, e) =>
         {
+            if (!_main.BackupsOn)
+            {
+                e.Cancel = true; // no menu while world backups are off
+                return;
+            }
             // Right-clicking a row that isn't selected selects just that row, so the menu acts on the row under the
             // mouse; right-clicking inside a multiple selection keeps it.
             var at = _backupList.PointToClient(Cursor.Position);
@@ -592,12 +647,13 @@ public sealed partial class MainForm
     {
         var selected = SelectedBackups;
         var (count, busy) = (selected.Count, selected.Any(b => RunOf(b.Instance).Busy));
-        _restoreBackupButton.Enabled = count == 1 && !busy && Directory.Exists(selected[0].Instance.Folder);
-        _showBackupButton.Enabled = count == 1;
-        _deleteBackupButton.Enabled = count > 0 && !busy;
+        var on = _main.BackupsOn; // while world backups are off, nothing can be done with them
+        _restoreBackupButton.Enabled = on && count == 1 && !busy && Directory.Exists(selected[0].Instance.Folder);
+        _showBackupButton.Enabled = on && count == 1;
+        _deleteBackupButton.Enabled = on && count > 0 && !busy;
         _deleteBackupButton.Text = count > 1 ? T($"Delete {count} Backups…") : T("Delete Backup…");
-        _importBackupsButton.Enabled = !AnyBusy && AllInstances.Count > 0;
-        _exportBackupsButton.Enabled = !AnyBusy && _backups.Count > 0;
+        _importBackupsButton.Enabled = on && !AnyBusy && AllInstances.Count > 0;
+        _exportBackupsButton.Enabled = on && !AnyBusy && _backups.Count > 0;
     }
 
     private void ShowSelectedBackup()
@@ -754,7 +810,7 @@ public sealed partial class MainForm
             }
         }
 
-        SetBusy(true);
+        SetBusy(true, "Restore world backup");
         var stopped = false;
         RestoreResult result;
         try

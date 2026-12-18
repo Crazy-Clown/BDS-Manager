@@ -73,7 +73,7 @@ public sealed partial class MainForm
             await RefreshAboutSlowAsync(forcePublicIp: true);
         };
         _aboutCopyButton.Click += (_, _) => CopyAboutDetails();
-        _aboutOpenLogsButton.Click += (_, _) => OpenLogsFolder();
+        _aboutOpenLogsButton.Click += (_, _) => OpenLogsRoot(); // both the logs of the instances and that of BDS Manager
         _tabs.SelectedIndexChanged += async (_, _) =>
         {
             var shown = _tabs.SelectedTab == _aboutTab;

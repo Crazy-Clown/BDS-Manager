@@ -187,6 +187,21 @@ public sealed class PlayerHistoryTests : IDisposable
     }
 
     [Fact]
+    public void Player_events_are_the_joins_leaves_and_kicks()
+    {
+        string[] lines =
+        [
+            "[2026-12-13 10:00:01:000 INFO] Player connected: Steve, xuid: 2535400000000001",
+            "[2026-12-13 10:00:02:000 INFO] Player Spawned: Steve xuid: 2535400000000001, pfid: 1",
+            "[2026-12-13 10:00:03:000 INFO] Running AutoCompaction...",
+            "[10:00:04] Kicked Steve: too loud (sent: kick Steve too loud)",
+            "[10:00:05] Backup made.",
+            "[2026-12-13 10:00:06:000 INFO] Player disconnected: Steve, xuid: 2535400000000001, pfid: 1",
+        ];
+        Assert.Equal([lines[0], lines[1], lines[3], lines[5]], LogFiles.Filter(lines, LogFilter.Players, ""));
+    }
+
+    [Fact]
     public void Only_daily_files_are_listed_also_while_one_is_written()
     {
         File.WriteAllText(Path.Combine(_folder, "notes.log"), "x");

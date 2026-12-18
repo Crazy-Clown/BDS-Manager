@@ -48,18 +48,19 @@ public sealed class NewInstanceWindowTests : IDisposable
     [Fact]
     public void The_bar_shows_the_progress_of_all_steps_together() => OreTests.OnUiThread(() =>
     {
-        using var window = Window(firewall: null); // without that step there are five
+        using var window = Window(firewall: null); // without that step there are six
         window.ShowProgress();
         var bar = All(window).OfType<SetupProgress>().Single();
         window.Begin(SetupStage.Download);
         window.Status("Downloading", marquee: false, 50);
-        Assert.Equal((10, "Step 1 of 5: Get the server"), (bar.Percent, bar.AccessibleName));
+        Assert.Equal((8, "Step 1 of 6: Get the server"), (bar.Percent, bar.AccessibleName));
         window.Status("Again", marquee: false, 0);
-        Assert.Equal(10, bar.Percent); // never back
+        Assert.Equal(8, bar.Percent); // never back
         window.End(SetupStage.Download, "");
         window.Begin(SetupStage.Install);
         window.Fail("No room", canGoBack: true);
-        Assert.Equal((20, "Stopped"), (bar.Percent, bar.AccessibleName));
+        Assert.InRange(bar.Percent, 16, 17); // one of six
+        Assert.Equal("Stopped", bar.AccessibleName);
         window.ShowProgress();
         Assert.Equal(0, bar.Percent);
     });
@@ -178,6 +179,35 @@ public sealed class NewInstanceWindowTests : IDisposable
     });
 
     [Fact]
+    public void Create_Instance_goes_back_to_an_allowlist_that_is_on_and_empty() => OreTests.OnUiThread(() =>
+    {
+        using var window = Window();
+        window.Opacity = 0;
+        window.Show();
+        All(window).OfType<OreCheckBox>().First(c => c.Text == "Only players on the allowlist can join").Checked = true;
+        var note = All(window).OfType<Label>().First(l => l.Text.StartsWith("Nobody can join while the allowlist is on and empty"));
+        Assert.False(note.Visible);
+
+        Button(window, "Create Instance").PerformClick();
+        Assert.Equal(DialogResult.None, window.DialogResult); // not created
+        Assert.True(Step(window, "Players").Open);
+        Assert.True(note.Visible);
+
+        All(window).OfType<OreCheckBox>().First(c => c.Text == "Only players on the allowlist can join").Checked = false;
+        Assert.False(note.Visible);
+        Button(window, "Create Instance").PerformClick();
+        Assert.Equal(DialogResult.OK, window.DialogResult);
+    });
+
+    [Fact]
+    public void Progress_has_a_Backups_step_of_its_own_unless_backups_are_off() => OreTests.OnUiThread(() =>
+    {
+        using var window = Window();
+        Assert.Equal("Players and Permissions", Stage(window, "Players and Permissions").Title);
+        Assert.Equal("Backups", Stage(window, "Backups").Title);
+    });
+
+    [Fact]
     public void Backups_use_a_strategy_of_the_list_or_one_of_their_own() => OreTests.OnUiThread(() =>
     {
         using var window = Window();
@@ -191,6 +221,23 @@ public sealed class NewInstanceWindowTests : IDisposable
         Assert.Null(plan.Strategy);
         Assert.Equal((15, 5, true, true), (plan.OwnStrategy!.Minutes, plan.OwnStrategy.Keep, plan.OwnStrategy.Automatic, plan.OwnStrategy.Incremental));
         Assert.NotEqual("Nightly", plan.OwnStrategy.Name);
+        Assert.False(plan.OwnDefault);
+
+        var name = Named<OreTextBox>(window, "Strategy name");
+        name.Text = "nightly"; // taken
+        Assert.Equal(SetupState.Problem, Step(window, "Backups").State);
+        Assert.False(Button(window, "Create Instance").Enabled);
+        name.Text = "Weekend";
+        All(window).OfType<OreCheckBox>().First(c => c.Text == "Make it the default strategy").Checked = true;
+        plan = window.Plan();
+        Assert.Equal(("Weekend", true), (plan.OwnStrategy!.Name, plan.OwnDefault));
+        Assert.Contains("New default strategy \"Weekend\"", Step(window, "Backups").Summary);
+
+        name.Text = ""; // a default one needs a name of its own
+        Assert.Equal(SetupState.Problem, Step(window, "Backups").State);
+        Assert.False(Button(window, "Create Instance").Enabled);
+        All(window).OfType<OreCheckBox>().First(c => c.Text == "Make it the default strategy").Checked = false;
+        Assert.True(Button(window, "Create Instance").Enabled); // without, it gets the name of the instance
     });
 
     [Fact]

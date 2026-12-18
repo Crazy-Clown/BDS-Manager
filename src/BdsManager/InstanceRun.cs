@@ -33,6 +33,9 @@ internal sealed class InstanceRun(Instance? instance) : IDisposable
 
     public bool VersionLookedUp { get; set; }      // the version of a server that was never opened
     public bool Busy { get; set; }
+
+    /// <summary>The process in the log of BDS Manager itself (AppLog) that keeps it busy, if it has one.</summary>
+    public int? AppProcess { get; set; }
     public BackupActivity? Backup { get; set; }    // the backup that keeps it busy; others can be opened meanwhile
     public bool StartChecking { get; set; }        // the firewall is checked before a start
     public bool RunningOnce { get; set; }          // the server runs only to create its files

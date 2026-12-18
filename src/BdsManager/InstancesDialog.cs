@@ -16,7 +16,9 @@ internal sealed record InstanceRow(string Name, string Folder, bool Preview, str
     public Color StateColour { get; init; } = Ore.Text;
     public string Tcp { get; init; } = "";
     public string Udp { get; init; } = "";
-    public int? Process { get; init; }
+    public string World { get; init; } = "";       // the world it runs, or the one it starts with
+    public bool CanStart { get; init; }
+    public bool CanStop { get; init; }
 }
 
 /// <summary>
@@ -55,6 +57,11 @@ internal sealed class InstancesDialog : OreForm
     public Action<InstanceRow, int>? SetColour { private get; init; }
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
     public Action<InstanceRow, List<string>>? SetTags { private get; init; }
+    /// <summary>Starts or stops the server of an instance, while the window stays open.</summary>
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public Action<InstanceRow>? StartServer { private get; init; }
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public Action<InstanceRow>? StopServer { private get; init; }
 
     /// <summary>What to do with <see cref="ChosenFolder"/>.</summary>
     public Choice Action { get; private set; }
@@ -109,17 +116,17 @@ internal sealed class InstancesDialog : OreForm
         _list.Columns.Add(T("Instance Name"), 200);
         _list.Columns.Add(T("Labels"), 120);
         _list.Columns.Add(T("Status"), 100);
+        _list.Columns.Add(T("World"), 150);
         if (manage)
         {
             _list.Columns.Add(T("TCP port"), 80);
             _list.Columns.Add(T("UDP ports"), 110);
-            _list.Columns.Add(T("Process"), 150);
         }
         _list.Columns.Add(T("Release"), 100);
         _list.Columns.Add(T("Server version"), 160);
         _sizeColumn = _list.Columns.Add(T("Size"), 100).Index;
         if (!manage) _list.Columns.Add(T("Created"), 150);
-        _list.Columns.Add(manage ? T("Server program") : T("Folder"), 340);
+        _list.Columns.Add(manage ? T("Running Process Location") : T("Folder"), 340);
         _list.ColourClicked += (item, at) =>
         {
             if (item.Tag is InstanceRow row) ColourPalette.Open(_list, row.ColourNumber, colour => { SetColour?.Invoke(row, colour); Reload(); }, at);
@@ -232,8 +239,8 @@ internal sealed class InstancesDialog : OreForm
     {
         var valid = Instances.HasServer(row.Folder);
         var name = row.Loaded ? T($"{row.Name} (open now)") : row.Name;
-        List<string> cells = [name, InstanceTags.Join(row.Tags), !valid ? T("Missing") : !_manage ? row.Running ? T("Running") : T("Offline") : row.State];
-        if (_manage) cells.AddRange([row.Tcp, row.Udp, row.Process is { } id ? $"{ServerInstaller.ServerExe} ({id})" : "—"]);
+        List<string> cells = [name, InstanceTags.Join(row.Tags), !valid ? T("Missing") : !_manage ? row.Running ? T("Running") : T("Offline") : row.State, row.World];
+        if (_manage) cells.AddRange([row.Tcp, row.Udp]);
         cells.AddRange([row.Preview ? T("Preview (beta)") : T("Official"), VersionText(row, valid), SizeText(row)]);
         if (!_manage) cells.Add(row.Created?.ToString("g", CultureInfo.CurrentCulture) ?? "—");
         cells.Add(_manage ? Path.Combine(row.Folder, ServerInstaller.ServerExe) : row.Folder);
@@ -281,6 +288,7 @@ internal sealed class InstancesDialog : OreForm
         if (colour == Ore.Red) return;
         item.SubItems[1].ForeColor = Ore.Muted;
         item.SubItems[2].ForeColor = row.Running || _manage ? row.Running && !_manage ? Ore.Green : row.StateColour : Ore.Muted;
+        item.SubItems[3].ForeColor = row.Running ? Ore.Text : Ore.Muted; // only the world a server runs stands out
     }
 
     private void Fill(string? select)
@@ -419,6 +427,9 @@ internal sealed class InstancesDialog : OreForm
     private void BuildMenu()
     {
         var open = new ToolStripMenuItem(_manage ? T("Open") : T("Open Instance"), null, (_, _) => OpenSelected()) { Font = new Font(_menu.Font, FontStyle.Bold) };
+        var start = new ToolStripMenuItem(T("Start Server"), null, (_, _) => { if (Selected is { } row) StartServer?.Invoke(row); });
+        var stop = new ToolStripMenuItem(T("Stop Server"), null, (_, _) => { if (Selected is { } row) StopServer?.Invoke(row); });
+        var running = new ToolStripSeparator();
         var locate = new ToolStripMenuItem(T("Locate…"), null, (_, _) => LocateSelected());
         var show = new ToolStripMenuItem(T("Open Folder"), null, (_, _) =>
         {
@@ -440,7 +451,7 @@ internal sealed class InstancesDialog : OreForm
         var create = new ToolStripMenuItem(T("New Instance…"), null, (_, _) => Finish(Choice.New, ""));
         var find = new ToolStripMenuItem(T("Open Instance…"), null, (_, _) => BrowseExe()); // one that isn't in the list
         var line = new ToolStripSeparator();
-        _menu.Items.AddRange([open, locate, show, copy, change, rename, labels, network, duplicate, delete, line, create, find]);
+        _menu.Items.AddRange([open, start, stop, running, locate, show, copy, change, rename, labels, network, duplicate, delete, line, create, find]);
         var clicked = false; // otherwise it was opened with the menu key, for the selected instance
         _list.MouseDown += (_, e) => clicked = e.Button == MouseButtons.Right;
         _menu.Opening += (_, _) =>
@@ -455,6 +466,12 @@ internal sealed class InstancesDialog : OreForm
             network.Enabled = _network.Enabled;
             duplicate.Enabled = _duplicate.Enabled;
             find.Visible = row == null;
+            start.Visible = stop.Visible = running.Visible = row != null && _manage && StartServer != null;
+            if (row != null)
+            {
+                start.Enabled = row.CanStart;
+                stop.Enabled = row.CanStop;
+            }
             locate.Visible = row != null && !Instances.HasServer(row.Folder);
             if (row == null) return;
             open.Enabled = _open.Enabled;

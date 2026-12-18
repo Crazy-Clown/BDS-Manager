@@ -716,7 +716,7 @@ public sealed partial class MainForm
                 Log($"The server of \"{name}\" needs a restart to {purpose}.");
                 return;
             }
-            SetBusy(true);
+            SetBusy(true, "Restart server for new network settings");
             try
             {
                 if (!await StopServerAsync(T($"Restarting the server to {purpose}"))) return;

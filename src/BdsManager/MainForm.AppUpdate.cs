@@ -187,7 +187,7 @@ public sealed partial class MainForm
         if (Prompt.Show(this, page, general: true) != update || AnyBusy) return;
 
         _appUpdateInstalling = true;
-        SetBusy(true);
+        SetBusy(true, "Update BDS Manager");
         RefreshAppUpdate();
         List<InstanceRun> stopped = [];
         string? problem = null;

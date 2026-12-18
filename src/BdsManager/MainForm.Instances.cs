@@ -28,6 +28,13 @@ public sealed partial class MainForm
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { log.Add($"The list of instances could not be saved: {ex.Message}"); }
         if (_main.BackupStrategies is not { Count: > 0 }) _main.BackupStrategies = [BackupStrategies.From(_main, T("Normal"))];
+        if (!_main.NoBackupsOffered)
+        {
+            _main.NoBackupsOffered = true;
+            if (BackupStrategies.OfferNone(_main.BackupStrategies)) log.Add("The backup strategy \"No Backups\" was added: instances that use it are never backed up.");
+            try { _main.Save(); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { log.Add($"The settings could not be saved: {ex.Message}"); }
+        }
         return log;
     }
 
@@ -277,7 +284,7 @@ public sealed partial class MainForm
         var (tcpInUse, udpInUse) = PortsInUse();
         var others = AllInstances.Where(i => Instances.HasServer(i.Folder)).Select(i => (i.Name, Ports: For(RunOf(i), PortsHere))).ToList();
         var here = new NewInstanceSurroundings([.. AllInstances], AppSettings.InstancesDirectory, InterfaceChoices(), others,
-            InstancePorts.Of(new Dictionary<string, string>()).ForNew([.. others.Select(o => o.Ports)], tcpInUse, udpInUse), tcpInUse, OtherFirewall != null ? null : firewall, firewall ? null : FirewallNote(), SourceForNewAsync, Strategies);
+            InstancePorts.Of(new Dictionary<string, string>()).ForNew([.. others.Select(o => o.Ports)], tcpInUse, udpInUse), tcpInUse, OtherFirewall != null || !firewall ? null : true, null, SourceForNewAsync, Strategies) { BackupsOff = !_main.BackupsOn };
         var window = InColourOfNext(new NewInstanceWindow(here, _appIcon));
         return await ShowNewInstanceAsync(window);
     }
@@ -335,7 +342,20 @@ public sealed partial class MainForm
             SaveSettings();
             Log($"Added {plan.Players.Count} player(s) to the allowlist.");
         }
-        if (plan.OwnStrategy is { } own && BackupStrategies.Named(Strategies, own.Name) == null) Strategies.Add(own);
+        if (plan.OwnStrategy is { } own)
+        {
+            if (BackupStrategies.Named(Strategies, own.Name) is { } same) own = same; // made in the meantime: that one
+            else
+            {
+                Strategies.Add(own);
+                Log($"The backup strategy \"{own.Name}\" was saved: {own.Summary()}.");
+            }
+            if (plan.OwnDefault && Strategies[0] != own)
+            {
+                BackupStrategies.MakeDefault(Strategies, own);
+                StrategiesChanged($"\"{own.Name}\" is the default backup strategy now.");
+            }
+        }
         UseStrategy(made, plan.OwnStrategy?.Name ?? plan.Strategy);
         ReloadPlayersPanel();
     }
@@ -359,7 +379,7 @@ public sealed partial class MainForm
         bool switched = false, started = false;
         ServerRelease? installed = null;
         string? problem = null;
-        await RunUpdateOperationAsync(async () =>
+        await RunUpdateOperationAsync("Install BDS", async () =>
         {
             try
             {
@@ -457,7 +477,7 @@ public sealed partial class MainForm
         ApplyPlan(plan, made);
         var strategy = BackupStrategies.Of(Strategies, made);
         var count = plan.Players.Count;
-        window.End(SetupStage.Players, (count == 0 ? T("No players added") : count == 1 ? T("1 player added") : T($"{count} players added")) + "  ·  " + strategy.Name + ": " + strategy.Summary());
+        window.End(SetupStage.Players, (count == 0 ? T("No players added") : count == 1 ? T("1 player added") : T($"{count} players added")));
 
         window.Begin(SetupStage.World);
         var world = plan.World;
@@ -466,6 +486,12 @@ public sealed partial class MainForm
         else
             window.Warn(SetupStage.World, T("Not created yet"), started ? T($"The server creates the world \"{world}\" when you start it.")
                 : T($"The server couldn't be run in the background, so it creates the world \"{world}\" when you start it. The Console page says why."));
+
+        if (_main.BackupsOn)
+        {
+            window.Begin(SetupStage.Backups);
+            window.End(SetupStage.Backups, strategy.Name + ": " + strategy.Summary());
+        }
         return started;
     }
 
@@ -487,7 +513,7 @@ public sealed partial class MainForm
             DetectInstalledVersion(instance.Folder) ?? For(RunOf(instance), () => _settings.InstalledVersion), instance.Created, info.IsOpen)
         {
             Colour = info.Colour, ColourNumber = instance.Colour ?? -1, Tags = [.. instance.Tags], Running = info.Running, State = info.State, StateColour = info.StateColour,
-            Tcp = info.Tcp, Udp = info.Udp, Process = info.Process, Update = info.Update != null,
+            Tcp = info.Tcp, Udp = info.Udp, World = info.World, Update = info.Update != null, CanStart = info.CanStart, CanStop = info.CanStop,
         };
     }
 
@@ -508,6 +534,8 @@ public sealed partial class MainForm
             Refreshed = DescribeAll,
             SetColour = (row, colour) => { if (Instances.Find(AllInstances, row.Folder) is { } instance) SetInstanceColour(instance, colour); },
             SetTags = (row, tags) => { if (Instances.Find(AllInstances, row.Folder) is { } instance) SetInstanceTags(instance, tags); },
+            StartServer = async row => { if (Instances.Find(AllInstances, row.Folder) is { } instance) await ForAsync(RunOf(instance), StartChosenWorldAsync); },
+            StopServer = async row => { if (Instances.Find(AllInstances, row.Folder) is { } instance) await ForAsync(RunOf(instance), () => StopServerAsync()); },
         }, OreIcons.Instances);
     }
 
@@ -713,7 +741,7 @@ public sealed partial class MainForm
         BackupProgressForm? window = null;
         var restart = false;
         string? problem = null;
-        SetBusy(true);
+        SetBusy(true, "Duplicate instance");
         try
         {
             SetStatus(T($"Duplicating the instance \"{name}\""), marquee: true);
@@ -798,8 +826,15 @@ public sealed partial class MainForm
             run.Server.IsRunning ? [.. run.Players.OnlineNames] : [], missing, files != null, worlds, staying,
             _instanceSizes.TryGetValue(folder, out var size) ? size : null, HasRecycleBin(folder),
             backups, backedUp, HasRecycleBin(BackupLocation),
-            InstanceLogs.ArchiveFor(_activityLog.Directory, instance.Name), AllInstances.Count == 1, InstanceColours.Of(instance), () => FirewallRulesToRemoveAsync(instance));
+            InstanceLogs.ArchiveFor(_activityLog.Directory, instance.Name), AllInstances.Count == 1, InstanceColours.Of(instance), () => FirewallRulesToRemoveAsync(instance)) { BackupsOff = !_main.BackupsOn, FirewallOff = !UsesFirewall, Next = instance == _main.CurrentInstance ? NewestOtherInstance(instance)?.Name : null };
     }
+
+    /// <summary>The instance opened when the open one is deleted: the newest of the others whose server is there.</summary>
+    private Instance? NewestOtherInstance(Instance? deleted) =>
+        AllInstances.Select((instance, index) => (instance, index))
+            .Where(i => i.instance != deleted && Instances.HasServer(i.instance.Folder))
+            .OrderByDescending(i => i.instance.Created ?? DateTime.MinValue).ThenByDescending(i => i.index)
+            .Select(i => i.instance).FirstOrDefault();
 
     /// <summary>The folder with the backups of only this instance; null if there is none.</summary>
     private string? OwnBackupsOf(Instance instance)
@@ -834,6 +869,8 @@ public sealed partial class MainForm
             {
                 await ForAsync(RunOf(instance), () => DeleteThisInstanceAsync(instance, plan, window, facts));
                 TidyRuns();
+                // An instance is always open: after the open one, the newest of the others.
+                if (_main.CurrentInstance == null && NewestOtherInstance(null) is { } next) UseServerFolder(next.Folder);
                 ShowInstance();
             },
         }, OreIcons.Instances, [InstanceColours.Of(instance)], [(instance.Name, InstanceColours.Of(instance))]))
@@ -854,7 +891,7 @@ public sealed partial class MainForm
             window.ShowChoices();
             return;
         }
-        SetBusy(true);
+        SetBusy(true, "Delete instance");
         var gone = folder;
         try
         {

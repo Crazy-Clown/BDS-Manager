@@ -35,7 +35,7 @@ public sealed partial class MainForm
     private async Task RestartServerAsync(IReadOnlyCollection<string>? alreadyWarnedAbout)
     {
         if (!_server.IsRunning || _server.IsStopping || _busy || _startChecking) return;
-        SetBusy(true);
+        SetBusy(true, "Restart server");
         bool stopped;
         try { stopped = await StopServerAsync(T("Restarting the server"), alreadyWarnedAbout); }
         finally { SetBusy(false); }
@@ -180,6 +180,7 @@ public sealed partial class MainForm
         }
         if (before.Count == 0) before = [.. AllInstances.Where(i => For(RunOf(i), () => _settings.RestartAfterCrash))];
         if (before.Count == 0) Log("No server was started: none has Auto start on (see Server Actions).");
+        _appLog.Info(before.Count == 0 ? "Auto start: no server has Auto start on" : $"Auto start: starting {before.Count} server(s)");
         foreach (var each in before) For(RunOf(each), () => StartServer(interactive: false));
     }
 
@@ -298,9 +299,20 @@ public sealed partial class MainForm
         _scene.Day = run.Server is { IsRunning: true, HasStarted: true, IsStopping: false } || run.External is { Id: not null };
 
         BuildMetricSections();
-        _actionsButton.Enabled = all.Count > 0;
+        ShowActionsButton(all.Count);
         _actionsPopup?.Show(all, _windowsStartBox.Checked);
         _stopAndQuitButton.Enabled = !AnyBusy;
+    }
+
+    /// <summary>The big button in the sidebar: Server Actions, or, while no instance is open, Create Instance (in green).</summary>
+    private void ShowActionsButton(int instances)
+    {
+        var none = _main.CurrentInstance == null;
+        var (text, name) = none ? (T("CREATE INSTANCE"), T("Create Instance")) : (T("SERVER ACTIONS"), T("Server Actions"));
+        if (_actionsButton.Text != text) (_actionsButton.Text, _actionsButton.AccessibleName) = (text, name);
+        var kind = none ? ButtonKind.Primary : ButtonKind.Caution;
+        if (_actionsButton.Kind != kind) _actionsButton.Kind = kind;
+        _actionsButton.Enabled = none || instances > 0;
     }
 
     private static string ShortState(InstanceRun run, InstanceInfo info) =>
@@ -309,8 +321,9 @@ public sealed partial class MainForm
     // ───────────────────────────── Ports at the start ─────────────────────────────
 
     /// <summary>
-    /// Before a start: the ports must not be those of another server that runs. If they are, offers to change them to free
-    /// ones. A start nobody asked for goes ahead, with a line in the log.
+    /// Before a start: the ports must not be those of another server that runs, or of another program. If they are, the
+    /// instance gets ports of its own, free of all other instances too, so it never shares them (or firewall rules) again.
+    /// Nobody is asked: two servers can't share ports anyway.
     /// </summary>
     private bool PortsReadyForStart(bool interactive)
     {
@@ -323,30 +336,11 @@ public sealed partial class MainForm
         if (clashes.Count == 0 && !byProgram) return true;
         var lines = clashes.Select(c => $"\"{c.Name}\": {string.Join(", ", c.Ports)}").ToList();
         if (byProgram) lines.Add(T("Another program on this PC") + ": " + $"TCP {mine.Tcp}");
-        var listed = string.Join("\n", lines);
-        Log($"Ports also used by another running server or program: {listed.Replace("\n", "; ")}");
-        if (!interactive) return true;
-
-        // Free of the servers that are stopped too, or the same question comes when one of those starts.
-        var free = mine.FreeFrom(PortsOfOthers(), tcpInUse, udpInUse);
-        var changes = free.ChangesTo(KnownProperties());
-        var name = HereName;
-        var change = new TaskDialogButton(T("Change Ports and Start"));
-        var anyway = new TaskDialogButton(T("Start Anyway"));
-        var page = new TaskDialogPage
-        {
-            Heading = clashes.Count > 0 ? T($"\"{name}\" uses the same ports as another server that is running") : T($"The TCP port of \"{name}\" is in use by another program"),
-            Text = listed + "\n\n" + T($"Two servers can't share them. BDS Manager can change these settings of \"{name}\":") + "\n" + Describe(changes, "\n") + "\n\n" +
-                   T("Players then use the new ports, and your router needs a rule for them."),
-            Icon = TaskDialogIcon.Warning,
-            Buttons = { change, anyway, TaskDialogButton.Cancel },
-            DefaultButton = change,
-            AllowCancel = true,
-        };
-        ShowMainWindow();
-        var answer = Prompt.Show(this, page);
-        if (answer == anyway) return true;
-        return answer == change && ChangePorts(changes);
+        var listed = string.Join("; ", lines);
+        // Free of the servers that are stopped too, so this doesn't happen again when one of those starts.
+        var changes = mine.FreeFrom(PortsOfOthers(), tcpInUse, udpInUse).ChangesTo(KnownProperties());
+        Log($"Ports also used by another running server or program: {listed}. This instance gets ports of its own; players and router rules need the new ones.");
+        return ChangePorts(changes);
     }
 
     /// <summary>The ports of every instance except the one at hand. One that was removed from BDS Manager doesn't count.</summary>

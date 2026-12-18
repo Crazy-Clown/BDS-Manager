@@ -82,8 +82,8 @@ internal sealed class BackupStrategiesDialog : OreForm
         {
             var (name, minutes, keep) = (strategy.Name, strategy.Minutes, strategy.Keep);
             var users = string.Join(", ", _instances.Where(i => BackupStrategies.Of(_strategies, i) == strategy).Select(i => i.Name));
-            var item = new ListViewItem([strategy == _strategies[0] ? T($"{name} (default)") : name, strategy.Automatic ? T($"Every {minutes} minutes") : T("Off"),
-                T($"The newest {keep} of each world"), strategy.Incremental ? T("Incremental") : T("Full"), users.Length == 0 ? "—" : users]) { Tag = strategy };
+            var item = new ListViewItem([strategy == _strategies[0] ? T($"{name} (default)") : name, strategy.Off ? T("No backups") : strategy.Automatic ? T($"Every {minutes} minutes") : T("Off"),
+                strategy.Off ? "—" : T($"The newest {keep} of each world"), strategy.Off ? "—" : strategy.Incremental ? T("Incremental") : T("Full"), users.Length == 0 ? "—" : users]) { Tag = strategy };
             _list.Items.Add(item);
             if (strategy == select) item.Selected = item.Focused = true;
         }
@@ -153,6 +153,7 @@ internal sealed class BackupStrategiesDialog : OreForm
 internal sealed class BackupStrategyDialog : OreForm
 {
     private readonly OreTextBox _name = new() { Width = 320, MaxLength = BackupStrategies.MaxNameLength, AccessibleName = T("Name") };
+    private readonly OreCheckBox _off = new() { Text = T("No backups: the worlds of the instances that use it are never backed up"), AutoSize = true, Switch = true };
     private readonly OreCheckBox _automatic = new() { Text = T("Back up automatically every"), AutoSize = true, Switch = true };
     private readonly OreNumberBox _minutes = new() { Minimum = BackupStrategy.MinMinutes, Maximum = BackupStrategy.MaxMinutes, Increment = 5, Width = 120 };
     private readonly OreNumberBox _keep = new() { Minimum = 1, Maximum = BackupStrategy.MaxKeep, Width = 120 };
@@ -178,6 +179,7 @@ internal sealed class BackupStrategyDialog : OreForm
 
         var start = edit ?? new BackupStrategy { Automatic = true };
         _name.Text = start.Name;
+        _off.Checked = start.Off;
         _automatic.Checked = start.Automatic;
         _minutes.Value = start.Minutes;
         _keep.Value = start.Keep;
@@ -204,7 +206,7 @@ internal sealed class BackupStrategyDialog : OreForm
                 _name.Focus();
                 return;
             }
-            Strategy = new BackupStrategy { Name = name, Automatic = _automatic.Checked, Minutes = (int)_minutes.Value, Keep = (int)_keep.Value, Incremental = _incremental.Checked };
+            Strategy = new BackupStrategy { Name = name, Off = _off.Checked, Automatic = _automatic.Checked && !_off.Checked, Minutes = (int)_minutes.Value, Keep = (int)_keep.Value, Incremental = _incremental.Checked };
             DialogResult = DialogResult.OK;
         };
         var buttons = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = false, FlowDirection = FlowDirection.RightToLeft, Anchor = AnchorStyles.Right, Margin = new Padding(0, 10, 0, 0) };
@@ -217,16 +219,21 @@ internal sealed class BackupStrategyDialog : OreForm
             Text = T("A world's first backup is always a full one. Incremental backups are smaller and quicker, and BDS Manager puts them together with the full one when a world is restored."),
             AutoSize = true, ForeColor = Ore.Muted, MaximumSize = new Size(740, 0), Margin = new Padding(4, 6, 4, 4),
         };
-        foreach (var row in new Control[]
-                 {
-                     Line(Say(T("Name:")), _name), _problem, Line(_automatic, _minutes, Say(T("minutes while the server is running"))),
-                     Line(Say(T("Keep the newest")), _keep, Say(T("backups of each world"))), Line(_incremental, _full), note, buttons,
-                 })
+        Control[] settings = [Line(_automatic, _minutes, Say(T("minutes while the server is running"))), Line(Say(T("Keep the newest")), _keep, Say(T("backups of each world"))), Line(_incremental, _full), note];
+        Control[] rows = [Line(Say(T("Name:")), _name), _problem, Line(_off), .. settings, buttons];
+        foreach (var row in rows)
         {
             _grid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             _grid.Controls.Add(row);
         }
         Controls.Add(_grid);
+        void ShowOff()
+        {
+            // Without backups, the rest says nothing.
+            foreach (var row in settings) row.Visible = !_off.Checked;
+        }
+        _off.CheckedChanged += (_, _) => { ShowOff(); FitHeight(); };
+        ShowOff();
         AcceptButton = save;
         CancelButton = cancel;
         ActiveControl = _name;

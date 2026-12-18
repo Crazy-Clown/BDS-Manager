@@ -34,6 +34,8 @@ public sealed class AppSettings
         public DateTime? LastPublicIpCheck;
         public bool ShowPortsAtStart = true;
         public bool BackupNetworkSettings;
+        public bool BackupsOff;
+        public bool NoBackupsOffered;
         public bool? SeveralAdapters;
         public List<BackupStrategy>? BackupStrategies;
         public string? BackupsFolder;
@@ -288,6 +290,14 @@ public sealed class AppSettings
     /// <summary>World backups also have the network settings of their instance (see <see cref="InstanceNetwork"/>), and a restore offers to bring them back. Off by default.</summary>
     [AppWide]
     public bool BackupNetworkSettings { get => _wide.BackupNetworkSettings; set => _wide.BackupNetworkSettings = value; }
+
+    /// <summary>World backups are on, for all instances: on by default. While they are off, no backup is made by itself.</summary>
+    [AppWide]
+    public bool BackupsOn { get => !_wide.BackupsOff; set => _wide.BackupsOff = !value; }
+
+    /// <summary>The No Backups strategy was added to the list once. One the user deleted doesn't come back.</summary>
+    [AppWide]
+    public bool NoBackupsOffered { get => _wide.NoBackupsOffered; set => _wide.NoBackupsOffered = value; }
 
     /// <summary>Instances can have a network interface of their own. If not, all use the default one. Null until BDS Manager has settled it.</summary>
     [AppWide]
