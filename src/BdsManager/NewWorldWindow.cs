@@ -22,13 +22,13 @@ internal enum NewWorldUse { ListOnly, Start }
 internal sealed record NewWorldPlan(string Name, string Seed, IReadOnlyDictionary<string, string> Settings,
     IReadOnlyList<PlannedPlayer> Players, bool StartEmpty, NewWorldUse Use)
 {
-    public List<AllowlistEntry> Allowlist() => [.. Players.Select(p => new AllowlistEntry(p.Name, null, false))];
+    public List<AllowlistEntry> Allowlist() => [.. Players.Where(p => p.Allowlisted).Select(p => new AllowlistEntry(p.Name, p.Xuid, false))];
 
     /// <summary>Permissions other than the default one. They are set as soon as the player joins.</summary>
     public Dictionary<string, string?> Permissions()
     {
         var normal = Settings.GetValueOrDefault(NewWorldDialog.DefaultPermission, PlayerLists.Member);
-        return Players.Where(p => p.Permission != normal).ToDictionary(p => p.Name, p => (string?)p.Permission, StringComparer.OrdinalIgnoreCase);
+        return Players.Where(p => p.Permission != null && p.Permission != normal).ToDictionary(p => p.Name, p => (string?)p.Permission, StringComparer.OrdinalIgnoreCase);
     }
 }
 
@@ -64,7 +64,7 @@ internal sealed class NewWorldWindow : WizardWindow<NewWorldStage>
 
     private readonly SetupStep _worldStep = new(T("World"), OreIcons.Worlds, choices: true), _playersStep = new(T("Players"), OreIcons.Players, choices: true),
         _useStep = new(T("Load and start"), OreIcons.KeepRunning, choices: true);
-    private readonly OreButton _create = new() { Text = T("Create World"), AutoSize = true, Kind = ButtonKind.Primary };
+    private readonly OreButton _create = new() { Text = T("Create World"), OtherTexts = [T("Continue")], AutoSize = true, Kind = ButtonKind.Primary };
     private bool _building = true;
 
     /// <summary>Does what was chosen and tells this window how it goes.</summary>
@@ -77,7 +77,10 @@ internal sealed class NewWorldWindow : WizardWindow<NewWorldStage>
         var (count, permitted) = (facts.Listed.Count, facts.Permitted);
         _copyPlayers = Option(T($"Copy the current players ({count} on the allowlist, {permitted} with a permission)"));
         _start = Option(T("Load it and start server"));
-        _players = new PlannedPlayersBox { Already = () => OnTheList };
+        _players = new PlannedPlayersBox(() => _permission.SelectedItem)
+        {
+            Already = () => OnTheList, World = () => _name.Text, AllowList = () => _allowList.Checked, SetAllowList = on => _allowList.Checked = on,
+        };
         BuildWorld();
         BuildPlayers();
         BuildUse();
@@ -92,7 +95,11 @@ internal sealed class NewWorldWindow : WizardWindow<NewWorldStage>
             [NewWorldStage.Load] = _useStep,
             [NewWorldStage.Start] = _useStep,
         }, where, [], _create);
-        _create.Click += async (_, _) => await AcceptAsync();
+        _create.Click += async (_, _) =>
+        {
+            if (OpenStep is { } step && !Working) Continue(step);
+            else await AcceptAsync();
+        };
         ActiveControl = _create;
         ShowChoices();
     }
@@ -141,7 +148,15 @@ internal sealed class NewWorldWindow : WizardWindow<NewWorldStage>
     {
         _allowList.Checked = On(NewWorldDialog.AllowList);
         Choose(_permission, NewWorldDialog.DefaultPermission, PlayerLists.Member);
+        foreach (var option in _permission.Controls.OfType<RadioButton>()) option.CheckedChanged += (_, _) => _players.ShowAgain();
         Add(_playersStep, T("Allow list"), _allowList, _facts.OwnPlayers ? T("Only for this world: each world has its own allowlist and permissions.") : T("All worlds of this instance share the allowlist."));
+        // The import, as in the New Instance window: a switch, with its button beside it.
+        _playersStep.Body.Controls.Add(_players.ImportPanel);
+        _players.ImportChanged += () =>
+        {
+            Check();
+            FitHeight();
+        };
         Add(_playersStep, T("Default Player Permission"), _permission, T("What players can do unless they have a permission of their own."));
         _copyPlayers.Checked = true;
         if (_facts.OwnPlayers && _facts.Listed.Count + _facts.Permitted > 0)
@@ -149,7 +164,7 @@ internal sealed class NewWorldWindow : WizardWindow<NewWorldStage>
             Add(_playersStep, T("Players to start with"), _copyPlayers);
             _playersStep.Body.Controls.Add(_noPlayers);
         }
-        // Shown only while the allowlist is on.
+        // Always there, as in the New Instance window, so the players of an import can be seen and changed.
         _adding.Controls.Add(new Label { Text = T("Add players"), AutoSize = true, Font = Ore.Label, Margin = new Padding(3, 8, 3, 2), UseMnemonic = false });
         _adding.Controls.Add(_listed);
         _adding.Controls.Add(_players);
@@ -160,9 +175,11 @@ internal sealed class NewWorldWindow : WizardWindow<NewWorldStage>
         {
             Check();
             FitHeight();
-            if (_allowList.Checked) _players.FitColumns();
         };
     }
+
+    /// <summary>Makes the list of players what the import window had when its changes were applied.</summary>
+    internal void TakeImport(IReadOnlyList<PlannedPlayer> players, int nameless, bool allowList) => _players.TakeImport(players, nameless, allowList);
 
     private void BuildUse()
     {
@@ -196,7 +213,7 @@ internal sealed class NewWorldWindow : WizardWindow<NewWorldStage>
             [NewWorldDialog.ForceTexturePacks] = Bool(_forcePacks.Checked),
             [NewWorldDialog.ViewDistance] = $"{(int)_viewDistance.Value}",
             [NewWorldDialog.TickDistance] = $"{(int)_tickDistance.Value}",
-        }, _allowList.Checked ? [.. _players.Players] : [], StartEmpty, Use);
+        }, [.. _players.Players], StartEmpty, Use);
     }
 
     private string? NameProblem(string name)
@@ -217,19 +234,39 @@ internal sealed class NewWorldWindow : WizardWindow<NewWorldStage>
         Tell(_worldStep, NameProblem(_name.Text.Trim()) ?? WorldNames.ValidateSeed(_seed.Text.Trim()), string.Join(Dot, _name.Text.Trim(), Lang.Value(_gameMode.SelectedItem),
             Lang.Value(_difficulty.SelectedItem), _seed.Text.Trim() is { Length: > 0 } seed ? T("Seed") + $" {seed}" : T("Random seed")));
 
-        _adding.Visible = _allowList.Checked;
         var listed = PlayerLists.NameList(OnTheList, 8);
         _listed.Text = OnTheList.Count == 0 ? T("Nobody is on the allowlist yet.") : T($"On the allowlist already: {listed}");
-        var names = OnTheList.Concat(_players.Players.Select(p => p.Name)).ToList();
+        var names = OnTheList.Concat(_players.Players.Where(p => p.Allowlisted).Select(p => p.Name)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         var summary = (_allowList.Checked ? T("Only players on the allowlist can join") : T("Everyone can join")) + Dot + T("Default") + ": " + Lang.Value(_permission.SelectedItem);
-        if (_allowList.Checked && names.Count > 0) summary += Dot + PlayerLists.NameList(names, 3);
+        if (names.Count > 0 && (_allowList.Checked || _players.Players.Count > 0)) summary += Dot + PlayerLists.NameList(names, 3);
         Tell(_playersStep, null, summary, _allowList.Checked && names.Count == 0 ? T("The allowlist is on but empty, so nobody can join yet. Add players to it.") : null);
 
         if (Use == NewWorldUse.ListOnly) _useStep.Show(SetupState.Ready, _listOnly.Text);
         else if (_facts.Running) _useStep.Show(SetupState.Warning, T("The world will be prepared and started. A server is currently running and players will be disconnected."));
         else _useStep.Show(_facts.Clash != null ? SetupState.Warning : SetupState.Ready, _facts.Clash ?? T("The world will be prepared and started."));
 
-        _create.Enabled = _worldStep.State != SetupState.Problem;
+        ShowButton();
+    }
+
+    /// <summary>While a step is being edited the button is Continue: back to the list of all steps. Create World is there.</summary>
+    private void ShowButton()
+    {
+        var text = OpenStep != null ? T("Continue") : T("Create World");
+        if (_create.Text != text) _create.Text = text;
+        _create.Enabled = OpenStep != null || _worldStep.State != SetupState.Problem;
+    }
+
+    protected override void StepsToggled() => ShowButton();
+
+    /// <summary>As high as the New Instance window, whatever is open: a long step, such as Players with its list, is scrolled.</summary>
+    protected override int? FixedClientHeight => NewInstanceWindow.ClientHeight;
+
+    /// <summary>Closes the step that is being edited, so all the steps are in view again.</summary>
+    private void Continue(SetupStep step)
+    {
+        if (step == _playersStep && !_players.AddPending()) return; // a gamertag is typed, and something is wrong with it
+        Toggle(step);
+        ActiveControl = _create;
     }
 
     /// <summary>The list of steps, with everything as it was chosen.</summary>
@@ -245,7 +282,7 @@ internal sealed class NewWorldWindow : WizardWindow<NewWorldStage>
 
     protected override void Opened(SetupStep step)
     {
-        if (step == _playersStep && _allowList.Checked) _players.FitColumns(); // it has its width now
+        if (step == _playersStep) _players.FitColumns(); // it has its width now
         if (step == _worldStep) _name.SelectAll();
     }
 
@@ -270,7 +307,7 @@ internal sealed class NewWorldWindow : WizardWindow<NewWorldStage>
     private async Task AcceptAsync()
     {
         if (Working || Run == null) return;
-        if (_allowList.Checked && !_players.AddPending()) // typed, but not added yet
+        if (!_players.AddPending()) // typed, but not added yet
         {
             if (!_playersStep.Open) Toggle(_playersStep);
             return;

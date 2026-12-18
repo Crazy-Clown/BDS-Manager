@@ -82,11 +82,11 @@ public sealed class WorldWindowsTests : IDisposable
     });
 
     [Fact]
-    public void Players_are_added_only_while_the_allowlist_is_on() => OreTests.OnUiThread(() =>
+    public void Players_can_be_added_with_the_allowlist_on_or_off() => OreTests.OnUiThread(() =>
     {
         using var window = Shown(Facts());
         Step(window, "Players").Edit.PerformClick();
-        Assert.False(Named<OreTextBox>(window, "Gamertag").Visible);
+        Assert.True(Named<OreTextBox>(window, "Gamertag").Visible);
         Called<OreCheckBox>(window, "Only players on the allowlist can join").Checked = true;
         Assert.Equal(SetupState.Warning, Step(window, "Players").State); // nobody could join
         Assert.True(Named<OreTextBox>(window, "Gamertag").Visible);
@@ -94,7 +94,32 @@ public sealed class WorldWindowsTests : IDisposable
         Called<OreButton>(window, "Add").PerformClick();
         Assert.Equal((SetupState.Ready, "true"), (Step(window, "Players").State, window.Plan().Settings["allow-list"]));
         Assert.Equal("Alex", Assert.Single(window.Plan().Allowlist()).Name);
+        // Off again: they stay on it all the same, so switching it on later doesn't lock them out.
         Called<OreCheckBox>(window, "Only players on the allowlist can join").Checked = false;
+        Assert.Equal("Alex", Assert.Single(window.Plan().Players).Name);
+    });
+
+    [Fact]
+    public void Players_from_a_file_are_planned_and_the_button_is_Continue_while_a_step_is_open() => OreTests.OnUiThread(() =>
+    {
+        using var window = Shown(Facts());
+        Assert.Equal("Create World", All(window).OfType<OreButton>().First(b => b.Kind == ButtonKind.Primary && b.Visible).Text);
+        Step(window, "Players").Edit.PerformClick();
+        var go = Called<OreButton>(window, "Continue");
+        Assert.False(Called<OreButton>(window, "Import").Enabled);
+        Called<OreCheckBox>(window, "Import player permissions from a file").Checked = true;
+        Assert.True(Called<OreButton>(window, "Import").Enabled);
+
+        window.TakeImport([new PlannedPlayer("Steve", PlayerLists.Operator, Xuid: "2533274800000001"), new PlannedPlayer("Guest", PlayerLists.Visitor, false)], 0, allowList: false);
+        Assert.Equal(2, window.Plan().Players.Count);
+        Assert.Equal("2533274800000001", Assert.Single(window.Plan().Allowlist()).Xuid);
+
+        go.PerformClick(); // back to all the steps
+        Assert.False(Step(window, "Players").Open);
+        Assert.Equal("Create World", go.Text);
+
+        Step(window, "Players").Edit.PerformClick();
+        Called<OreCheckBox>(window, "Import player permissions from a file").Checked = false;
         Assert.Empty(window.Plan().Players);
     });
 

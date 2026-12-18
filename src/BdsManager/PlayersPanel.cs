@@ -52,9 +52,32 @@ internal sealed partial class PlayersPanel : TableLayoutPanel
         public override string ToString() => $"{Name}  ({Xuid})";
     }
 
-    public PlayersPanel(IPlayerListHost host)
+    private readonly OreFrame _listFrame;
+
+    /// <summary>The list was filled again.</summary>
+    internal event Action? Listed;
+
+    /// <summary>How many players the list has.</summary>
+    internal int ListedCount => _list.Items.Count;
+
+    /// <summary>Makes the list as high as it takes to show this many players without a scroll bar.</summary>
+    internal void FitList(int rows)
+    {
+        var (heading, row) = _list.Items.Count > 0 ? (_list.Items[0].Bounds.Top, _list.Items[0].Bounds.Height) : (LogicalToDeviceUnits(26), LogicalToDeviceUnits(27));
+        var height = heading + rows * row + LogicalToDeviceUnits(8);
+        if (_listFrame.Height != height) _listFrame.Height = height;
+        _list.FitColumns();
+    }
+
+    /// <param name="forWizard">
+    /// The box of the new instance wizard's import window: the permission and Modify at the left, then Remove Player and
+    /// Apply Changes, with the window's own buttons after them. Players come from the file the window asks for, so there
+    /// is no box to add one and no Import… or Export…, and closing the window discards.
+    /// </param>
+    public PlayersPanel(IPlayerListHost host, bool forWizard = false)
     {
         _host = host;
+        _forWizard = forWizard;
         _player = new OreComboBox { DropDownStyle = ComboBoxStyle.DropDown, Width = 250, Complete = typed => PlayerLists.Suggest(typed, NamesToSuggest()) };
         ColumnCount = 1;
         AutoSize = true;
@@ -62,15 +85,24 @@ internal sealed partial class PlayersPanel : TableLayoutPanel
         Dock = DockStyle.Fill;
         ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
 
-        Controls.Add(new OreFrame(_list) { Dock = DockStyle.None, Anchor = AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Top, Height = 246 });
+        Controls.Add(_listFrame = new OreFrame(_list) { Dock = DockStyle.None, Anchor = AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Top, Height = 246 });
 
         foreach (var level in PlayerLists.PermissionLevels) _level.Items.Add(Capitalize(level));
         _level.SelectedIndex = LevelIndex(PlayerLists.Member);
         var playerLabel = new Label { Text = T("Player:"), AutoSize = true, Font = Ore.Label, Margin = new Padding(3, 3, 6, 3) };
         var levelLabel = new Label { Text = T("Permission:"), AutoSize = true, Font = Ore.Label, Margin = new Padding(12, 3, 6, 3) };
-        _lines = [Line(playerLabel, _player, _add, levelLabel, _level, _set), Line(_remove, _allow, _delete, _kick), Line(_discard, _apply)];
+        if (forWizard)
+        {
+            // A server that is still to be created: nobody has been online, so those two columns would stay empty.
+            _list.Columns.RemoveAt(_list.Columns.Count - 1);
+            _list.Columns.RemoveAt(_list.Columns.Count - 1);
+            levelLabel.Margin = new Padding(3, 3, 6, 3);
+            _level.Width = 220;
+            _lines = [Line(levelLabel, _level, _set), Line(_delete, _apply)];
+        }
+        else _lines = [Line(playerLabel, _player, _add, levelLabel, _level, _set), Line(_remove, _allow, _delete, _kick), Line(_discard, _apply)];
         foreach (var line in _lines[..^1]) Controls.Add(line);
-        Controls.Add(BottomLine(_lines[^1]));
+        Controls.Add(forWizard ? _lines[^1] : BottomLine(_lines[^1]));
         Controls.Add(_status);
 
         _tips.SetToolTip(_player, T("Pick a known player, or type a gamertag or an XUID.") + "\n" + T("Tab fills in the name suggested in gray."));
@@ -156,6 +188,14 @@ internal sealed partial class PlayersPanel : TableLayoutPanel
     }
 
     private readonly FlowLayoutPanel[] _lines;
+    private readonly bool _forWizard;
+
+    /// <summary>A button of the window this box is in, after the box's own in the last line.</summary>
+    internal void AddButton(Control button)
+    {
+        button.Anchor = AnchorStyles.Left;
+        _lines[^1].Controls.Add(button);
+    }
 
     /// <summary>A line of controls, which goes on below when the window is narrow.</summary>
     private static FlowLayoutPanel Line(params Control[] controls)
@@ -275,7 +315,7 @@ internal sealed partial class PlayersPanel : TableLayoutPanel
         if (ClientSize.Width > 0)
             foreach (var line in _lines)
             {
-                var room = ClientSize.Width - (line == _lines[^1] ? _transferButtons.GetPreferredSize(Size.Empty).Width : 0);
+                var room = ClientSize.Width - (line == _lines[^1] && !_forWizard ? _transferButtons.GetPreferredSize(Size.Empty).Width : 0);
                 if (line.MaximumSize.Width != room) line.MaximumSize = new Size(Math.Max(1, room), 0);
             }
         if (width > 0 && _status.MaximumSize.Width != width) _status.MaximumSize = new Size(width, 0);
@@ -436,6 +476,7 @@ internal sealed partial class PlayersPanel : TableLayoutPanel
         _list.FitColumns();
         _list.EndUpdate();
         _filling = false;
+        Listed?.Invoke();
         if (_multipleText != null || SelectedRows.Count > 1) FillPlayerBox();
 
         if (_host.ServerDirectory == null) ShowStatus(T("Choose a server folder first."));

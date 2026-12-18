@@ -153,6 +153,67 @@ public sealed class NewInstanceWindowTests : IDisposable
     });
 
     [Fact]
+    public void The_import_window_starts_with_the_planned_players_and_gives_back_what_was_applied()
+    {
+        using var host = new PlannedPlayersHost("Bedrock level", PlayerLists.Member, allowList: false,
+            [new PlannedPlayer("Herobrine", PlayerLists.Operator), new PlannedPlayer("Guest", null, Allowlisted: false)]);
+        var (start, none) = host.Result();
+        Assert.Equal([new PlannedPlayer("Herobrine", PlayerLists.Operator), new PlannedPlayer("Guest", null, false)], start);
+        Assert.Equal(0, none);
+
+        // What the players list does when an import is applied.
+        var folder = host.ServerDirectory!;
+        PlayerLists.WriteAllowlist(Path.Combine(folder, PlayerLists.AllowlistFile),
+            [new AllowlistEntry("Herobrine", null, false), new AllowlistEntry("Steve", "2533274800000001", false), new AllowlistEntry("Alex", "2533274800000002", false)], null);
+        PlayerLists.WritePermissions(Path.Combine(folder, PlayerLists.PermissionsFile),
+            [new PermissionEntry("2533274800000001", PlayerLists.Operator), new PermissionEntry("2533274800000003", PlayerLists.Visitor), new PermissionEntry("2533274800000009", PlayerLists.Operator)], null);
+        host.KeepPlayers(new Dictionary<string, string> { ["2533274800000003"] = "Notch" });
+        host.SetAllowListEnabled(true);
+        var applied = false;
+        host.Applied += () => applied = true;
+        host.PlayerListsChanged();
+
+        var (players, nameless) = host.Result();
+        Assert.True(applied && host.AllowList);
+        Assert.Equal(1, nameless); // a permission for an XUID alone can't wait for a gamertag
+        Assert.Equal(
+        [
+            new PlannedPlayer("Herobrine", PlayerLists.Operator), new PlannedPlayer("Steve", PlayerLists.Operator, Xuid: "2533274800000001"), new PlannedPlayer("Alex", null, Xuid: "2533274800000002"),
+            new PlannedPlayer("Notch", PlayerLists.Visitor, false, "2533274800000003"), new PlannedPlayer("Guest", null, false),
+        ], players);
+        host.Dispose();
+        Assert.False(Directory.Exists(folder));
+    }
+
+    [Fact]
+    public void Imported_players_are_in_the_list_and_taken_out_again_with_the_switch() => OreTests.OnUiThread(() =>
+    {
+        using var window = Window();
+        window.Opacity = 0;
+        window.Show();
+        Step(window, "Players").Edit.PerformClick();
+        var (tag, add) = (Named<OreTextBox>(window, "Gamertag"), Button(window, "Add"));
+        tag.Text = "Herobrine";
+        add.PerformClick();
+
+        var toggle = All(window).OfType<OreCheckBox>().First(c => c.Text == "Import player permissions from a file");
+        var import = Named<OreButton>(window, "Import Player Permissions");
+        Assert.False(import.Enabled);
+        toggle.Checked = true;
+        Assert.True(import.Enabled);
+
+        window.TakeImport([new PlannedPlayer("Herobrine", null), new PlannedPlayer("Steve", PlayerLists.Operator), new PlannedPlayer("Guest", PlayerLists.Visitor, false)], 0, allowList: true);
+        var plan = window.Plan();
+        Assert.Equal(["Herobrine", "Steve"], plan.Allowlist().Select(p => p.Name));
+        Assert.Equal(new Dictionary<string, string?> { ["Steve"] = PlayerLists.Operator, ["Guest"] = PlayerLists.Visitor }, plan.Permissions());
+        Assert.Equal("true", plan.Settings[NewWorldDialog.AllowList]);
+
+        toggle.Checked = false; // without the file's players again
+        Assert.False(import.Enabled);
+        Assert.Equal(["Herobrine"], window.Plan().Players.Select(p => p.Name));
+    });
+
+    [Fact]
     public void Players_go_on_the_allowlist_and_get_a_permission_if_it_is_not_the_default_one() => OreTests.OnUiThread(() =>
     {
         using var window = Window();
@@ -195,6 +256,10 @@ public sealed class NewInstanceWindowTests : IDisposable
 
         All(window).OfType<OreCheckBox>().First(c => c.Text == "Only players on the allowlist can join").Checked = false;
         Assert.False(note.Visible);
+        // The step is open, so the button closes it first: back to all the steps, where it is Create Instance again.
+        Button(window, "Continue").PerformClick();
+        Assert.False(Step(window, "Players").Open);
+        Assert.Equal(DialogResult.None, window.DialogResult);
         Button(window, "Create Instance").PerformClick();
         Assert.Equal(DialogResult.OK, window.DialogResult);
     });

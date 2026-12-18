@@ -341,7 +341,10 @@ internal sealed class OreListView : ListView
         base.WndProc(ref m);
         if (m.Msg is not (wmPaint or wmPrintClient) || View != View.Details || IsDisposed) return;
         // In dark mode Windows draws lines between the columns under the last row: covered again.
-        var top = Items.Count > 0 ? Items[^1].Bounds.Bottom : U(26);
+        // A row that is taken out just now belongs to no list any more, and has no place to ask for.
+        var last = Items.Count > 0 ? Items[^1] : null;
+        if (last != null && last.ListView != this) return;
+        var top = last?.Bounds.Bottom ?? U(26);
         if (top >= ClientSize.Height) return;
         using var g = m.Msg == wmPaint ? Graphics.FromHwnd(Handle) : Graphics.FromHdc(m.WParam);
         Ore.Fill(g, BackColor, 0, Math.Max(top, 0), ClientSize.Width, ClientSize.Height);

@@ -174,7 +174,7 @@ public sealed partial class MainForm
             {
                 var own = plan.StartEmpty ? new WorldPlayers() : WorldPlayers.Read(dir, plan.Settings, waiting);
                 own.AllowListOn = plan.Settings[NewWorldDialog.AllowList];
-                own.Allowlist.AddRange(plan.Allowlist());
+                own.Allowlist.AddRange(plan.Allowlist().Where(p => !own.Allowlist.Any(a => a.Name.Equals(p.Name, StringComparison.OrdinalIgnoreCase)))); // an imported player can be on it already
                 foreach (var (player, level) in plan.Permissions()) own.Waiting[player] = level!;
                 WorldPlayers.Keep(_settings.WorldPlayers, folder, own);
                 listed = own.Allowlist.Count;
@@ -183,7 +183,7 @@ public sealed partial class MainForm
             {
                 var path = Path.Combine(dir, PlayerLists.AllowlistFile);
                 var all = PlayerLists.ReadAllowlist(path);
-                all.AddRange(plan.Allowlist());
+                all.AddRange(plan.Allowlist().Where(p => !all.Any(a => a.Name.Equals(p.Name, StringComparison.OrdinalIgnoreCase)))); // an imported player can be on it already
                 if (plan.Players.Count > 0)
                 {
                     PlayerLists.WriteAllowlist(path, all, PropertiesBackupDirectory("new-world"));

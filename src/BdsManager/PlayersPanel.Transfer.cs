@@ -100,6 +100,9 @@ internal sealed partial class PlayersPanel
 
     // ───────────────────────────── Import ─────────────────────────────
 
+    /// <summary>Asks for the file to import, as a click on Import… does.</summary>
+    internal void StartImport() => ImportPlayers();
+
     private void ImportPlayers()
     {
         if (_host.ServerDirectory == null) return;
@@ -213,11 +216,19 @@ internal sealed partial class PlayersPanel
     private sealed record ImportAnswer(bool Overwrite, bool ResetToDefault);
 
     /// <summary>
+    /// The players of a file are merged in without a question: for a new instance, where nothing is saved yet and the
+    /// changes are still to be applied in the list.
+    /// </summary>
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    internal bool ImportWithoutAsking { get; init; }
+
+    /// <summary>
     /// Says how the file differs from the loaded world and asks what to do: merge, overwrite, or just import when it makes no
     /// difference. Null if cancelled.
     /// </summary>
     private ImportAnswer? AskImport(List<TransferredPlayer> players, string world, string source, int skipped)
     {
+        if (ImportWithoutAsking) return new ImportAnswer(Overwrite: false, ResetToDefault: false);
         var byDefault = DefaultPermission();
         var here = Rows.Where(r => LevelOf(r.Id) != null || AllowOf(r.Id) != Allowed.No).ToList();
         // Someone waited for under their gamertag here may come with an XUID in the file.

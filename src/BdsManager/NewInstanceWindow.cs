@@ -67,7 +67,7 @@ internal sealed class NewInstanceWindow : OreForm
     // Players
     private readonly OreCheckBox _allowList = Switch(T("Only players on the allowlist can join"));
     private readonly OreChoice _permission = new(PlayerLists.Visitor, PlayerLists.Member, PlayerLists.Operator) { SelectedIndex = 1 };
-    private readonly PlannedPlayersBox _players = new();
+    private readonly PlannedPlayersBox _players;
     /// <summary>Shown when Create Instance was clicked with the allowlist on and nobody on it.</summary>
     private readonly Label _emptyAllowList = new()
     {
@@ -118,7 +118,7 @@ internal sealed class NewInstanceWindow : OreForm
     private SetupStage? _stage;
     private bool _placed, _finished, _checking;
 
-    private readonly OreButton _create = new() { Text = T("Create Instance"), AutoSize = true, Kind = ButtonKind.Primary };
+    private readonly OreButton _create = new() { Text = T("Create Instance"), OtherTexts = [T("Continue")], AutoSize = true, Kind = ButtonKind.Primary };
     private readonly OreButton _cancel = new() { Text = T("Cancel"), AutoSize = true };
     private readonly OreButton _start = new() { Text = T("Start Server"), AutoSize = true, Kind = ButtonKind.Primary, Visible = false };
     private readonly OreButton _network = new() { Text = T("Go to Network Settings"), AutoSize = true, Visible = false };
@@ -127,9 +127,13 @@ internal sealed class NewInstanceWindow : OreForm
     /// <summary>It is being set up, so the window only hides when it is closed.</summary>
     public bool Working { get; private set; }
 
+    /// <summary>How high the inside of the window is, at 96 dpi. The New World window is this high at most.</summary>
+    internal const int ClientHeight = 660;
+
     public NewInstanceWindow(NewInstanceSurroundings here, Icon icon)
     {
         _here = here;
+        _players = new PlannedPlayersBox(() => _permission.SelectedItem) { World = () => _world.Text, AllowList = () => _allowList.Checked, SetAllowList = on => _allowList.Checked = on };
         _place = here.InstancesFolder;
         var firewall = here.Firewall != null;
         _steps = [_instanceStep, _worldStep, _playersStep, _networkStep, .. firewall ? [_firewallStep] : Array.Empty<SetupStep>(), .. here.BackupsOff ? Array.Empty<SetupStep>() : [_backupsStep]];
@@ -141,7 +145,7 @@ internal sealed class NewInstanceWindow : OreForm
         FormBorderStyle = FormBorderStyle.Sizable;
         MaximizeBox = MinimizeBox = ShowInTaskbar = false;
         StartPosition = FormStartPosition.Manual; // see OnLoad
-        ClientSize = new Size(760, 660);
+        ClientSize = new Size(760, ClientHeight);
         MinimumSize = new Size(700, 420);
 
         BuildInstance();
@@ -181,7 +185,7 @@ internal sealed class NewInstanceWindow : OreForm
         Controls.Add(_scroller);
         Controls.Add(footer);
 
-        _create.Click += (_, _) => Accept();
+        _create.Click += (_, _) => { if (OpenStep is { } step) Continue(step); else Accept(); };
         _cancel.Click += (_, _) => Close();
         _start.Click += (_, _) => CloseWith(After.Start);
         _network.Click += (_, _) => CloseWith(After.Network);
@@ -276,13 +280,14 @@ internal sealed class NewInstanceWindow : OreForm
         _serverName.TextChanged += (_, _) => { _ownServerName |= !_following; Check(); };
         _seed.TextChanged += (_, _) => Check();
         _maxPlayers.ValueChanged += (_, _) => Check();
-        foreach (var option in _gameMode.Controls.OfType<RadioButton>().Concat(_difficulty.Controls.OfType<RadioButton>())) option.CheckedChanged += (_, _) => Check();
+        foreach (var option in _gameMode.Controls.OfType<RadioButton>().Concat(_difficulty.Controls.OfType<RadioButton>())) option.CheckedChanged += (_, _) => { _players.ShowAgain(); Check(); };
     }
 
     private void BuildPlayers()
     {
         Add(_playersStep, T("Allow list"), _allowList);
         _playersStep.Body.Controls.Add(_emptyAllowList);
+        _playersStep.Body.Controls.Add(_players.ImportPanel); // the import: a switch, with its button beside it
         Add(_playersStep, T("Default Player Permission"), _permission, T("What players can do unless they have a permission of their own."));
         _playersStep.Body.Controls.Add(new Label { Text = T("Add players"), AutoSize = true, Font = Ore.Label, Margin = new Padding(3, 8, 3, 2), UseMnemonic = false });
         _playersStep.Body.Controls.Add(_players);
@@ -290,6 +295,9 @@ internal sealed class NewInstanceWindow : OreForm
         _allowList.CheckedChanged += (_, _) => Check();
         foreach (var option in _permission.Controls.OfType<RadioButton>()) option.CheckedChanged += (_, _) => Check();
     }
+
+    /// <summary>Makes the list of players what the import window had when its changes were applied.</summary>
+    internal void TakeImport(IReadOnlyList<PlannedPlayer> players, int nameless, bool allowList) => _players.TakeImport(players, nameless, allowList);
 
     private void BuildNetwork()
     {
@@ -538,7 +546,22 @@ internal sealed class NewInstanceWindow : OreForm
         else if (taken != null) _backupsStep.Show(SetupState.Problem, taken);
         else _backupsStep.Show(strategy.Off ? SetupState.Skipped : SetupState.Ready, label + dot + strategy.Summary());
 
-        _create.Enabled = _steps.All(s => s.State != SetupState.Problem);
+        // While a step is being edited the button is Continue: back to the list of all steps. Create Instance is there.
+        var text = OpenStep != null ? T("Continue") : T("Create Instance");
+        if (_create.Text != text) _create.Text = text;
+        _create.Enabled = OpenStep != null || _steps.All(s => s.State != SetupState.Problem);
+    }
+
+    /// <summary>The step that is being edited.</summary>
+    private SetupStep? OpenStep => _steps.FirstOrDefault(s => s.Open);
+
+    /// <summary>Closes the step that is being edited, so all the steps are in view again.</summary>
+    private void Continue(SetupStep step)
+    {
+        if (step == _playersStep && !_players.AddPending()) return; // a gamertag is typed, and something is wrong with it
+        Toggle(step);
+        _scroller.AutoScrollPosition = Point.Empty;
+        ActiveControl = _create;
     }
 
     private void Toggle(SetupStep step)
@@ -587,7 +610,7 @@ internal sealed class NewInstanceWindow : OreForm
     }
 
     /// <summary>The allowlist is on and nobody is on it, so nobody could join.</summary>
-    private bool EmptyAllowList => _allowList.Checked && _players.Players.Count == 0;
+    private bool EmptyAllowList => _allowList.Checked && !_players.Players.Any(p => p.Allowlisted);
 
     private void Accept()
     {

@@ -132,6 +132,12 @@ internal abstract class WizardWindow<TStage> : OreForm where TStage : struct, En
     /// <summary>A step was unfolded.</summary>
     protected virtual void Opened(SetupStep step) { }
 
+    /// <summary>A step was unfolded or folded again.</summary>
+    protected virtual void StepsToggled() { }
+
+    /// <summary>The step that is unfolded.</summary>
+    protected SetupStep? OpenStep => _steps.FirstOrDefault(s => s.Open);
+
     protected void Toggle(SetupStep step)
     {
         if (step.Locked || !step.Edit.Enabled) return; // there is nothing to choose
@@ -140,12 +146,23 @@ internal abstract class WizardWindow<TStage> : OreForm where TStage : struct, En
         foreach (var other in _steps) other.Open = other == step && open;
         ResumeLayout(performLayout: true);
         FitHeight();
-        if (!open) return;
+        StepsToggled();
+        if (!open)
+        {
+            _scroller.AutoScrollPosition = Point.Empty; // all the steps, from the top
+            return;
+        }
         Opened(step);
         step.Body.SelectNextControl(null, forward: true, tabStopOnly: true, nested: true, wrap: false);
         _scroller.AutoScrollPosition = Point.Empty; // what follows is from the top
         _scroller.AutoScrollPosition = new Point(0, _scroller.PointToClient(step.PointToScreen(Point.Empty)).Y - LogicalToDeviceUnits(8));
     }
+
+    /// <summary>
+    /// How high the inside of the window always is, at 96 dpi, with what is more scrolled to. Null for a window that is
+    /// as high as what it shows.
+    /// </summary>
+    protected virtual int? FixedClientHeight => null;
 
     /// <summary>Makes the window as high as what it shows, so there is no empty space; what doesn't fit on the screen can be scrolled to.</summary>
     protected void FitHeight()
@@ -153,7 +170,9 @@ internal abstract class WizardWindow<TStage> : OreForm where TStage : struct, En
         if (!IsHandleCreated) return;
         PerformLayout();
         var area = Screen.FromControl(this).WorkingArea;
-        Height = Math.Min(Height + _page.Height - _scroller.ClientSize.Height, area.Height);
+        var wanted = FixedClientHeight is { } set ? Height - ClientSize.Height + LogicalToDeviceUnits(set) + (Controls.OfType<TitleStrip>().FirstOrDefault()?.Height ?? 0) // the strip on top comes on top of it
+            : Height + _page.Height - _scroller.ClientSize.Height;
+        Height = Math.Min(wanted, area.Height);
         if (Bottom > area.Bottom) Top = Math.Max(area.Top, area.Bottom - Height);
     }
 

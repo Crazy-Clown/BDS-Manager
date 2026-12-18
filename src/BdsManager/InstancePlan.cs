@@ -1,8 +1,10 @@
 namespace BdsManager;
 
 /// <summary>A player to let in from the start.</summary>
-/// <param name="Permission">A level of <see cref="PlayerLists.PermissionLevels"/>.</param>
-public sealed record PlannedPlayer(string Name, string Permission);
+/// <param name="Permission">A level of <see cref="PlayerLists.PermissionLevels"/>; null for the default permission.</param>
+/// <param name="Allowlisted">False for a player from an imported file who only has a permission.</param>
+/// <param name="Xuid">Known for a player from an imported file.</param>
+public sealed record PlannedPlayer(string Name, string? Permission, bool Allowlisted = true, string? Xuid = null);
 
 /// <summary>Everything that was chosen for a new instance before it is created.</summary>
 /// <param name="Settings">For server.properties: the settings of the world and the server, without its name, its seed and the ports.</param>
@@ -22,13 +24,13 @@ internal sealed record InstancePlan(string Name, string Folder, bool Preview, st
     /// <summary>
     /// The players for the allowlist. With it off they are on it all the same, so switching it on later doesn't lock them out.
     /// </summary>
-    public List<AllowlistEntry> Allowlist() => [.. Players.Select(p => new AllowlistEntry(p.Name, null, false))];
+    public List<AllowlistEntry> Allowlist() => [.. Players.Where(p => p.Allowlisted).Select(p => new AllowlistEntry(p.Name, p.Xuid, false))];
 
     /// <summary>Permissions other than the default one. They are set as soon as the player joins, since only then their XUID is known.</summary>
     public Dictionary<string, string?> Permissions()
     {
         var normal = Settings.GetValueOrDefault(NewWorldDialog.DefaultPermission, PlayerLists.Member);
-        return Players.Where(p => p.Permission != normal).ToDictionary(p => p.Name, p => (string?)p.Permission, StringComparer.OrdinalIgnoreCase);
+        return Players.Where(p => p.Permission != null && p.Permission != normal).ToDictionary(p => p.Name, p => (string?)p.Permission, StringComparer.OrdinalIgnoreCase);
     }
 
     /// <summary>The chosen ports, with what else the new server has in its server.properties.</summary>
