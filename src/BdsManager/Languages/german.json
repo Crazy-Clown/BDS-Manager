@@ -778,6 +778,8 @@
     "worlds.log-archive-range": "Protokolle vom {first} bis {last}",
     "worlds.mode-instance": "Instanz für den Einzelinstanz-Modus",
     "worlds.mode-instance-about": "Instanz für den Einzelinstanz-Modus. Die anderen bleiben erhalten und sind im Multiinstanz-Modus wieder da:",
+    "worlds.theme": "Design",
+    "worlds.theme-tip": "Design: wie BDS Manager aussieht",
     "worlds.cmd-kind": "Art der Nachricht",
     "worlds.cmd-chat-hint": "Nachricht für den Chat aller Spieler",
     "worlds.cmd-tellraw-hint": "Nachricht für den Chat aller Spieler, ohne den Namen des Servers",

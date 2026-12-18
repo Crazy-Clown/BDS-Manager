@@ -147,9 +147,9 @@ internal sealed class OreNavButton : RadioButton
         {
             Ore.Fill(g, Ore.PanelLight, 0, 0, Width, t);
             Ore.Fill(g, Ore.PanelLight, 0, Height - t, Width, t);
-            Ore.Fill(g, Color.White, 0, 0, 2 * t, Height);
+            Ore.Fill(g, Ore.Text, 0, 0, 2 * t, Height);
         }
-        if (Focused && KeyboardFocus.Shown) Ore.Frame(g, Color.White, ClientRectangle, t);
+        if (Focused && KeyboardFocus.Shown) Ore.Frame(g, Ore.Focus, ClientRectangle, t);
         var size = Math.Max(1, LogicalToDeviceUnits(16) / 16 + (LogicalToDeviceUnits(16) >= 24 ? 1 : 0));
         var icon = OreIcons.Size * size;
         var slot = LogicalToDeviceUnits(28);
@@ -197,7 +197,7 @@ internal sealed class OreHeader : Panel
         var gap = Picture == null ? 0 : LogicalToDeviceUnits(10);
         var x = (Width - picture - gap - TextRenderer.MeasureText(title, Font, Size.Empty, line).Width) / 2;
         if (Picture != null) Ore.Pixels(e.Graphics, Picture, OreIcons.Colour, new Point(x, (high - picture) / 2), dot);
-        Ore.DrawText(e.Graphics, title, Font, new Rectangle(x + picture + gap, 0, Width - x - picture - gap, high), Color.Black, line);
+        Ore.DrawText(e.Graphics, title, Font, new Rectangle(x + picture + gap, 0, Width - x - picture - gap, high), Ore.HeaderInk, line);
     }
 }
 

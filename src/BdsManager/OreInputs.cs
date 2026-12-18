@@ -421,7 +421,14 @@ internal class OreComboBox : ComboBox
         _editFont = 0;
     }
 
-    private static nint _background; // one brush for every box, kept while the app runs
+    private static nint _background; // one brush for every box, kept while the theme stays
+
+    /// <summary>The theme changed: the brush is made again when it is next needed.</summary>
+    internal static void ForgetColours()
+    {
+        if (_background != 0) _ = DeleteObject(_background);
+        _background = 0;
+    }
 
     protected override void OnPaint(PaintEventArgs e)
     {
@@ -430,7 +437,7 @@ internal class OreComboBox : ComboBox
         var r = ClientRectangle;
         Ore.Fill(g, Ore.Page, r);
         Ore.Frame(g, Ore.PageLight, Rectangle.Inflate(r, -t, -t), t);
-        Ore.Frame(g, Focused && KeyboardFocus.Shown && Enabled ? Color.White : Ore.Outline, r, t); // white for the keyboard only
+        Ore.Frame(g, Focused && KeyboardFocus.Shown && Enabled ? Ore.Focus : Ore.Outline, r, t); // white for the keyboard only
         Ore.Glyph(g, Ore.Chevron, Enabled ? Ore.Text : Ore.Faint, new Rectangle(r.Right - U(32), r.Y, U(28), r.Height), Math.Max(1, U(3) / 2));
         if (DropDownStyle != ComboBoxStyle.DropDownList || SelectedIndex < 0) return;
         var x = PaintColour(g, SelectedIndex, r);
@@ -442,7 +449,7 @@ internal class OreComboBox : ComboBox
     {
         if (e.Index < 0 || (e.State & DrawItemState.ComboBoxEdit) != 0) return; // the box itself is drawn in OnPaint
         var r = e.Bounds;
-        Ore.Fill(e.Graphics, (e.State & DrawItemState.Selected) != 0 ? Ore.HeaderLip : Ore.ListItem, r);
+        Ore.Fill(e.Graphics, (e.State & DrawItemState.Selected) != 0 ? Ore.Theme.ListHover : Ore.ListItem, r);
         Ore.Fill(e.Graphics, Ore.HeaderLip, r.X, r.Bottom - 1, r.Width, 1);
         // The frame of the open list.
         var t = U(2);

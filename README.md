@@ -69,6 +69,6 @@ The source files are described in [docs/project-layout.md](docs/project-layout.m
 
 ## Fonts and artwork
 
-[Pixelify Sans](https://github.com/eifetx/Pixelify-Sans) and [Jersey 10](https://github.com/scfried/soft-type-jersey) are used under the SIL Open Font License 1.1; the licence texts are in `src/BdsManager/Fonts`. The icons and scenery are BDS Manager's own.
+[Pixelify Sans](https://github.com/eifetx/Pixelify-Sans), [Jersey 10](https://github.com/scfried/soft-type-jersey) and [Monocraft](https://github.com/IdreesInc/Monocraft) are used under the SIL Open Font License 1.1; the licence texts are in `src/BdsManager/Fonts`. The icons and scenery are BDS Manager's own.
 
 BDS Manager is not an official Minecraft product, and is not approved by or associated with Mojang or Microsoft.

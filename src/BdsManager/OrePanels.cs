@@ -186,7 +186,7 @@ internal sealed class OreSection : GroupBox
             if (_section.Collapsed && _section._summary.Length > 0)
                 Ore.DrawText(g, _section._summary, Ore.Body, new Rectangle(left + title + U(16), 0, Math.Max(0, chevron.X - left - title - U(20)), Height),
                     _section._summaryColour, flags | TextFormatFlags.Right);
-            if (Focused && KeyboardFocus.Shown) Ore.Frame(g, Color.White, ClientRectangle, U(2));
+            if (Focused && KeyboardFocus.Shown) Ore.Frame(g, Ore.Focus, ClientRectangle, U(2));
         }
 
         protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); base.OnMouseEnter(e); }

@@ -44,6 +44,12 @@ public sealed partial class MainForm
         _header.Controls.Add(_modeButton);
         ShowMode();
         _header.Layout += (_, _) => _modeButton.Location = new Point(_header.Width - _languageButton.Width - _modeButton.Width - LogicalToDeviceUnits(24), (_header.Height - LogicalToDeviceUnits(6) - _modeButton.Height) / 2);
+        // The themes are to the left of BDS Mode.
+        BuildThemeBox();
+        _header.Controls.Add(_themeBox);
+        _header.Layout += (_, _) => _themeBox.Location = new Point(_modeButton.Left - _themeBox.Width - LogicalToDeviceUnits(10), (_header.Height - LogicalToDeviceUnits(6) - _themeBox.Height) / 2);
+        _header.Controls.Add(_themeLabel);
+        _header.Layout += (_, _) => _themeLabel.Location = new Point(_themeBox.Left - _themeLabel.Width - LogicalToDeviceUnits(6), (_header.Height - LogicalToDeviceUnits(6) - _themeLabel.Height) / 2);
         _header.Controls.Add(_backupNotice);
         _header.Layout += (_, _) => _backupNotice.Location = new Point(LogicalToDeviceUnits(14), (_header.Height - LogicalToDeviceUnits(6) - _backupNotice.Height) / 2);
 
@@ -54,7 +60,7 @@ public sealed partial class MainForm
             (_header.Height - LogicalToDeviceUnits(6) - _languageButton.Height) / 2);
         _header.Controls.Add(_appUpdateNotice);
         _header.Layout += (_, _) => _appUpdateNotice.Location = new Point(
-            _header.Width - _languageButton.Width - _modeButton.Width - _appUpdateNotice.Width - LogicalToDeviceUnits(34),
+            _themeLabel.Left - _appUpdateNotice.Width - LogicalToDeviceUnits(12), // left of the themes and their label, so they never overlap
             (_header.Height - LogicalToDeviceUnits(6) - _appUpdateNotice.Height) / 2);
 
         _tabs.SelectedIndexChanged += (_, _) =>
@@ -156,6 +162,7 @@ public sealed partial class MainForm
         RefreshAppUpdate();
         TranslateGameRules();
         ShowCommandKind();
+        ShowThemeTip();
         TranslateAdvanced();
         RefreshLogsPage();
         RefreshAbout(evenIfHidden: true);

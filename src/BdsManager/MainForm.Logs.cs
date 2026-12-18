@@ -34,6 +34,7 @@ public sealed partial class MainForm
     private readonly OreComboBox _logKeepBox = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 140, AccessibleName = T("How long log files are kept") };
     private string _logSizes = ""; // of the file shown and of all of them
     private readonly ConsoleBox _logFileBox = new() { Dock = DockStyle.Fill };
+    private readonly OreCheckBox _logDarkBox = new() { Text = T("Dark console"), AutoSize = true, Switch = true, Anchor = AnchorStyles.Left, Margin = new Padding(16, 5, 3, 3) };
     private readonly OreCheckBox _logNewestBox = new() { Text = T("Newest on top"), AutoSize = true, Switch = true, Anchor = AnchorStyles.Left, Margin = new Padding(3, 5, 3, 3) };
     private readonly System.Windows.Forms.Timer _logSearchTimer = new() { Interval = 300 };
     private string[] _logLines = [];
@@ -117,8 +118,13 @@ public sealed partial class MainForm
         _logDeleteButton.Anchor = AnchorStyles.Left | AnchorStyles.Right; // as wide as "Open Log Folder"
         top.Controls.Add(_logDeleteButton, 2, 1);
         _logDeleteButton.Click += async (_, _) => await DeleteSelectedLogAsync();
-        top.Controls.Add(_logNewestBox, 0, 1);
-        top.SetColumnSpan(_logNewestBox, 2);
+        var switches = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = false, Margin = Padding.Empty, Anchor = AnchorStyles.Left };
+        switches.Controls.AddRange([_logNewestBox, _logDarkBox]);
+        top.Controls.Add(switches, 0, 1);
+        top.SetColumnSpan(switches, 2);
+        MatchConsoleToTheme();
+        _logDarkBox.Checked = _settings.DarkConsole;
+        _logDarkBox.CheckedChanged += (_, _) => SetDarkConsole(_logDarkBox.Checked);
         _logNewestBox.Checked = _main.LogNewestFirst;
         _logNewestBox.CheckedChanged += (_, _) =>
         {

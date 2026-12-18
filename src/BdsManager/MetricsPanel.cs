@@ -365,8 +365,8 @@ internal sealed class MetricsPanel : Control
         {
             var (g, t) = (e.Graphics, LogicalToDeviceUnits(2));
             Ore.Fill(g, Paused ? _hover ? Ore.GreenHover.Face : Ore.GreenSkin.Face : _hover ? Ore.PanelHover : Ore.Panel, ClientRectangle);
-            Ore.Frame(g, Focused && KeyboardFocus.Shown ? Color.White : Ore.Outline, ClientRectangle, Math.Max(1, t / 2));
-            Ore.Glyph(g, Paused ? PlaySign : PauseSign, Color.White, ClientRectangle, t);
+            Ore.Frame(g, Focused && KeyboardFocus.Shown ? Ore.Focus : Ore.Outline, ClientRectangle, Math.Max(1, t / 2));
+            Ore.Glyph(g, Paused ? PlaySign : PauseSign, Paused ? Color.White : Ore.Text, ClientRectangle, t);
         }
 
         protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); base.OnMouseEnter(e); }
@@ -385,7 +385,7 @@ internal sealed class MetricsPanel : Control
         var value = graph.Value(nearest)!.Value;
         Ore.Fill(g, Ore.Muted, at.X, area.Y, U(1), area.Height);
         var y = area.Bottom - (int)(Math.Clamp(value / graph.Top, 0, 1) * area.Height);
-        Ore.Fill(g, Color.White, at.X - U(2), y - U(2), U(5), U(5));
+        Ore.Fill(g, Ore.Text, at.X - U(2), y - U(2), U(5), U(5));
 
         var text = $"{graph.Text(value)}  {nearest.At:T}";
         var size = TextRenderer.MeasureText(text, Ore.Body, Size.Empty, TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix) + new Size(U(10), U(4));

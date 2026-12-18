@@ -20,6 +20,8 @@ public sealed class AppSettings
         public List<string> PausedMetrics = [MetricsPanel.Storage];
         public bool DarkConsole = true;
         public bool LogNewestFirst;
+        public string Theme = "bedrock";
+        public string ConsoleTheme = "";
         public bool ConsoleToDiscord = true;
         public int? FirewallTcpPort;
         public string? FirewallUdpPorts;
@@ -240,6 +242,13 @@ public sealed class AppSettings
     /// <summary>The log viewer has the newest lines at the top, not at the bottom.</summary>
     [AppWide]
     public bool LogNewestFirst { get => _wide.LogNewestFirst; set => _wide.LogNewestFirst = value; }
+    /// <summary>The look of BDS Manager, by the name of the theme (see OreThemes).</summary>
+    [AppWide]
+    public string Theme { get => _wide.Theme; set => _wide.Theme = value; }
+
+    /// <summary>The theme the console was last made dark or light for: a dark theme has a dark console, a light theme a light one.</summary>
+    [AppWide]
+    public string ConsoleTheme { get => _wide.ConsoleTheme; set => _wide.ConsoleTheme = value; }
     /// <summary>Messages sent from the Console page are also posted on Discord, in the channels that have them switched on.</summary>
     [AppWide]
     public bool ConsoleToDiscord { get => _wide.ConsoleToDiscord; set => _wide.ConsoleToDiscord = value; }

@@ -13,48 +13,112 @@ internal static class Ore
 {
     // ───────────────────────────── Colours ─────────────────────────────
 
-    public static readonly Color Outline = Hex(0x1E1E1F);
-    public static readonly Color Page = Hex(0x313233);        // behind the sections, the sidebar, inside text boxes
-    public static readonly Color PageLight = Hex(0x454647);
-    public static readonly Color Panel = Hex(0x48494A);       // sections
-    public static readonly Color PanelHover = Hex(0x535456);  // the title bar of a section that folds, under the mouse
-    public static readonly Color PanelLight = Hex(0x5A5B5C);
-    public static readonly Color PanelDark = Hex(0x333334);
-    public static readonly Color FieldShade = Hex(0x242425);  // the dark strip at the top of a text box
-    public static readonly Color Header = Hex(0xE6E8EB);
-    public static readonly Color HeaderLip = Hex(0x8C8D90);
-    public static readonly Color ListItem = Hex(0x58585A);
-    public static readonly Color Row = Hex(0x3A3B3C);         // every other row of a list
+    /// <summary>The theme in use. Its colours are read whenever something is drawn, so a change shows at once.</summary>
+    public static OreTheme Theme { get; private set; } = OreThemes.Bedrock;
 
-    public static readonly Color Text = Color.White;
-    public static readonly Color Muted = Hex(0xC6C7CA);       // descriptions
-    public static readonly Color Faint = Hex(0x9A9B9E);       // switched-off controls
+    /// <summary>Changes the theme for everything drawn from now on. Windows that are open are recoloured with <see cref="Recolour"/>.</summary>
+    public static void Use(OreTheme theme)
+    {
+        Theme = theme;
+        PixelFontsNow = FontsOf(theme);
+        // Windows' own parts, such as scroll bars, are dark or light to match.
+        var mode = theme.Dark ? SystemColorMode.Dark : SystemColorMode.Classic;
+        if (Application.ColorMode != mode) Application.SetColorMode(mode);
+        OreComboBox.ForgetColours();
+    }
 
-    // Status colours, readable on the sections.
-    public static readonly Color Green = Hex(0x86D562);
-    public static readonly Color Orange = Hex(0xFFBB4D);
-    public static readonly Color Red = Hex(0xFF9C9C);
-    public static readonly Color Blue = Hex(0x8FB8FF);
-    public static readonly Color Notice = Hex(0x2E6BE5);
-    public static readonly Color NoticeLight = Hex(0x5C8DF0);
+    /// <summary>
+    /// Gives a control and everything in it the colours of another theme, where they have a colour of the old one
+    /// as their own, and has them all drawn again.
+    /// </summary>
+    public static void Recolour(Control root, OreTheme from, OreTheme to)
+    {
+        var (oldFonts, newFonts) = (FontsOf(from).All, FontsOf(to).All);
+        var (old, next) = (from.ControlColours, to.ControlColours);
+        Color? Other(Color colour)
+        {
+            for (var i = 0; i < old.Count; i++)
+                if (old[i].ToArgb() == colour.ToArgb()) return next[i];
+            return null;
+        }
+        void Visit(Control control)
+        {
+            control.SuspendLayout(); // laid out once, after everything in it has changed
+            // What is inside comes first. A control without colours of its own shows those of what it is in: changed after
+            // that, its new colour would be looked up among the old ones, and found there as another colour.
+            foreach (Control child in control.Controls) Visit(child);
+            if (Other(control.BackColor) is { } back) control.BackColor = back;
+            if (Other(control.ForeColor) is { } fore) control.ForeColor = fore;
+            // The same for the pixel fonts, where the two themes don't share them.
+            for (var i = 0; i < oldFonts.Count && !ReferenceEquals(oldFonts, newFonts); i++)
+            {
+                if (!control.Font.Equals(oldFonts[i]) || oldFonts[i].Equals(newFonts[i])) continue;
+                control.Font = newFonts[i];
+                break;
+            }
+            if (control is ListView list)
+            {
+                foreach (ListViewItem item in list.Items)
+                {
+                    if (Other(item.BackColor) is { } itemBack) item.BackColor = itemBack;
+                    if (Other(item.ForeColor) is { } itemFore) item.ForeColor = itemFore;
+                    foreach (ListViewItem.ListViewSubItem sub in item.SubItems)
+                    {
+                        if (Other(sub.BackColor) is { } subBack) sub.BackColor = subBack;
+                        if (Other(sub.ForeColor) is { } subFore) sub.ForeColor = subFore;
+                    }
+                }
+            }
+            control.ResumeLayout(performLayout: true);
+        }
+        Visit(root);
+        if (root is Form { IsHandleCreated: true } form) ColourTitleBar(form);
+        root.Invalidate(invalidateChildren: true);
+    }
+
+    public static Color Outline => Theme.Outline;
+    public static Color Page => Theme.Page;
+    public static Color PageLight => Theme.PageLight;
+    public static Color Panel => Theme.Panel;
+    public static Color PanelHover => Theme.PanelHover;
+    public static Color PanelLight => Theme.PanelLight;
+    public static Color PanelDark => Theme.PanelDark;
+    public static Color FieldShade => Theme.FieldShade;
+    public static Color Header => Theme.Header;
+    public static Color HeaderLip => Theme.HeaderLip;
+    public static Color HeaderInk => Theme.HeaderInk;
+    public static Color ListItem => Theme.ListItem;
+    public static Color Row => Theme.Row;
+    public static Color Text => Theme.Text;
+    public static Color Muted => Theme.Muted;
+    public static Color Faint => Theme.Faint;
+    public static Color Focus => Theme.Focus;
+    public static Color Green => Theme.Green;
+    public static Color Orange => Theme.Orange;
+    public static Color Red => Theme.Red;
+    public static Color Blue => Theme.Blue;
+    public static Color Notice => Theme.Notice;
+    public static Color NoticeLight => Theme.NoticeLight;
 
     /// <summary>The colours of a raised box: its face, the bevel around it, and the lip underneath.</summary>
-    public sealed record Skin(Color Face, Color Light, Color Bevel, Color Lip, Color Ink);
+    public sealed record Skin(Color Face, Color Light, Color Bevel, Color Lip, Color Ink)
+    {
+        /// <summary>The line around the box, where it isn't the theme's outline.</summary>
+        public Color? Edge { get; init; }
+    }
 
-    public static readonly Skin GreenSkin = new(Hex(0x3C8527), Hex(0x639D52), Hex(0x4F913C), Hex(0x1D4D13), Color.White);
-    public static readonly Skin GreenHover = new(Hex(0x2A641C), Hex(0x558449), Hex(0x3F7432), Hex(0x153A0E), Color.White);
-    public static readonly Skin GreySkin = new(Hex(0xD0D1D4), Hex(0xECEDEE), Hex(0xE3E3E5), Hex(0x58585A), Hex(0x1E1E1F));
-    public static readonly Skin GreyHover = new(Hex(0xB1B2B5), Hex(0xD8D9DB), Hex(0xC8C9CB), Hex(0x48494A), Hex(0x1E1E1F));
-    public static readonly Skin RedSkin = new(Hex(0xCA3636), Hex(0xD55E5E), Hex(0xCF4A4A), Hex(0xAD1D1D), Color.White);
-    public static readonly Skin RedHover = new(Hex(0xA62B2B), Hex(0xBC5555), Hex(0xB14141), Hex(0x7E1515), Color.White);
-    public static readonly Skin OrangeSkin = new(Orange, Hex(0xFFD794), Hex(0xFFC86E), Hex(0xB0741A), Hex(0x1E1E1F));
-    public static readonly Skin OrangeHover = new(Hex(0xF0A52E), Hex(0xF7C474), Hex(0xF3B450), Hex(0x935E10), Hex(0x1E1E1F));
-    public static readonly Skin BlueSkin = new(Notice, NoticeLight, Hex(0x4279E8), Hex(0x1B469B), Color.White);
-    public static readonly Skin BlueHover = new(Hex(0x2257C4), Hex(0x4E7FDD), Hex(0x3668D0), Hex(0x153A82), Color.White);
-    public static readonly Skin OffSkin = new(Hex(0x5E5F61), Hex(0x6C6D6F), Hex(0x666769), Hex(0x3C3D3E), Hex(0xA9AAAD));
-    public static readonly Skin TrackSkin = new(Hex(0x8C8D90), Hex(0xA3A4A6), Hex(0x97989B), Hex(0x58585A), Hex(0x1E1E1F));
-
-    private static Color Hex(int rgb) => Color.FromArgb(unchecked((int)0xFF000000) | rgb);
+    public static Skin GreenSkin => Theme.GreenSkin;
+    public static Skin GreenHover => Theme.GreenHover;
+    public static Skin GreySkin => Theme.GreySkin;
+    public static Skin GreyHover => Theme.GreyHover;
+    public static Skin RedSkin => Theme.RedSkin;
+    public static Skin RedHover => Theme.RedHover;
+    public static Skin OrangeSkin => Theme.OrangeSkin;
+    public static Skin OrangeHover => Theme.OrangeHover;
+    public static Skin BlueSkin => Theme.BlueSkin;
+    public static Skin BlueHover => Theme.BlueHover;
+    public static Skin OffSkin => Theme.OffSkin;
+    public static Skin TrackSkin => Theme.TrackSkin;
 
     // ───────────────────────────── Fonts ─────────────────────────────
 
@@ -68,26 +132,84 @@ internal static class Ore
     /// <summary>Headings and buttons that may hold a number: 2 and 8 look alike in the pixel font.</summary>
     public static readonly Font Number = new(Body.FontFamily, 11f, FontStyle.Bold);
     public static readonly Font Heading = new(Body.FontFamily, 13f, FontStyle.Bold);
+    /// <summary>The pixel fonts of a theme: for labels, buttons and check boxes; section titles; the big button; a longer text on it; the page's name.</summary>
+    public sealed record PixelFonts(Font Label, Font Title, Font Hero, Font HeroLong, Font PageTitle)
+    {
+        public IReadOnlyList<Font> All => [Label, Title, Hero, HeroLong, PageTitle];
+    }
+
+    private static readonly PixelFonts OwnFonts = new(Pixel(PixelFamily, 12f), Pixel(PixelFamily, 15f), Pixel(HeroFamily, 24f), Pixel(HeroFamily, 18f), Pixel(HeroFamily, 27f));
+    private static readonly Dictionary<string, PixelFonts?> FileFonts = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The pixel fonts in use: the app's own, or those of a font file the theme asks for, if that file is there.</summary>
+    public static PixelFonts PixelFontsNow { get; private set; } = OwnFonts;
+
     /// <summary>Labels, buttons and check boxes.</summary>
-    public static readonly Font Label = Pixel(PixelFamily, 12f);
+    public static Font Label => PixelFontsNow.Label;
     /// <summary>Section titles.</summary>
-    public static readonly Font Title = Pixel(PixelFamily, 15f);
+    public static Font Title => PixelFontsNow.Title;
     /// <summary>The big green button.</summary>
-    public static readonly Font Hero = Pixel(HeroFamily, 24f);
+    public static Font Hero => PixelFontsNow.Hero;
     /// <summary>For a longer text on the big button.</summary>
-    public static readonly Font HeroLong = Pixel(HeroFamily, 18f);
+    public static Font HeroLong => PixelFontsNow.HeroLong;
     /// <summary>The page name at the top of the window.</summary>
-    public static readonly Font PageTitle = Pixel(HeroFamily, 27f);
+    public static Font PageTitle => PixelFontsNow.PageTitle;
+
+    /// <summary>The folder for font files of one's own, which a theme can use: Data\fonts.</summary>
+    public static string FontsFolder => Path.Combine(AppSettings.AppDataDirectory, "fonts");
+
+    /// <summary>
+    /// The fonts for a theme. A theme can name a font file that the user puts into <see cref="FontsFolder"/> themselves:
+    /// it is read from there and is not part of the app. Without the file, the app's own fonts are used.
+    /// </summary>
+    private static PixelFonts FontsOf(OreTheme theme)
+    {
+        var usual = OwnFonts;
+        if (theme.OwnFont is { } own)
+        {
+            if (!FileFonts.TryGetValue("own:" + own, out var built))
+            {
+                var family = LoadFont("BdsManager." + own, null);
+                FileFonts["own:" + own] = built = Sized(family, theme.OwnFontSizes);
+            }
+            usual = built!;
+        }
+        if (theme.FontFile is not { } file) return usual;
+        if (FileFonts.TryGetValue(file, out var known)) return known ?? usual;
+        PixelFonts? loaded = null;
+        try
+        {
+            var path = Path.Combine(FontsFolder, file);
+            if (File.Exists(path))
+            {
+                var family = LoadFont(File.ReadAllBytes(path), null);
+                loaded = Sized(family, theme.FontSizes);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or ExternalException) { }
+        FileFonts[file] = loaded;
+        return loaded ?? usual;
+    }
+
+    private static PixelFonts Sized(FontFamily family, float[] sizes) =>
+        new(Pixel(family, sizes[0]), Pixel(family, sizes[1]), Pixel(family, sizes[2]), Pixel(family, sizes[3]), Pixel(family, sizes[4]));
 
     private static Font Pixel(FontFamily family, float points) =>
         new(family, points, family.IsStyleAvailable(FontStyle.Regular) ? FontStyle.Regular : FontStyle.Bold);
 
-    private static FontFamily LoadFont(string resource, string name)
+    private static FontFamily LoadFont(string resource, string? name)
     {
         using var stream = typeof(Ore).Assembly.GetManifestResourceStream(resource)
             ?? throw new InvalidOperationException($"The font {resource} is missing.");
         var data = new byte[stream.Length];
         stream.ReadExactly(data);
+        return LoadFont(data, name);
+    }
+
+    /// <param name="name">How the family's name begins; null for the family this file adds.</param>
+    private static FontFamily LoadFont(byte[] data, string? name)
+    {
+        var before = Fonts.Families.Select(f => f.Name).ToHashSet();
         // Joined letters ("fi" drawn as one shape) are hard to read in a pixel font: the font's table of them is hidden.
         for (int i = 12, tables = data[4] << 8 | data[5]; tables > 0; i += 16, tables--)
             if (data.AsSpan(i, 4).SequenceEqual("GSUB"u8)) data[i] = (byte)'x';
@@ -96,7 +218,8 @@ internal static class Ore
         Fonts.AddMemoryFont(memory, data.Length);
         uint count = 0;
         _ = AddFontMemResourceEx(memory, (uint)data.Length, 0, ref count); // for GDI, which draws most of the text
-        return Fonts.Families.FirstOrDefault(f => f.Name.StartsWith(name, StringComparison.OrdinalIgnoreCase)) ?? FontFamily.GenericSansSerif;
+        return (name == null ? Fonts.Families.FirstOrDefault(f => !before.Contains(f.Name)) : Fonts.Families.FirstOrDefault(f => f.Name.StartsWith(name, StringComparison.OrdinalIgnoreCase)))
+            ?? throw new ArgumentException("The file has no font that can be used.");
     }
 
     // ───────────────────────────── Start-up ─────────────────────────────
@@ -113,7 +236,8 @@ internal static class Ore
     public static void ColourTitleBar(Form form)
     {
         static int Bgr(Color c) => c.R | c.G << 8 | c.B << 16;
-        int dark = 1, caption = Bgr(Outline), text = Bgr(Text), border = Bgr(Outline);
+        // A dark theme has a dark bar with light text; a light theme a light bar, in the page's colour, with dark text.
+        int dark = Theme.Dark ? 1 : 0, caption = Bgr(Theme.Dark ? Outline : Page), text = Bgr(Text), border = Bgr(Outline);
         _ = DwmSetWindowAttribute(form.Handle, 20, ref dark, sizeof(int));
         _ = DwmSetWindowAttribute(form.Handle, 35, ref caption, sizeof(int));
         _ = DwmSetWindowAttribute(form.Handle, 36, ref text, sizeof(int));
@@ -144,8 +268,19 @@ internal static class Ore
     /// <returns>The face, where text goes.</returns>
     public static Rectangle Box(Graphics g, Rectangle r, Skin skin, int t, int lip)
     {
-        Fill(g, Outline, r);
+        Fill(g, skin.Edge ?? Outline, r);
         var inner = Rectangle.Inflate(r, -t, -t);
+        if (Theme.Flat)
+        {
+            // No lip: the light comes from the top left, and the shade at the bottom is a little thicker.
+            Fill(g, skin.Face, inner);
+            Fill(g, skin.Light, inner.X, inner.Y, inner.Width, t);
+            Fill(g, skin.Light, inner.X, inner.Y, t, inner.Height);
+            var shade = lip > 0 ? t + Math.Max(1, t / 2) : t;
+            Fill(g, skin.Lip, inner.X + t, inner.Bottom - shade, inner.Width - t, shade);
+            Fill(g, skin.Lip, inner.Right - t, inner.Y + t, t, inner.Height - t);
+            return new Rectangle(inner.X + t, inner.Y + t, inner.Width - 2 * t, inner.Height - t - shade);
+        }
         if (lip > 0)
         {
             Fill(g, skin.Lip, inner.X, inner.Bottom - lip, inner.Width, lip);
@@ -162,9 +297,9 @@ internal static class Ore
     /// <summary>A sunken box for text: dark, with a darker strip at the top; a white outline while it has the focus.</summary>
     public static void Field(Graphics g, Rectangle r, int t, bool focused, bool enabled = true)
     {
-        Fill(g, enabled ? Page : Hex(0x3D3E3F), r);
+        Fill(g, enabled ? Page : Theme.FieldOff, r);
         Fill(g, FieldShade, r.X, r.Y, r.Width, 2 * t);
-        Frame(g, focused ? Color.White : Outline, r, t);
+        Frame(g, focused ? Focus : Outline, r, t);
     }
 
     /// <summary>Draws a little picture given as rows of characters, each a colour from the palette (a space is see-through).</summary>
@@ -250,7 +385,7 @@ internal sealed class OreMenuRenderer : ToolStripProfessionalRenderer
 
     protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
     {
-        e.TextColor = e.Item.Enabled ? Ore.Text : Ore.Faint;
+        e.TextColor = !e.Item.Enabled ? Ore.Faint : e.Item.Selected ? Ore.GreenSkin.Ink : Ore.Text; // the row under the mouse is green
         base.OnRenderItemText(e);
     }
 

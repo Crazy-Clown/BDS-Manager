@@ -75,7 +75,7 @@ What each source file of BDS Manager is for. Back to the [README](../README.md).
 | `src/BdsManager/MainForm.Shell.cs` | The window around the pages: title bar, server status, the Server Actions button and the page list |
 | `src/BdsManager/Ore.cs` | The look of the app: colours, fonts, drawing helpers, windows and menus |
 | `src/BdsManager/Ore*.cs` | The controls drawn in that look: buttons, switches, text boxes, lists, sections, messages, icons and the scenery |
-| `src/BdsManager/Fonts` | Pixelify Sans and Jersey 10, with their licences |
+| `src/BdsManager/Fonts` | Pixelify Sans, Jersey 10 and Monocraft (the Java theme), with their licences |
 | `src/BdsManager/Lang.cs` | The languages: looking texts up with `T(…)`, and the files in `Data\languages` |
 | `src/BdsManager/LangForms.cs` | Puts windows that are open into another language |
 | `src/BdsManager/Languages` | The official language files, one `.json` per language |

@@ -244,7 +244,7 @@ internal sealed class BackupNotice : Button
         var g = e.Graphics;
         var t = U(2);
         Ore.Fill(g, _hover ? Ore.PanelHover : Ore.Panel, ClientRectangle);
-        Ore.Frame(g, Focused && KeyboardFocus.Shown ? Color.White : Ore.Outline, ClientRectangle, t);
+        Ore.Frame(g, Focused && KeyboardFocus.Shown ? Ore.Focus : Ore.Outline, ClientRectangle, t);
         var inner = Width - 2 * t;
         Ore.Fill(g, Ore.PanelDark, t, Height - t - U(4), inner, U(4));
         Ore.Fill(g, Ore.Green, t, Height - t - U(4), inner * _percent / 100, U(4));

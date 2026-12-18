@@ -313,16 +313,10 @@ public sealed partial class MainForm : OreForm
         logGrid.Controls.Add(_commandBox, 3, 1);
         logGrid.Controls.Add(_sendButton, 4, 1);
         logGrid.Controls.Add(_discordPostBox, 5, 1);
+        MatchConsoleToTheme();
         _darkConsoleBox.Checked = _settings.DarkConsole;
         ApplyConsoleColours();
-        _darkConsoleBox.CheckedChanged += (_, _) =>
-        {
-            _settings.DarkConsole = _darkConsoleBox.Checked;
-            SaveSettings();
-            ApplyConsoleColours();
-            ShowConsole(); // its colours again, for the new background
-            ShowLogLines();
-        };
+        _darkConsoleBox.CheckedChanged += (_, _) => SetDarkConsole(_darkConsoleBox.Checked);
         var logGroup = WithPicture(Group(T("Activity and server console"), logGrid), OreIcons.Console);
         logGroup.AutoSize = false; // fills the page
         // The switch for the dark console sits in the title bar, at its right end.
@@ -349,6 +343,30 @@ public sealed partial class MainForm : OreForm
     }
 
     /// <summary>White text on black (the default), or black on white, as chosen with the Dark console box.</summary>
+    /// <summary>The console and the log viewer are dark, or light: one setting, with a switch on each of the two pages.</summary>
+    private void SetDarkConsole(bool dark)
+    {
+        _darkConsoleBox.Checked = _logDarkBox.Checked = dark; // the other switch follows
+        if (_settings.DarkConsole == dark) return;
+        _settings.DarkConsole = dark;
+        SaveSettings();
+        ApplyConsoleColours();
+        ShowConsole(); // its colours again, for the new background
+        ShowLogLines();
+    }
+
+    /// <summary>
+    /// A dark theme has a dark console and log viewer, a light theme light ones. Done once for each choice of theme, also for
+    /// a theme chosen before this was so; after that the Dark console switch decides until another theme is chosen.
+    /// </summary>
+    private void MatchConsoleToTheme()
+    {
+        if (_main.ConsoleTheme == Ore.Theme.Id) return;
+        _main.ConsoleTheme = Ore.Theme.Id;
+        _main.DarkConsole = Ore.Theme.Dark;
+        SaveSettings();
+    }
+
     private void ApplyConsoleColours()
     {
         // A read-only TextBox only uses ForeColor when BackColor is set explicitly, which it always is here.

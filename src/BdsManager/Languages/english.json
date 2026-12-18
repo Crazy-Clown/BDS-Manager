@@ -778,6 +778,8 @@
     "worlds.log-archive-range": "logs from {first} to {last}",
     "worlds.mode-instance": "Instance to use in Single-Instance Mode",
     "worlds.mode-instance-about": "Instance to use in Single-Instance Mode. The others are kept, and come back in Multi-Instance Mode:",
+    "worlds.theme": "Theme",
+    "worlds.theme-tip": "Theme: how BDS Manager looks",
     "worlds.cmd-kind": "Type of message",
     "worlds.cmd-chat-hint": "Message for the chat of all players",
     "worlds.cmd-tellraw-hint": "Message for the chat of all players, without the server's name",

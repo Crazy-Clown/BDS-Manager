@@ -222,7 +222,7 @@ internal sealed class GameRuleList : Panel
         Dock = DockStyle.Fill;
         Margin = Padding.Empty;
         Controls.AddRange([_inner, _bar]);
-        _bar.HandleCreated += (_, _) => _ = SetWindowTheme(_bar.Handle, "DarkMode_Explorer", null); // dark, like the other scroll bars
+        _bar.HandleCreated += (_, _) => _ = SetWindowTheme(_bar.Handle, Ore.Theme.Dark ? "DarkMode_Explorer" : "Explorer", null); // dark or light, like the other scroll bars
         _bar.ValueChanged += (_, _) => _inner.Top = -_bar.Value;
     }
 

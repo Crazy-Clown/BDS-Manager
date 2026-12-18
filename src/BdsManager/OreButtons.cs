@@ -149,9 +149,9 @@ internal sealed class OreButton : Button
         var t = U(2);
         var lip = U(4);
         var r = ClientRectangle;
-        if (pressed) r = new Rectangle(r.X, r.Y + lip, r.Width, r.Height - lip); // the button goes down
+        if (pressed && !Ore.Theme.Flat) r = new Rectangle(r.X, r.Y + lip, r.Width, r.Height - lip); // the button goes down
         var face = Ore.Box(g, r, skin, t, pressed ? 0 : lip);
-        if (Focused && KeyboardFocus.Shown) Ore.Frame(g, Color.White, ClientRectangle, t);
+        if (Focused && KeyboardFocus.Shown) Ore.Frame(g, Ore.Focus, ClientRectangle, t);
 
         const TextFormatFlags flags = TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine |
                                       TextFormatFlags.EndEllipsis | TextFormatFlags.HidePrefix;
@@ -186,7 +186,18 @@ internal sealed class OreButton : Button
             var taken = U(8) + size + U(2);
             face = new Rectangle(face.X + taken, face.Y, face.Width - taken, face.Height);
         }
-        if (Hero && Enabled && Kind != ButtonKind.Caution) // dark text has no use for a shadow
+        if (Ore.Theme.Shadows)
+        {
+            // As the Java edition writes on its buttons: the text again behind it, one pixel of the font down and to the right,
+            // in a quarter of its brightness. Dark text has no use for a shadow.
+            if (skin.Ink.GetBrightness() > 0.5f)
+            {
+                var font = Hero ? Font : TextFont;
+                var by = font.FontFamily.Equals(Ore.Body.FontFamily) ? U(1) : Math.Max(1, (int)Math.Round(font.Height / 11.0));
+                Ore.DrawText(g, Text, font, face with { X = face.X + by, Y = face.Y + by }, Color.FromArgb(skin.Ink.R / 4, skin.Ink.G / 4, skin.Ink.B / 4), flags);
+            }
+        }
+        else if (Hero && Enabled && Kind != ButtonKind.Caution) // dark text has no use for a shadow
             Ore.DrawText(g, Text, Font, face with { X = face.X + U(2), Y = face.Y + U(2) }, skin.Lip, flags);
         Ore.DrawText(g, Text, TextFont, face, skin.Ink, flags);
     }
@@ -256,7 +267,7 @@ internal sealed class OreCheckBox : CheckBox
         var box = new Rectangle(new Point(U(1), (Height - BoxSize.Height) / 2), BoxSize);
         if (Switch) PaintSwitch(g, box);
         else PaintBox(g, box, Checked, Enabled, _hover, U(2));
-        if (Focused && KeyboardFocus.Shown) Ore.Frame(g, Color.White, Rectangle.Inflate(box, U(1), U(1)), U(2));
+        if (Focused && KeyboardFocus.Shown) Ore.Frame(g, Ore.Focus, Rectangle.Inflate(box, U(1), U(1)), U(2));
         var text = new Rectangle(box.Right + U(8), 0, Width - box.Right - U(8), Height);
         Ore.DrawText(g, Text, Font, text, Enabled ? ForeColor : Ore.Faint,
             TextFormatFlags.VerticalCenter | TextFormatFlags.HidePrefix |
@@ -321,7 +332,7 @@ internal sealed class OreRadioButton : RadioButton
         var skin = !Enabled ? Ore.OffSkin : Checked ? (_hover ? Ore.GreenHover : Ore.GreenSkin) : _hover ? Ore.OffSkin : Ore.TrackSkin;
         var size = U(2);
         var middle = new Point(U(13), Height / 2);
-        Diamond(g, Focused && KeyboardFocus.Shown ? Color.White : Ore.Outline, middle, 6, size);
+        Diamond(g, Focused && KeyboardFocus.Shown ? Ore.Focus : Ore.Outline, middle, 6, size);
         Diamond(g, skin.Light, middle, 5, size);
         Diamond(g, skin.Face, middle, 4, size);
         if (Checked) Diamond(g, Enabled ? Color.White : skin.Ink, middle, 3, size);
@@ -401,7 +412,7 @@ internal sealed class OreChoice : TableLayoutPanel
             var skin = !Enabled ? Ore.OffSkin : Checked ? Ore.GreenSkin : _hover ? Ore.GreyHover : Ore.GreySkin;
             var face = Ore.Box(g, r, skin, t, Checked ? 0 : 2 * t);
             if (Checked) Ore.Fill(g, skin.Ink, r.X + r.Width / 2 - LogicalToDeviceUnits(18), r.Bottom - 2 * t, LogicalToDeviceUnits(36), t);
-            if (Focused && KeyboardFocus.Shown) Ore.Frame(g, Color.White, r, t);
+            if (Focused && KeyboardFocus.Shown) Ore.Frame(g, Ore.Focus, r, t);
             Ore.DrawText(g, Text, Font, face, skin.Ink,
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
         }

@@ -306,7 +306,7 @@ internal sealed partial class InstanceCard : Control
         var nameArea = new Rectangle(x, U(10), nameWidth, U(28));
         Ore.DrawText(g, info.Name, Ore.Heading, nameArea, Ore.Text, Line);
         x += nameWidth + SmallWidth + U(6); // the small buttons are between them
-        if (info.IsOpen && !Alone) x = Chip.Paint(g, CurrentText, Ore.PanelLight, Color.White, x, U(15), right, U, Ore.Body) + U(6);
+        if (info.IsOpen && !Alone) x = Chip.Paint(g, CurrentText, Ore.PanelLight, Ore.Text, x, U(15), right, U, Ore.Body) + U(6);
         var hidden = false;
         foreach (var tag in info.Instance.Tags)
         {

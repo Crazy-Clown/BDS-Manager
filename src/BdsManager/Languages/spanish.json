@@ -778,6 +778,8 @@
     "worlds.log-archive-range": "registros del {first} al {last}",
     "worlds.mode-instance": "Instancia para el modo de instancia única",
     "worlds.mode-instance-about": "Instancia para el modo de instancia única. Las demás se conservan y vuelven en el modo multiinstancia:",
+    "worlds.theme": "Tema",
+    "worlds.theme-tip": "Tema: el aspecto de BDS Manager",
     "worlds.cmd-kind": "Tipo de mensaje",
     "worlds.cmd-chat-hint": "Mensaje para el chat de todos los jugadores",
     "worlds.cmd-tellraw-hint": "Mensaje para el chat de todos los jugadores, sin el nombre del servidor",

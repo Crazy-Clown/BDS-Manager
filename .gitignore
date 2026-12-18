@@ -33,3 +33,9 @@ Instances/
 # Worlds used for testing
 *.mcworld
 *.mcworld.zip
+
+# Font files that are not ours to share: they are read from Data\fonts, never built in or committed
+/*.ttf
+/*.otf
+/*.woff
+/*.woff2
