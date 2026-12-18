@@ -7,18 +7,22 @@ namespace BdsManager;
 /// <param name="Update">The newer version there is for it, or null.</param>
 /// <param name="AutoStart">It starts again after a crash, and when BDS Manager starts with Windows.</param>
 /// <param name="CanRestart">BDS Manager runs it, and it is up.</param>
+/// <param name="Restarting">Restart was clicked, and it isn't up again yet: the button stays where it is, greyed out.</param>
 /// <param name="UpToDate">It is known to have the latest version.</param>
 internal sealed record InstanceInfo(Instance Instance, string Name, Color Colour, string Tags, string World, InstancePorts Ports, string State, Color StateColour,
     bool Running, bool CanStart, bool CanStop, int? Process, string? Players, bool IsOpen, string? Version,
-    string? Update = null, bool UpToDate = false, bool CanUpdate = false, bool AutoStart = false, bool CanRestart = false)
+    string? Update = null, bool UpToDate = false, bool CanUpdate = false, bool AutoStart = false, bool CanRestart = false, bool Restarting = false)
 {
     public string Tcp => $"{Ports.Tcp}";
     public string Udp => Ports.Udp is not { } udp ? "—" : Ports.Local is { } local && local != udp ? $"{udp} → {local}" : $"{udp}";
 }
 
+/// <summary>The pages a tile of an instance leads to, in the order of the sidebar.</summary>
+internal enum InstancePage { Console, Worlds, GameRules, Permissions, Addons, Network, Backups, Metrics, Logs }
+
 /// <summary>
 /// The list of Instance Management: a card for each instance in the style of Server Metrics, with its colour as the line on
-/// top and the square before its name, small buttons to rename it, for its network settings and to restart it, Start or Stop,
+/// top and the square before its name, small buttons to rename it, for each of its pages and to restart it, Start or Stop,
 /// its state, players, world, version and ports,
 /// and a notice if there is an update for it.
 /// </summary>
@@ -27,7 +31,10 @@ internal sealed class InstanceCards : Panel
     private const int Gap = 8;
     private readonly List<InstanceCard> _cards = [];
 
-    public event Action<Instance>? StartClicked, StopClicked, RestartClicked, OpenClicked, NetworkClicked, ColourClicked, UpdateClicked, RenameClicked;
+    /// <summary>One of the small page buttons of an instance was clicked.</summary>
+    public event Action<Instance, InstancePage>? PageClicked;
+
+    public event Action<Instance>? StartClicked, StopClicked, RestartClicked, OpenClicked, ColourClicked, UpdateClicked, RenameClicked;
 
     public InstanceCards()
     {
@@ -70,7 +77,7 @@ internal sealed class InstanceCards : Panel
         card.Start.Click += (_, _) => StartClicked?.Invoke(instance);
         card.Stop.Click += (_, _) => StopClicked?.Invoke(instance);
         card.Restart.Click += (_, _) => RestartClicked?.Invoke(instance);
-        card.NetworkButton.Click += (_, _) => NetworkClicked?.Invoke(instance);
+        card.PageChosen += page => PageClicked?.Invoke(instance, page);
         card.Click += (_, _) => { if (!card.IsOpen) OpenClicked?.Invoke(instance); };
         card.Swatch.Click += (_, _) => ColourClicked?.Invoke(instance);
         card.UpdateButton.Click += (_, _) => UpdateClicked?.Invoke(instance);
@@ -119,10 +126,43 @@ internal sealed partial class InstanceCard : Control
     public OreButton Start { get; } = new() { Text = T("Start"), AutoSize = true, Kind = ButtonKind.Primary };
     public OreButton Stop { get; } = new() { Text = T("Stop"), AutoSize = true, Kind = ButtonKind.Destructive, Visible = false };
     public OreButton Restart { get; } = new() { Picture = OreIcons.Again, Size = new Size(28, 28), Visible = false };
-    public OreButton NetworkButton { get; } = new() { Picture = OreIcons.Network, Size = new Size(28, 28) };
+
+    /// <summary>A small button for each page of the instance, with the picture the page has in the sidebar and in that order.</summary>
+    public IReadOnlyList<(InstancePage Page, OreButton Button)> PageButtons { get; } = [.. Enum.GetValues<InstancePage>().Select(page => (page, Small(PictureOf(page))))];
+
+    /// <summary>
+    /// "+ Tools" before restart and Start or Stop, at the end of the first line: unfolds the page buttons to its left, and
+    /// as "- Tools" folds them in to the right again. While they are unfolded the name has all the room that is left, so they don't cut it short. They start folded in. As slim as the small buttons.
+    /// </summary>
+    public OreButton ToolsButton { get; } = new() { Picture = OreIcons.Wrench, PictureLast = true, Size = new Size(28, 28) };
+
+    /// <summary>A page of the instance was chosen with its button.</summary>
+    public event Action<InstancePage>? PageChosen;
+
+    /// <summary>The page buttons are folded in: only <see cref="ToolsButton"/> is there.</summary>
+    public bool Folded { get; private set; } = true;
+
+    private static string ToolsText(bool folded) => (folded ? "+ " : "- ") + T("Tools");
+
+    private static string[] PictureOf(InstancePage page) => page switch
+    {
+        InstancePage.Console => OreIcons.Console, InstancePage.Worlds => OreIcons.Worlds, InstancePage.GameRules => OreIcons.GameRules, InstancePage.Permissions => OreIcons.Permissions,
+        InstancePage.Addons => OreIcons.Addons, InstancePage.Network => OreIcons.Network, InstancePage.Backups => OreIcons.Backups, InstancePage.Metrics => OreIcons.Performance,
+        _ => OreIcons.Logs,
+    };
+
+    private static OreButton Small(string[] picture) => new() { Picture = picture, Size = new Size(28, 28) };
+
+    /// <summary>What the page is called, as in the sidebar.</summary>
+    public static string TitleOf(InstancePage page) => page switch
+    {
+        InstancePage.Console => T("Console"), InstancePage.Worlds => T("Worlds"), InstancePage.GameRules => T("Game Rules"), InstancePage.Permissions => T("Permissions"),
+        InstancePage.Addons => T("Add-ons"), InstancePage.Network => T("Network Settings"), InstancePage.Backups => T("Backups"), InstancePage.Metrics => T("Server Metrics"),
+        _ => T("Logs"),
+    };
     public OreButton UpdateButton { get; } = new() { AutoSize = true, Kind = ButtonKind.Notice, Visible = false };
 
-    /// <summary>A pencil after the name. It has no text, so it is as narrow in every language and takes no room from the buttons.</summary>
+    /// <summary>A pencil before the name, after the colour. It has no text, so it is as narrow in every language and takes no room from the buttons.</summary>
     public OreButton RenameButton { get; } = new() { Picture = OreIcons.Pencil, Size = new Size(28, 28) };
 
     public InstanceCard(Instance instance)
@@ -131,7 +171,15 @@ internal sealed partial class InstanceCard : Control
         SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw | ControlStyles.ContainerControl, true);
         SetStyle(ControlStyles.Selectable, false);
         AccessibleRole = AccessibleRole.Grouping;
-        Controls.AddRange([Swatch, RenameButton, UpdateButton, NetworkButton, Restart, Start, Stop]);
+        Controls.AddRange([Swatch, RenameButton, UpdateButton, .. PageButtons.Select(p => p.Button), ToolsButton, Restart, Start, Stop]);
+        ToolsButton.Click += (_, _) => FoldPages(!Folded);
+        foreach (Control control in Controls)
+        {
+            control.MouseEnter += (_, _) => Hover();
+            control.MouseLeave += (_, _) => Hover();
+        }
+        foreach (var (_, button) in PageButtons) button.Visible = false;
+        foreach (var (page, button) in PageButtons) button.Click += (_, _) => PageChosen?.Invoke(page);
     }
 
     private int U(int units) => LogicalToDeviceUnits(units);
@@ -148,17 +196,22 @@ internal sealed partial class InstanceCard : Control
         Start.AccessibleName = T($"Start {name}");
         Stop.AccessibleName = T($"Stop {name}");
         Restart.AccessibleName = T($"Restart {name}");
-        NetworkButton.AccessibleName = T($"Network and firewall settings of {name}");
+        foreach (var (page, button) in PageButtons)
+        {
+            button.AccessibleName = $"{TitleOf(page)}: {name}";
+            _buttonTip.SetToolTip(button, TitleOf(page));
+        }
+        ShowTools();
         RenameButton.AccessibleName = T($"Rename {name}");
         _buttonTip.SetToolTip(RenameButton, T("Rename…"));
-        _buttonTip.SetToolTip(NetworkButton, T("Network Settings"));
         _buttonTip.SetToolTip(Swatch, Swatch.AccessibleName);
         _buttonTip.SetToolTip(Restart, T("Restart"));
         Start.Visible = !info.Running;
         Stop.Visible = info.Running;
         Start.Enabled = info.CanStart;
         Stop.Enabled = info.CanStop;
-        Restart.Visible = info.Running && info.Process != null && info.CanRestart;
+        Restart.Visible = (info.Running && info.Process != null && info.CanRestart) || info.Restarting;
+        Restart.Enabled = info.CanRestart;
         Cursor = info.IsOpen ? Cursors.Default : Cursors.Hand;
         foreach (Control control in Controls) if (control is not ColourSwatch) control.Cursor = Cursors.Hand;
         if (info.Update is { } version)
@@ -181,32 +234,82 @@ internal sealed partial class InstanceCard : Control
         var start = Math.Max(Start.PreferredSize.Width, Stop.PreferredSize.Width);
         Start.SetBounds(Width - U(12) - start, U(9), start, U(32));
         Stop.SetBounds(Width - U(12) - start, U(9), start, U(32));
+        // Before it, from the right: restart while it runs, Tools, and the page buttons that Tools unfolds to its left.
+        var x = Start.Left - U(10);
+        if (HasRestart) Restart.SetBounds(x -= U(28), U(11), U(28), U(28));
+        if (HasRestart) x -= U(4);
+        ToolsButton.SetBounds(x -= ToolsWidth, U(11), ToolsWidth, U(28));
+        if (!Folded)
+            foreach (var (_, button) in PageButtons.Reverse())
+                button.SetBounds(x -= U(28 + 4), U(11), U(28), U(28));
+        // The notice about an update comes before them all.
         var update = UpdateButton.PreferredSize.Width;
-        UpdateButton.SetBounds(Start.Left - U(10) - update, U(9), update, U(32));
+        UpdateButton.SetBounds(GroupLeft - U(10) - update, U(9), update, U(32));
         if (_info == null) return;
-        // The small buttons follow the name: rename, network and, while it runs, restart.
-        var x = U(42) + NameLine().NameWidth + U(6);
-        foreach (var small in SmallButtons)
+        // The pencil follows the colour, before the name.
+        RenameButton.SetBounds(U(38), U(10), U(28), U(28));
+    }
+
+    /// <summary>The server runs and can be started again: its button stands before Stop.</summary>
+    private bool HasRestart => Restart.Visible || _info is { Running: true, Process: not null, CanRestart: true } or { Restarting: true };
+
+    /// <summary>Where the buttons before Start or Stop begin: restart, Tools and the page buttons while unfolded.</summary>
+    private int GroupLeft => Start.Left - U(10) - (HasRestart ? U(28 + 4) : 0) - ToolsWidth - (Folded ? 0 : PageButtons.Count * U(28 + 4));
+
+    /// <summary>Wide enough for the text with either sign, so it doesn't change with a click.</summary>
+    private int ToolsWidth
+    {
+        get
         {
-            small.SetBounds(x, U(10), U(28), U(28));
-            x += U(28 + 4);
+            // The text, with room around it; then the wrench, drawn in whole pixels of its own, so it can be larger than 16 units.
+            var picture = OreIcons.Size * Math.Max(1, (int)Math.Round(U(OreIcons.Size) / (double)OreIcons.Size));
+            return U(8) + picture + U(4) + Math.Max(WidthOf(ToolsText(true), ToolsButton.Font), WidthOf(ToolsText(false), ToolsButton.Font)) + U(14);
         }
     }
 
-    /// <summary>The buttons with only a picture, after the name, in their order.</summary>
-    private IEnumerable<OreButton> SmallButtons => Restart.Visible || _info is { Running: true, Process: not null, CanRestart: true } ? [RenameButton, NetworkButton, Restart] : [RenameButton, NetworkButton];
+    /// <summary>Where the name begins: after the colour and the pencil.</summary>
+    private int NameLeft => U(38 + 28 + 6);
 
-    private int SmallWidth => SmallButtons.Count() * U(28 + 4) + U(6);
+    /// <summary>The text, name and tip of Tools, for whether the page buttons are folded in.</summary>
+    private void ShowTools()
+    {
+        ToolsButton.Text = ToolsText(Folded);
+        var does = Folded ? T("Show Tools") : T("Hide Tools");
+        ToolsButton.AccessibleName = $"{does}: {_info?.Name}";
+        _buttonTip.SetToolTip(ToolsButton, does);
+    }
 
-    protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); base.OnMouseEnter(e); }
+    /// <summary>Unfolds the page buttons to the left of Tools, or folds them in to the right again.</summary>
+    private void FoldPages(bool fold)
+    {
+        Folded = fold;
+        foreach (var (_, button) in PageButtons) button.Visible = !fold;
+        ShowTools();
+        PerformLayout();
+        Invalidate();
+    }
+
+    protected override void OnMouseEnter(EventArgs e) { Hover(); base.OnMouseEnter(e); }
 
     protected override void OnMouseLeave(EventArgs e)
     {
-        _hover = false;
+        Hover();
         Tip(null);
-        Invalidate();
         base.OnMouseLeave(e);
     }
+
+    /// <summary>
+    /// The mouse is over the card, its buttons included: going from the card onto one of them leaves the card as Windows
+    /// sees it, and without this the card would lose its hover colour and get it back, which flickers.
+    /// </summary>
+    private void Hover()
+    {
+        var hover = IsHandleCreated && ClientRectangle.Contains(PointToClient(Cursor.Position));
+        if (hover == _hover) return;
+        _hover = hover;
+        Invalidate();
+    }
+
 
     /// <summary>A text that is cut off is shown whole while the mouse rests on it.</summary>
     protected override void OnMouseMove(MouseEventArgs e)
@@ -232,16 +335,18 @@ internal sealed partial class InstanceCard : Control
         base.Dispose(disposing);
     }
 
-    /// <summary>Where the first line ends, before the notice about updates, and how wide the name is on it. The pencil comes after the name.</summary>
+    /// <summary>Where the first line ends, before the notice about updates, and how wide the name is on it.</summary>
     private (int Right, int NameWidth) NameLine()
     {
-        var right = Start.Left - U(12);
+        var right = GroupLeft - U(12);
         if (_info is not { } info) return (right, 0);
         if (info.Update != null) right = UpdateButton.Left - U(8);
         else if (info.UpToDate) right -= TextRenderer.MeasureText(T("Up to date"), Ore.Body, Size.Empty, TextFormatFlags.SingleLine).Width + U(4) + U(8);
-        var x = U(42);
-        var room = right - x - SmallWidth; // the small buttons and the gaps around them
+        var x = NameLeft;
+        var room = right - x - U(6);
         var wanted = TextRenderer.MeasureText(info.Name, Ore.Heading, Size.Empty, TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix).Width + U(2);
+        // Unfolded, the page buttons have taken much of the line: the name gets all that is left, before the labels after it.
+        if (!Folded) return (right, Math.Min(wanted, Math.Max(U(80), room)));
         return (right, Math.Min(wanted, Math.Max(U(80), Math.Max(room * 2 / 3, info.IsOpen && !Alone ? room - U(8) - Chip.WidthOf(CurrentText, U, Ore.Body) : 0))));
     }
 
@@ -291,7 +396,7 @@ internal sealed partial class InstanceCard : Control
 
         // Name, what it is and its labels on the first line; the state at the end of it.
         var edge = Width - U(12);
-        var right = Start.Left - U(12);
+        var right = GroupLeft - U(12);
         if (info.Update != null) right = UpdateButton.Left - U(8);
         else if (info.UpToDate)
         {
@@ -301,11 +406,11 @@ internal sealed partial class InstanceCard : Control
             right -= size + U(8);
         }
         (right, var nameWidth) = NameLine();
-        var x = U(42);
+        var x = NameLeft;
         _cut.Clear();
         var nameArea = new Rectangle(x, U(10), nameWidth, U(28));
         Ore.DrawText(g, info.Name, Ore.Heading, nameArea, Ore.Text, Line);
-        x += nameWidth + SmallWidth + U(6); // the small buttons are between them
+        x += nameWidth + U(8);
         if (info.IsOpen && !Alone) x = Chip.Paint(g, CurrentText, Ore.PanelLight, Ore.Text, x, U(15), right, U, Ore.Body) + U(6);
         var hidden = false;
         foreach (var tag in info.Instance.Tags)

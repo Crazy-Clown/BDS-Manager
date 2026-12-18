@@ -80,11 +80,15 @@ internal sealed class DeleteInstanceWindow : OreForm
     private readonly OreButton _cancel = new() { Text = T("Cancel"), AutoSize = true };
     private readonly List<string> _noted = [];
     private FirewallRemoval? _rules;
-    private bool _ownFirewall, _ownLogs, _following;
+    private bool _ownFirewall, _ownLogs, _following, _succeeded;
 
     /// <summary>Does what was chosen and tells this window how it goes; it ends with <see cref="Succeed"/>, <see cref="Fail"/> or <see cref="ShowChoices"/>.</summary>
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
     public Func<DeletePlan, Task>? Run { private get; init; }
+
+    /// <summary>Tells the user that everything is done, with a heading and what else there is to know; this window closes after it.</summary>
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public Action<string, string>? Done { private get; init; }
 
     /// <summary>It is being deleted, so the window can't be closed.</summary>
     public bool Working { get; private set; }
@@ -334,8 +338,16 @@ internal sealed class DeleteInstanceWindow : OreForm
         if (Working || !_delete.Enabled || Run == null) return;
         var plan = Plan();
         ShowProgress();
+        _succeeded = false;
         await Run(plan);
         if (Working) Fail(T("The instance was not deleted."), canGoBack: true);
+        if (!_succeeded || IsDisposed) return;
+        // All done: one message says so, and takes this window with it.
+        var name = _facts.Name;
+        // Deleted: a short note, with anything that stayed behind. Only taken off the list: what the window says.
+        if (plan.Files) Done?.Invoke(T("Instance Deleted"), string.Join("\n\n", _noted.Prepend(T($"Instance {name} has been successfully deleted."))));
+        else Done?.Invoke(_heading.Text, _intro.Text);
+        Close();
     }
 
     // ───────────────────────────── Deleting ─────────────────────────────
@@ -391,6 +403,7 @@ internal sealed class DeleteInstanceWindow : OreForm
         _heading.Text = _files.Checked ? T($"\"{name}\" is deleted") : T($"\"{name}\" is off the list");
         _heading.ForeColor = Ore.Green;
         _bar.Finish(succeeded: true);
+        _succeeded = true;
         Finish(text);
     }
 
@@ -413,7 +426,7 @@ internal sealed class DeleteInstanceWindow : OreForm
     private void Finish(string text)
     {
         Working = false;
-        _intro.Text = string.Join("\n\n", _noted.Prepend(text));
+        _intro.Text = string.Join("\n\n", _noted.Prepend(text).Where(t => t.Length > 0));
         _cancel.Enabled = true;
         FitHeight();
         _cancel.Focus();

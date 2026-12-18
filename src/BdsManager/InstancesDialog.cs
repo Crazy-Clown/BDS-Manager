@@ -28,12 +28,13 @@ internal sealed record InstanceRow(string Name, string Folder, bool Preview, str
 /// </summary>
 internal sealed class InstancesDialog : OreForm
 {
-    public enum Choice { None, Open, New, Locate, Rename, Duplicate, Delete, Network }
+    public enum Choice { None, Open, New, Locate, Rename, Duplicate, Delete, Network, Worlds }
 
     private readonly OreListView _list = new() { MultiSelect = false, MinimumSize = new Size(0, 140), ColourOf = item => ((InstanceRow)item.Tag!).Colour };
     private readonly OreComboBox _search;
     private readonly System.Windows.Forms.Timer _refresh = new() { Interval = 1500 };
     private readonly OreButton _labels = new() { Text = T("Labels…"), AutoSize = true, AccessibleDescription = T("Change the labels of the selected instance") };
+    private readonly OreButton _worlds = new() { Text = T("Worlds"), AutoSize = true, AccessibleDescription = T("Show the worlds of the selected instance") };
     private readonly OreButton _network = new() { Text = T("Network Settings"), AutoSize = true, AccessibleDescription = T("Show the ports and network settings of the selected instance") };
     private readonly Label _problem = new() { AutoSize = true, ForeColor = Ore.Red, Margin = new Padding(4, 8, 4, 0), UseMnemonic = false };
     private readonly OreButton _open = new() { Text = T("Open Instance"), AutoSize = true, Kind = ButtonKind.Caution };
@@ -147,6 +148,7 @@ internal sealed class InstancesDialog : OreForm
         _duplicate.Click += (_, _) => DuplicateSelected();
         _labels.Click += (_, _) => LabelSelected();
         _network.Click += (_, _) => { if (Selected is { } row) Finish(Choice.Network, row.Folder); };
+        _worlds.Click += (_, _) => { if (Selected is { } row) Finish(Choice.Worlds, row.Folder); };
         _list.KeyDown += (_, e) =>
         {
             if (e.KeyData == Keys.Delete) DeleteSelected();
@@ -185,7 +187,7 @@ internal sealed class InstancesDialog : OreForm
         bottom.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         if (manage)
         {
-            var selected = Flow(FlowDirection.LeftToRight, _rename, _labels, _network, _duplicate, _locate);
+            var selected = Flow(FlowDirection.LeftToRight, _rename, _labels, _network, _worlds, _duplicate, _locate);
             var delete = Flow(FlowDirection.RightToLeft, _delete);
             delete.Anchor = AnchorStyles.Right;
             selected.Margin = delete.Margin = new Padding(0, 0, 0, 8);
@@ -349,7 +351,7 @@ internal sealed class InstancesDialog : OreForm
         var missing = Selected is { } row && !Instances.HasServer(row.Folder);
         _locate.Visible = missing;
         _rename.Enabled = _labels.Enabled = Selected != null;
-        _network.Enabled = Selected != null && !missing;
+        _network.Enabled = _worlds.Enabled = Selected != null && !missing;
         _duplicate.Enabled = Selected != null && !missing;
         _delete.Text = missing ? T("Remove") : T("Delete…"); // nothing to delete if it's missing
     }
@@ -446,12 +448,13 @@ internal sealed class InstancesDialog : OreForm
         var duplicate = new ToolStripMenuItem(T("Duplicate…"), null, (_, _) => DuplicateSelected());
         var labels = new ToolStripMenuItem(T("Labels…"), null, (_, _) => LabelSelected());
         var network = new ToolStripMenuItem(T("Network Settings"), null, (_, _) => { if (Selected is { } row) Finish(Choice.Network, row.Folder); });
+        var worlds = new ToolStripMenuItem(T("Worlds"), null, (_, _) => { if (Selected is { } row) Finish(Choice.Worlds, row.Folder); });
         var change = new ToolStripSeparator();
         var delete = new ToolStripMenuItem(T("Delete…"), null, (_, _) => DeleteSelected());
         var create = new ToolStripMenuItem(T("New Instance…"), null, (_, _) => Finish(Choice.New, ""));
         var find = new ToolStripMenuItem(T("Open Instance…"), null, (_, _) => BrowseExe()); // one that isn't in the list
         var line = new ToolStripSeparator();
-        _menu.Items.AddRange([open, start, stop, running, locate, show, copy, change, rename, labels, network, duplicate, delete, line, create, find]);
+        _menu.Items.AddRange([open, start, stop, running, locate, show, copy, change, rename, labels, network, worlds, duplicate, delete, line, create, find]);
         var clicked = false; // otherwise it was opened with the menu key, for the selected instance
         _list.MouseDown += (_, e) => clicked = e.Button == MouseButtons.Right;
         _menu.Opening += (_, _) =>
@@ -462,8 +465,8 @@ internal sealed class InstancesDialog : OreForm
             var row = item != null || !clicked ? Selected : null;
             clicked = false;
             open.Visible = show.Visible = copy.Visible = line.Visible = delete.Visible = row != null;
-            change.Visible = rename.Visible = labels.Visible = network.Visible = duplicate.Visible = row != null && _manage;
-            network.Enabled = _network.Enabled;
+            change.Visible = rename.Visible = labels.Visible = network.Visible = worlds.Visible = duplicate.Visible = row != null && _manage;
+            network.Enabled = worlds.Enabled = _network.Enabled;
             duplicate.Enabled = _duplicate.Enabled;
             find.Visible = row == null;
             start.Visible = stop.Visible = running.Visible = row != null && _manage && StartServer != null;

@@ -195,7 +195,7 @@ public sealed class WorldWindowsTests : IDisposable
         Named<OreComboBox>(window, "World to load").SelectedIndex = 1;
         Assert.Equal(new DeleteWorldPlan(true, true, "Sea"), window.Plan());
         Assert.Equal(["Survival", "Worlds:", "Hills  ·  moved to the Recycle Bin", "Players:", "Alex  ·  disconnected", "New backup:", "made first", "Historical backups:", "moved to the Recycle Bin", "Next world:", "Sea"],
-            All(All(window).OfType<DeleteStatus>().Single()).OfType<Label>().Select(l => l.Text).Where(t => t != "Status"));
+            All(All(window).OfType<DeleteStatus>().Single()).OfType<Label>().Select(l => l.Text).Where(t => t != "Pending"));
     });
 
     [Fact]

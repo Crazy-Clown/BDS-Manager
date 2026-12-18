@@ -18,9 +18,9 @@ public sealed class DeleteInstanceWindowTests : IDisposable
             backups ? Path.Combine(_root, "world_backups", "Survival") : null, backups ? ["Hills"] : [], true, Path.Combine(_root, "logs", "archive", "Survival"), false, Color.Aqua,
             () => Task.FromResult(rules ?? new FirewallRemoval(["TCP rule", "UDP rule"], [@"C:\x\bedrock_server.exe"])));
 
-    private static DeleteInstanceWindow Shown(DeleteInstanceFacts facts, Func<DeletePlan, Task>? run = null)
+    private static DeleteInstanceWindow Shown(DeleteInstanceFacts facts, Func<DeletePlan, Task>? run = null, Action<string, string>? done = null)
     {
-        var window = new DeleteInstanceWindow(facts, SystemIcons.Application) { Run = run ?? (_ => Task.CompletedTask), Opacity = 0 };
+        var window = new DeleteInstanceWindow(facts, SystemIcons.Application) { Run = run ?? (_ => Task.CompletedTask), Done = done, Opacity = 0 };
         window.Show();
         Application.DoEvents();
         return window;
@@ -101,10 +101,12 @@ public sealed class DeleteInstanceWindowTests : IDisposable
     });
 
     [Fact]
-    public void The_window_stays_while_it_works_and_says_how_it_ended() => OreTests.OnUiThread(() =>
+    public void The_window_stays_while_it_works_then_says_how_it_ended_and_closes() => OreTests.OnUiThread(() =>
     {
         var done = new TaskCompletionSource();
-        using var window = Shown(Facts(), _ => done.Task);
+        var said = new List<(string, string, bool)>();
+        DeleteInstanceWindow window = null!;
+        using var shown = window = Shown(Facts(), _ => done.Task, (heading, text) => said.Add((heading, text, window.Visible)));
         Box(window, Sure).Checked = true;
         Button(window, "Delete Instance").PerformClick();
         Assert.True(window.Working);
@@ -119,11 +121,11 @@ public sealed class DeleteInstanceWindowTests : IDisposable
         window.Warn(DeleteStage.Firewall, "Its rules were not removed", "They are still there.");
         window.Succeed("Done.");
         Assert.Equal((100, true), (bar.Percent, bar.Visible));
+        Assert.Empty(said); // not before everything else is done too
         done.SetResult();
         Application.DoEvents();
-        Assert.Contains(All(window).OfType<Label>(), l => l.Text == "\"Survival\" is deleted");
-        Assert.Contains(All(window).OfType<Label>(), l => l.Text == "Done.\n\nThey are still there.");
-        window.Close();
+        // One message says how it ended, over the window, which closes with it.
+        Assert.Equal([("Instance Deleted", "Instance Survival has been successfully deleted.\n\nThey are still there.", true)], said);
         Assert.False(window.Visible);
     });
 

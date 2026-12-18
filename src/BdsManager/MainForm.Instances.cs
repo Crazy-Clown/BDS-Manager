@@ -588,6 +588,9 @@ public sealed partial class MainForm
                 case InstancesDialog.Choice.Network:
                     if (Instances.Find(AllInstances, folder) is { } networked) ShowNetworkOf(networked);
                     return null;
+                case InstancesDialog.Choice.Worlds:
+                    if (Instances.Find(AllInstances, folder) is { } withWorlds) await ShowWorldsOfAsync(withWorlds);
+                    return null;
                 default:
                     if (Instances.Find(AllInstances, folder) is { } instance && !DeleteInstance(instance)) select = folder;
                     break;
@@ -875,6 +878,14 @@ public sealed partial class MainForm
                 if (_main.CurrentInstance == null && NewestOtherInstance(null) is { } next) UseServerFolder(next.Folder);
                 ShowInstance();
             },
+            Done = (heading, text) => Prompt.Show(window, new TaskDialogPage
+            {
+                Caption = T("Delete Instance"),
+                Heading = heading,
+                Text = text,
+                Icon = TaskDialogIcon.Information,
+                Buttons = { TaskDialogButton.Close },
+            }, about: (facts.Name, facts.Colour), bold: facts.Name),
         }, OreIcons.Instances, [InstanceColours.Of(instance)], [(instance.Name, InstanceColours.Of(instance))]))
             window.ShowDialog(this);
         return !EveryInstance.Contains(instance);
@@ -954,7 +965,7 @@ public sealed partial class MainForm
             }
             window.End(DeleteStage.List, plan.Files ? T("Taken off the list, and its settings are deleted") : T("Taken off the list"));
             window.Succeed(!plan.Files ? T("Its files are still in their folder. If you open it again later, its settings are still there.")
-                : bin ? T("If that was a mistake, you can restore the server's folder from the Recycle Bin.") : T("All that you chose is deleted."));
+                : bin ? T("If that was a mistake, you can restore the server's folder from the Recycle Bin.") : ""); // the message says it is deleted
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or OperationCanceledException)
         {

@@ -105,6 +105,10 @@ internal sealed class OreButton : Button
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
     public string[]? Picture { get; init; }
 
+    /// <summary>The picture comes after the text, at the end of the button.</summary>
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public bool PictureLast { get; init; }
+
     /// <summary>A square in front of the text shows a colour the button stands for; see Swatch.</summary>
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public bool HasSwatch { get; init; }
@@ -165,11 +169,19 @@ internal sealed class OreButton : Button
         {
             var dot = Math.Max(1, (int)Math.Round(U(OreIcons.Size) / (double)OreIcons.Size));
             var size = OreIcons.Size * dot;
-            Ore.Pixels(g, Picture, OreIcons.Colour, new Point(Text.Length == 0 ? face.X + (face.Width - size) / 2 : face.X + U(8), face.Y + (face.Height - size) / 2), dot);
+            // Greyed out, the picture is too: each colour as a grey, faded halfway into the button.
+            Func<char, Color> colours = Enabled ? OreIcons.Colour : c =>
+            {
+                var colour = OreIcons.Colour(c);
+                var grey = (colour.R * 30 + colour.G * 59 + colour.B * 11) / 100;
+                return Color.FromArgb((grey + skin.Face.R) / 2, (grey + skin.Face.G) / 2, (grey + skin.Face.B) / 2);
+            };
+            Ore.Pixels(g, Picture, colours, new Point(Text.Length == 0 ? face.X + (face.Width - size) / 2 : PictureLast ? face.Right - U(8) - size : face.X + U(8), face.Y + (face.Height - size) / 2), dot);
             // The text is centred on the whole button if there is room beside the picture, or else in what is left.
             var taken = U(8) + size + U(4);
-            if (TextRenderer.MeasureText(Text, TextFont, Size.Empty, flags).Width > face.Width - 2 * taken)
-                face = new Rectangle(face.X + taken, face.Y, face.Width - taken, face.Height);
+            // Measured as one plain line: with the flags for centring, the width that comes back is of no use here.
+            if (TextRenderer.MeasureText(Text, TextFont, Size.Empty, TextFormatFlags.SingleLine | TextFormatFlags.HidePrefix).Width > face.Width - 2 * taken)
+                face = new Rectangle(PictureLast ? face.X : face.X + taken, face.Y, face.Width - taken, face.Height);
         }
         if (HasSwatch)
         {

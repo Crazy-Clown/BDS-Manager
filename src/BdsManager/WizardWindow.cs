@@ -30,6 +30,9 @@ internal abstract class WizardWindow<TStage> : OreForm where TStage : struct, En
     /// <summary>It is being done, so the window can't be closed.</summary>
     public bool Working { get; private set; }
 
+    /// <summary>It ended, and well.</summary>
+    public bool Succeeded { get; private set; }
+
     /// <summary>Start Server was clicked at the end.</summary>
     public bool StartWanted { get; private set; }
 
@@ -244,6 +247,7 @@ internal abstract class WizardWindow<TStage> : OreForm where TStage : struct, En
     private void Finish(string heading, string text, bool canStart, bool succeeded)
     {
         Working = false;
+        Succeeded = succeeded;
         (Heading.Text, Heading.ForeColor) = (heading, succeeded ? Ore.Green : Ore.Red);
         Intro.Text = string.Join("\n\n", _noted.Prepend(text));
         _bar.Finish(succeeded);

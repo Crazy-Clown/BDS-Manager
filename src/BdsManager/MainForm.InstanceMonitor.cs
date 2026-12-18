@@ -19,7 +19,7 @@ public sealed partial class MainForm
         _instanceCards.StopClicked += async i => await ForAsync(RunOf(i), () => StopServerAsync());
         _instanceCards.RestartClicked += async i => await ForAsync(RunOf(i), RestartServerAsync);
         _instanceCards.OpenClicked += async i => await ShowInstanceAsync(i);
-        _instanceCards.NetworkClicked += ShowNetworkOf;
+        _instanceCards.PageClicked += async (i, page) => await ShowPageOfAsync(i, page);
         _instanceCards.UpdateClicked += async i => await UpdateInstanceAsync(i);
         _instanceCards.RenameClicked += async i => await ForAsync(null, () => RenameInstanceAsync(i));
         _instanceCards.ColourClicked += i =>
@@ -36,11 +36,15 @@ public sealed partial class MainForm
     private async Task RestartServerAsync(IReadOnlyCollection<string>? alreadyWarnedAbout)
     {
         if (!_server.IsRunning || _server.IsStopping || _busy || _startChecking) return;
+        var here = Here;
+        here.Restarting = true; // its button stays, greyed out, until the server is up again
         SetBusy(true, "Restart server");
         bool stopped;
         try { stopped = await StopServerAsync(T("Restarting the server"), alreadyWarnedAbout); }
         finally { SetBusy(false); }
         if (stopped && !_exiting) StartServer(interactive: false);
+        else here.Restarting = false;
+        RefreshInstances();
     }
 
     private void SetInstanceColour(Instance instance, int colour)
@@ -228,6 +232,9 @@ public sealed partial class MainForm
         var up = running && _server.HasStarted;
         var world = running && _loadedWorld is { } loaded ? loaded : KnownProperties().TryGetValue(ServerProperties.LevelName, out var name) && name.Length > 0 ? name : "—";
         var (newer, known) = UpdateHere();
+        var canRestart = up && !_busy && !_startChecking && !_server.IsStopping;
+        // Restarted: up again, or it didn't start after all.
+        if (Here.Restarting && (canRestart || (!running && !_busy && !_startChecking))) Here.Restarting = false;
         return new InstanceInfo(instance, instance.Name, InstanceColours.Of(instance), InstanceTags.Join(instance.Tags), world, PortsHere(), state, colour,
             Running: running || _external != null,
             CanStart: !running && !_busy && !_startChecking && _external == null && Instances.HasServer(instance.Folder),
@@ -236,7 +243,7 @@ public sealed partial class MainForm
             Players: up ? $"{_players.OnlineCount}" + (MaxPlayers() is { } max ? $"/{max}" : "") : null,
             IsOpen: instance == _main.CurrentInstance, Version: InstalledText,
             Update: newer, UpToDate: known && newer == null, CanUpdate: !_busy && !_startChecking, AutoStart: _settings.RestartAfterCrash,
-            CanRestart: up && !_busy && !_startChecking && !_server.IsStopping);
+            CanRestart: canRestart, Restarting: Here.Restarting);
     });
 
     private List<InstanceInfo> AllInfo => [.. AllInstances.Select(InfoOf)];

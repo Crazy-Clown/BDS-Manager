@@ -23,8 +23,11 @@ internal sealed class OreMessage : OreForm
     /// <summary>The button pressed. Esc and the cross count as Cancel.</summary>
     public TaskDialogButton Result { get; private set; } = TaskDialogButton.Cancel;
 
-    public OreMessage(TaskDialogPage page, PromptInput? input = null, (string Name, Color Colour)? about = null, PromptPlayers? players = null)
+    private readonly string? _bold; // a name in the text, shown in bold
+
+    public OreMessage(TaskDialogPage page, PromptInput? input = null, (string Name, Color Colour)? about = null, PromptPlayers? players = null, string? bold = null)
     {
+        _bold = bold;
         _page = page;
         _players = players;
         _input = input;
@@ -105,7 +108,7 @@ internal sealed class OreMessage : OreForm
         if (!string.IsNullOrEmpty(heading))
             body.Controls.Add(new WrappedText { Text = heading, Font = Ore.Heading, ForeColor = HeadingColour(), MaximumSize = new Size(width, 0), Margin = new Padding(0, 0, 0, 10) });
         if (!string.IsNullOrEmpty(text))
-            body.Controls.Add(new WrappedText { Text = text, Font = Ore.Body, ForeColor = Ore.Text, MaximumSize = new Size(width, 0), Margin = new Padding(0, 0, 0, 6) });
+            body.Controls.Add(new WrappedText { Text = text, Bold = _bold, Font = Ore.Body, ForeColor = Ore.Text, MaximumSize = new Size(width, 0), Margin = new Padding(0, 0, 0, 6) });
         if (_players != null)
         {
             body.Controls.Add(new PlayerTiles(_players.Players) { MaximumSize = new Size(width, 0), Margin = new Padding(0, 6, 0, 6) });
@@ -315,10 +318,54 @@ internal sealed class OreMessage : OreForm
             UseMnemonic = false;
         }
 
-        public override Size GetPreferredSize(Size proposedSize) =>
-            TextRenderer.MeasureText(Text, Font, new Size(MaximumSize.Width, int.MaxValue), Flags) with { Width = MaximumSize.Width };
+        /// <summary>A name in the text that is drawn in bold, where it first occurs.</summary>
+        [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+        public string? Bold { get; init; }
 
-        protected override void OnPaint(PaintEventArgs e) =>
-            TextRenderer.DrawText(e.Graphics, Text, Font, ClientRectangle, ForeColor, Flags);
+        private bool HasBold => !string.IsNullOrEmpty(Bold) && Text.Contains(Bold, StringComparison.Ordinal);
+
+        public override Size GetPreferredSize(Size proposedSize) => HasBold
+            ? new Size(MaximumSize.Width, LayOut(null))
+            : TextRenderer.MeasureText(Text, Font, new Size(MaximumSize.Width, int.MaxValue), Flags) with { Width = MaximumSize.Width };
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            if (HasBold) LayOut(e.Graphics);
+            else TextRenderer.DrawText(e.Graphics, Text, Font, ClientRectangle, ForeColor, Flags);
+        }
+
+        /// <summary>Places the text word by word, as two fonts can't be drawn in one go; draws it if there is something to draw on. Returns its height.</summary>
+        private int LayOut(Graphics? g)
+        {
+            const TextFormatFlags plain = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine;
+            using var bold = new Font(Font, FontStyle.Bold);
+            // As a word of its own if it is one, so that a short name isn't found inside another word first.
+            var from = Text.IndexOf(" " + Bold + " ", StringComparison.Ordinal) is >= 0 and var spaced ? spaced + 1 : Text.IndexOf(Bold!, StringComparison.Ordinal);
+            // It starts where the other texts do: those are drawn with a little room on the left.
+            var (left, width, line) = (LogicalToDeviceUnits(3), MaximumSize.Width, Font.Height + LogicalToDeviceUnits(2));
+            var (x, y) = (left, 0);
+            foreach (System.Text.RegularExpressions.Match token in System.Text.RegularExpressions.Regex.Matches(Text, @"\n|[ \t]+|[^\s]+"))
+            {
+                if (token.Value == "\n")
+                {
+                    (x, y) = (left, y + line);
+                    continue;
+                }
+                // A word that is partly in the name is cut there, so that a full stop after the name stays plain.
+                var cuts = new[] { token.Index, Math.Clamp(from, token.Index, token.Index + token.Length), Math.Clamp(from + Bold!.Length, token.Index, token.Index + token.Length), token.Index + token.Length };
+                var pieces = Enumerable.Range(0, 3).Where(i => cuts[i + 1] > cuts[i])
+                    .Select(i => (Text: Text[cuts[i]..cuts[i + 1]], Font: cuts[i] >= from && cuts[i + 1] <= from + Bold!.Length ? bold : Font)).ToList();
+                var sizes = pieces.Select(p => TextRenderer.MeasureText(p.Text, p.Font, new Size(int.MaxValue, int.MaxValue), plain).Width).ToList();
+                var space = string.IsNullOrWhiteSpace(token.Value);
+                if (space && x == left) continue; // no space at the start of a line
+                if (!space && x > left && x + sizes.Sum() > width) (x, y) = (left, y + line);
+                for (var i = 0; i < pieces.Count; i++)
+                {
+                    if (g != null && !space) TextRenderer.DrawText(g, pieces[i].Text, pieces[i].Font, new Point(x, y), ForeColor, plain);
+                    x += sizes[i];
+                }
+            }
+            return y + line;
+        }
     }
 }

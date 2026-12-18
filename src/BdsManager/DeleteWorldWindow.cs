@@ -49,6 +49,10 @@ internal sealed class DeleteWorldWindow : WizardWindow<DeleteWorldStage>
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
     public Func<DeleteWorldPlan, Task>? Run { private get; init; }
 
+    /// <summary>Tells the user that everything is done, with a heading and what else there is to know. This window closes after it, unless it offers to start the server.</summary>
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public Action<string, string>? Done { private get; init; }
+
     private bool AnyCreated => _facts.Worlds.Any(w => w.Exists);
     private int BackupCount => _facts.Worlds.Sum(w => w.Backups);
 
@@ -57,7 +61,7 @@ internal sealed class DeleteWorldWindow : WizardWindow<DeleteWorldStage>
         _facts = facts;
         var count = facts.Worlds.Count;
         _delete.Text = count == 1 ? T("Delete World") : T($"Delete {count} Worlds");
-        _status = new DeleteStatus(facts.Instance, facts.Colour) { Dock = DockStyle.Fill, Margin = new Padding(4, 0, 4, 10) };
+        _status = new DeleteStatus(facts.Instance, facts.Colour, T("Pending")) { Dock = DockStyle.Fill, Margin = new Padding(4, 0, 4, 10) };
         _steps = Steps(backups: AnyCreated || BackupCount > 0, next: facts.MustStop, choose: facts.Successors.Count > 1);
         _backUp.Checked = _backUp.Enabled = AnyCreated && !facts.BackupsOff && !facts.NoNewBackup;
         _backups.Checked = _backups.Enabled = BackupCount > 0 && !facts.BackupsOff; // gone with the world, unless it is turned off
@@ -171,5 +175,9 @@ internal sealed class DeleteWorldWindow : WizardWindow<DeleteWorldStage>
         ShowProgress(stages, count == 1 ? T($"Deleting \"{name}\"") : T($"Deleting {count} worlds"), T("This can take a moment if the server has large worlds."));
         await Run(plan);
         if (Working) Fail(T("Not everything was deleted"), T("Something went wrong. The Console page has the details."));
+        if (!Succeeded || Done == null || IsDisposed) return;
+        if (count == 1) Done(T("World Deleted"), T($"World {name} has been successfully deleted."));
+        else Done(T("Worlds Deleted"), T($"{count} worlds have been successfully deleted."));
+        if (!StartButton.Visible) Close();
     }
 }

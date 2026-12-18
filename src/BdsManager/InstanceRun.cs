@@ -31,6 +31,7 @@ internal sealed class InstanceRun(Instance? instance) : IDisposable
     public OreSection? MetricsSection { get; set; }
     public (StorageUse? Use, DateTime At)? Storage { get; set; }
 
+    public bool Restarting { get; set; }           // Restart was clicked, and the server isn't up again yet
     public bool VersionLookedUp { get; set; }      // the version of a server that was never opened
     public bool Busy { get; set; }
 

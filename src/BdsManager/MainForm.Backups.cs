@@ -136,9 +136,11 @@ public sealed partial class MainForm
     }
 
     /// <summary>The Backups page: settings at the top, and the backup list filling the rest of the page.</summary>
+    private OrePage? _backupsTab;
+
     private OrePage BuildBackupsTab()
     {
-        var page = new OrePage(T("Backups"), OreIcons.Backups);
+        var page = _backupsTab = new OrePage(T("Backups"), OreIcons.Backups);
         var stack = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3 };
         stack.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         stack.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -988,8 +990,12 @@ public sealed partial class MainForm
                           $"{List(otherDependents)}\n\n"));
 
         text.Append(all.Count == 1
-            ? T("The backup is moved to the Recycle Bin, so you can still get it back from there. The world itself isn't touched.")
-            : T($"All {all.Count} backups ({FormatSize(all.Sum(b => b.Size))}) are moved to the Recycle Bin, so you can still get them back from there. The worlds themselves aren't touched."));
+            ? T("The world itself isn't touched.")
+            : T($"All {all.Count} backups ({FormatSize(all.Sum(b => b.Size))}) are deleted. The worlds themselves aren't touched."));
+        // Where there is a Recycle Bin, a tick chooses to pass it by; it is set each time.
+        var hasBin = all.All(b => HasRecycleBin(b.Path));
+        if (!hasBin) text.Append(" " + (all.Count == 1 ? T("It is deleted for good: this drive has no Recycle Bin.") : T("They are deleted for good: this drive has no Recycle Bin.")));
+        var forGood = hasBin ? new TaskDialogVerificationCheckBox(T("Delete for good, without the Recycle Bin")) { Checked = true } : null;
 
         var delete = new TaskDialogButton(all.Count == 1 ? T("Delete Backup") : T($"Delete {all.Count} Backups"));
         var page = new TaskDialogPage
@@ -1003,8 +1009,10 @@ public sealed partial class MainForm
             Icon = TaskDialogIcon.Warning,
             Buttons = { delete, TaskDialogButton.Cancel },
             DefaultButton = TaskDialogButton.Cancel,
+            Verification = forGood,
         };
         if (Prompt.Show(this, page) != delete) return;
+        var bin = forGood is { Checked: false };
 
         // Incremental backups go first and full backups last, so stopping part-way never strands an incremental backup.
         var deleted = 0;
@@ -1013,10 +1021,10 @@ public sealed partial class MainForm
             foreach (var item in all)
             {
                 if (item.IsZip) WorldBackup.Unlock(item.Path); // a full backup is read-only (the locked master)
-                RecycleBin.Delete(item.Path, isFolder: !item.IsZip);
+                RecycleBin.Delete(item.Path, isFolder: !item.IsZip, forGood: !bin);
                 deleted++;
                 Log($"Deleted the {TypeText(item).ToLowerInvariant()} backup of \"{item.World}\" from {item.Created:g} " +
-                    $"(moved to the Recycle Bin): {item.Path}");
+                    $"({(bin ? "moved to the Recycle Bin" : "for good")}): {item.Path}");
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or OperationCanceledException)

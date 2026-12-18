@@ -151,6 +151,51 @@ public sealed partial class MainForm
     }
 
     /// <summary>The bar on top of a page, or Open on a card: shows another instance. Servers go on, and nothing is asked unless it has no server.</summary>
+    /// <summary>Opens the Worlds page with the worlds of this instance.</summary>
+    private Task ShowWorldsOfAsync(Instance instance) => ShowPageOfAsync(instance, InstancePage.Worlds);
+
+    /// <summary>
+    /// Opens a page for this instance. Most pages show the open instance, so it is opened first. Network Settings and Server
+    /// Metrics have a section for every instance: there its section is unfolded and brought to the top.
+    /// </summary>
+    private async Task ShowPageOfAsync(Instance instance, InstancePage page)
+    {
+        if (page == InstancePage.Network)
+        {
+            ShowNetworkOf(instance);
+            return;
+        }
+        ShowMainWindow();
+        if (page == InstancePage.Metrics)
+        {
+            ShowMetricsOf(instance);
+            return;
+        }
+        await ShowInstanceAsync(instance);
+        if (instance != _main.CurrentInstance) return; // it couldn't be opened
+        OrePage? tab = page switch
+        {
+            InstancePage.Console => _consoleTab, InstancePage.Worlds => _worldsTab, InstancePage.GameRules => _rulesTab, InstancePage.Permissions => _permissionsTab,
+            InstancePage.Addons => _addonsTab, InstancePage.Backups => _backupsTab, _ => _logsTab,
+        };
+        if (tab != null) _tabs.SelectedTab = tab;
+    }
+
+    /// <summary>The Server Metrics page; while the metrics are on, with the section of this instance unfolded at the top.</summary>
+    private void ShowMetricsOf(Instance instance)
+    {
+        if (_metricsTab is not { } tab) return;
+        BuildMetricSections();
+        _tabs.SelectedTab = tab;
+        if (!_main.MetricsOn || RunOf(instance).MetricsSection is not { } section) return;
+        section.Collapsed = false;
+        BeginInvoke(() =>
+        {
+            var top = tab.PointToClient(section.PointToScreen(Point.Empty)).Y;
+            tab.AutoScrollPosition = new Point(0, -tab.AutoScrollPosition.Y + top - LogicalToDeviceUnits(8));
+        });
+    }
+
     private async Task ShowInstanceAsync(Instance instance)
     {
         if (instance == _main.CurrentInstance) return;

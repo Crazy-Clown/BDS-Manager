@@ -248,7 +248,17 @@ public sealed partial class MainForm
             [.. chosen.Select(w => new DoomedWorld(w.Name, w.Exists, BackupsHere.Count(b => b.World.Equals(w.Name, StringComparison.OrdinalIgnoreCase))))],
             active?.Name, successors, mustStop, mustStop ? [.. _players.OnlineNames] : [], HasRecycleBin(dir), HasRecycleBin(BackupLocation)) { BackupsOff = !_main.BackupsOn, NoNewBackup = StrategyHere.Off };
         DeleteWorldWindow window = null!;
-        using (window = TitleStrip.OnTopOf(new DeleteWorldWindow(facts, _appIcon) { Run = plan => ForAsync(run, () => DeleteWorldsAsync(facts, plan, window, worlds, dir)) }, OreIcons.Worlds))
+        using (window = TitleStrip.OnTopOf(new DeleteWorldWindow(facts, _appIcon) {
+            Run = plan => ForAsync(run, () => DeleteWorldsAsync(facts, plan, window, worlds, dir)),
+            Done = (heading, text) => Prompt.Show(window, new TaskDialogPage
+            {
+                Caption = facts.Worlds.Count == 1 ? T("Delete World") : T("Delete Worlds"),
+                Heading = heading,
+                Text = text,
+                Icon = TaskDialogIcon.Information,
+                Buttons = { TaskDialogButton.Close },
+            }, about: (facts.Instance, facts.Colour), bold: facts.Worlds.Count == 1 ? facts.Worlds[0].Name : null),
+        }, OreIcons.Worlds))
         {
             window.ShowDialog(this);
             if (window.StartWanted) StartServer(askFirewall: false);
