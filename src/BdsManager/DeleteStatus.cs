@@ -6,7 +6,7 @@ namespace BdsManager;
 /// </summary>
 internal sealed class DeleteStatus : TableLayoutPanel
 {
-    private static readonly Font NameFont = new(Ore.BodyBold.FontFamily, 14f, FontStyle.Bold);
+    private static Font NameFont => Ore.BodySized(14f, FontStyle.Bold);
     private readonly TableLayoutPanel _rows = new() { ColumnCount = 2, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Dock = DockStyle.Fill, Margin = Padding.Empty };
     private IReadOnlyList<(string Name, string Text, Color Colour)> _shown = [];
 

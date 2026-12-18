@@ -101,6 +101,9 @@ public class DiscordTests
     [InlineData("german")]
     [InlineData("french")]
     [InlineData("spanish")]
+    [InlineData("arabic")]
+    [InlineData("chinese-simplified")]
+    [InlineData("chinese-traditional")]
     public void The_switches_fit_beside_each_other(string language)
     {
         using var stream = typeof(AppSettings).Assembly.GetManifestResourceStream($"BdsManager.languages.{language}.json")!;

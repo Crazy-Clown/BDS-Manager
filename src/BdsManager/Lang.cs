@@ -38,6 +38,9 @@ public static partial class Lang
     /// <summary>The name the language in use has for itself, such as "Deutsch".</summary>
     public static string CurrentName => _table.Name;
 
+    /// <summary>The culture code of the language in use, such as "de"; null if its file names none.</summary>
+    public static string? CurrentCulture => _table.Culture;
+
     public static string Folder => Path.Combine(AppSettings.AppDataDirectory, "languages");
 
     // ───────────────────────────── Looking texts up ─────────────────────────────

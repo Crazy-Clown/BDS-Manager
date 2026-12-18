@@ -357,11 +357,11 @@ The two are kept apart:
 
 ### Language
 
-BDS Manager is available in **English**, **Deutsch**, **Français** and **Español**. Click the globe at the top right of the window; point at it to see the language in use. The window changes straight away, without a restart.
+BDS Manager is available in **English**, **Deutsch**, **Français**, **Español**, **العربية** (Arabic), **简体中文** (Chinese Simplified) and **繁體中文** (Chinese Traditional). Click the globe at the top right of the window; point at it to see the language in use. The window changes straight away, without a restart.
 
 - The first time it starts, BDS Manager uses the display language of Windows if it has that language, and English if not. That is the choice **Same as Windows** in the Language window; a language you choose yourself is always kept.
 - The console, the log files, and the names of settings such as `level-name` stay in English.
-- Each language is a file in `Data\languages`: `english.json`, `german.json`, `french.json` and `spanish.json`. You can change any text in them. Choose the language again to see your changes. Your changes are kept when an update of BDS Manager brings new texts. (The `official` folder in there is BDS Manager's own copy, used to tell your changes apart.)
+- Each language is a file in `Data\languages`: `english.json`, `german.json`, `french.json`, `spanish.json`, `arabic.json`, `chinese-simplified.json` and `chinese-traditional.json`. You can change any text in them. Choose the language again to see your changes. Your changes are kept when an update of BDS Manager brings new texts. (The `official` folder in there is BDS Manager's own copy, used to tell your changes apart.)
 - **To add a language**, copy `english.json` to a new name such as `italian.json`, change `"language"` to the language's own name and `"culture"` to its code (`it`), and translate the texts on the right. It is then in the list. Keep the parts in braces, such as `{count}`, as they are; they may be moved within the sentence. A text that is missing, or that has a wrong name in braces, is shown in English.
 
 The translations were not made by native speakers. Corrections are welcome as an issue or pull request.

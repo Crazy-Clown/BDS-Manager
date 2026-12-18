@@ -59,6 +59,7 @@ internal static class Program
         try { Ore.Use(OreThemes.Find(AppSettings.Load().Theme)); } // its colours too: controls take them when they are made
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException) { }
         Lang.Start();
+        Ore.UseLanguage(Lang.CurrentCulture); // its fonts, before any window is made
         var startMinimized = args.Any(a => a.Equals("--minimized", StringComparison.OrdinalIgnoreCase));
         if (Environment.ProcessPath is { } exe) _ = Task.Run(() => AppUpdate.CleanUpAsync(exe));
         Application.Run(new MainForm(startMinimized, updated: args.Contains(AppUpdate.UpdatedArgument),

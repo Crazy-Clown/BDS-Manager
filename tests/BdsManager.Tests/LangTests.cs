@@ -1,3 +1,4 @@
+using System.Drawing;
 using System.Runtime.CompilerServices;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
@@ -23,7 +24,47 @@ public sealed class LangTests : IDisposable
         Directory.Delete(_folder, recursive: true);
     }
 
-    public static TheoryData<string> Translations => new("german", "french", "spanish");
+    public static TheoryData<string> Translations => new("german", "french", "spanish", "arabic", "chinese-simplified", "chinese-traditional");
+
+    /// <summary>Simplified Chinese has one Chinese font for everything; any other language has the usual fonts back.</summary>
+    [Fact]
+    public void Simplified_Chinese_has_its_own_font_in_open_windows()
+    {
+        var (usualBody, usualLabel) = (Ore.Body, Ore.Label);
+        using var form = new Form();
+        var plain = new Label { Font = Ore.Body };
+        var bold = new Label { Font = Ore.BodySized(14f, FontStyle.Bold) };
+        var pixel = new Button { Font = Ore.Label };
+        var console = new TextBox { Font = new Font("Consolas", 10f) };
+        var inherits = new Label();
+        var panel = new Panel { Font = Ore.Heading };
+        panel.Controls.Add(inherits);
+        form.Controls.AddRange([plain, bold, pixel, console, panel]);
+        try
+        {
+            var before = Ore.FontsInUse;
+            Assert.False(Ore.UseLanguage("de"));
+            Assert.True(Ore.UseLanguage("zh-Hans"));
+            Ore.Refont(form, before);
+            Assert.Equal("Microsoft YaHei UI", Ore.Body.FontFamily.Name);
+            Assert.Equal(Ore.Body, plain.Font);
+            Assert.Equal(("Microsoft YaHei UI", 14f, FontStyle.Bold), (bold.Font.FontFamily.Name, bold.Font.Size, bold.Font.Style));
+            Assert.Equal(Ore.Label, pixel.Font);
+            Assert.Equal(("Microsoft YaHei UI", usualLabel.Size), (pixel.Font.FontFamily.Name, pixel.Font.Size));
+            Assert.Equal("Consolas", console.Font.FontFamily.Name);
+            Assert.Equal(Ore.Heading, inherits.Font);
+
+            before = Ore.FontsInUse;
+            Assert.False(Ore.UseLanguage("zh-CN"));
+            Assert.True(Ore.UseLanguage("zh-Hant"));
+            Ore.Refont(form, before);
+            Assert.Equal(usualBody, plain.Font);
+            Assert.Equal(usualLabel, pixel.Font);
+            Assert.Equal((usualBody.FontFamily.Name, 14f), (bold.Font.FontFamily.Name, bold.Font.Size));
+            Assert.Equal(Ore.Heading, inherits.Font);
+        }
+        finally { Ore.UseLanguage(null); }
+    }
 
     private static string[] Placeholders(string text) =>
         [.. Regex.Matches(text, @"\{(\w+)\}").Select(m => m.Groups[1].Value).Distinct().Order()];
@@ -113,15 +154,21 @@ public sealed class LangTests : IDisposable
     [InlineData("de-AT", "german")]
     [InlineData("fr-CA", "french")]
     [InlineData("es-MX", "spanish")]
+    [InlineData("ar-SA", "arabic")]
+    [InlineData("ar-EG", "arabic")]
+    [InlineData("zh-CN", "chinese-simplified")]
+    [InlineData("zh-SG", "chinese-simplified")]
+    [InlineData("zh-TW", "chinese-traditional")]
+    [InlineData("zh-HK", "chinese-traditional")]
     [InlineData("en-US", "english")]
     [InlineData("pt-BR", "brazilian")]   // a file for that very country
     [InlineData("pt-PT", "portuguese")]  // a file for the language in general
-    [InlineData("zh-CN", "chinese")]     // a file for another country, rather than English
+    [InlineData("it-CH", "italian")]     // a file for another country, rather than English
     [InlineData("ja-JP", "english")]     // no such language
     [InlineData("", "english")]
     public void The_language_of_Windows_is_found(string windows, string expected)
     {
-        Lang.Choice[] own = [new("brazilian", "Português (Brasil)", "pt-BR"), new("portuguese", "Português", "pt"), new("chinese", "中文", "zh-TW"), new("odd", "Odd")];
+        Lang.Choice[] own = [new("brazilian", "Português (Brasil)", "pt-BR"), new("portuguese", "Português", "pt"), new("italian", "Italiano", "it-IT"), new("odd", "Odd")];
         Assert.Equal(expected, Lang.ForWindows([.. own, .. Lang.Choices()], System.Globalization.CultureInfo.GetCultureInfo(windows)).File);
     }
 
@@ -189,7 +236,7 @@ public sealed class LangTests : IDisposable
         var quit = new Button { Text = Lang.T("Quit") };
         form.Controls.AddRange([start, refresh, question, typed, exit, quit]);
         LangForms.Remember(form);
-        foreach (var language in new[] { "german", "french", "spanish", Lang.English })
+        foreach (var language in new[] { "german", "french", "spanish", "arabic", "chinese-simplified", "chinese-traditional", Lang.English })
         {
             var to = new Lang.Switcher();
             Lang.Use(language);

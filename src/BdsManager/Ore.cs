@@ -126,12 +126,116 @@ internal static class Ore
     private static readonly FontFamily PixelFamily = LoadFont("BdsManager.PixelifySans.ttf", "Pixelify Sans");
     private static readonly FontFamily HeroFamily = LoadFont("BdsManager.Jersey10-Regular.ttf", "Jersey 10");
 
+    private static readonly FontFamily UsualBody = SystemFonts.MessageBoxFont?.FontFamily ?? FontFamily.GenericSansSerif;
+    private static readonly Dictionary<(string Family, float Size, FontStyle Style, GraphicsUnit Unit), Font> SizedFonts = [];
+    private static readonly Dictionary<string, FontFamily?> LanguageFamilies = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>The font for a language whose letters the usual fonts don't have; null for the usual fonts.</summary>
+    private static FontFamily? _languageFamily;
+
+    /// <summary>The family of the plain font: that of Windows, or the one for the language.</summary>
+    public static FontFamily BodyFamily => _languageFamily ?? UsualBody;
+
     /// <summary>Descriptions, paths, lists and values: a plain font, easy to read in small sizes.</summary>
-    public static readonly Font Body = new(SystemFonts.MessageBoxFont?.FontFamily ?? FontFamily.GenericSansSerif, 9.75f);
-    public static readonly Font BodyBold = new(Body, FontStyle.Bold);
+    public static Font Body { get; private set; } = Sized(UsualBody, 9.75f, FontStyle.Regular);
+    public static Font BodyBold { get; private set; } = Sized(UsualBody, 9.75f, FontStyle.Bold);
     /// <summary>Headings and buttons that may hold a number: 2 and 8 look alike in the pixel font.</summary>
-    public static readonly Font Number = new(Body.FontFamily, 11f, FontStyle.Bold);
-    public static readonly Font Heading = new(Body.FontFamily, 13f, FontStyle.Bold);
+    public static Font Number { get; private set; } = Sized(UsualBody, 11f, FontStyle.Bold);
+    public static Font Heading { get; private set; } = Sized(UsualBody, 13f, FontStyle.Bold);
+
+    /// <summary>The plain font in another size. The same one is given every time, so it is never disposed of.</summary>
+    public static Font BodySized(float points, FontStyle style) => Sized(BodyFamily, points, style);
+
+    private static Font Sized(FontFamily family, float size, FontStyle style, GraphicsUnit unit = GraphicsUnit.Point)
+    {
+        if (!family.IsStyleAvailable(style)) style = family.IsStyleAvailable(FontStyle.Regular) ? FontStyle.Regular : FontStyle.Bold;
+        var key = (family.Name, size, style, unit);
+        if (!SizedFonts.TryGetValue(key, out var font)) SizedFonts[key] = font = new Font(family, size, style, unit);
+        return font;
+    }
+
+    /// <summary>The fonts in use, to tell <see cref="Refont"/> afterwards what the windows have.</summary>
+    public sealed record FontSet(FontFamily Body, PixelFonts Pixel);
+
+    public static FontSet FontsInUse => new(BodyFamily, PixelFontsNow);
+
+    /// <summary>
+    /// Simplified Chinese is drawn in one Chinese font throughout. With the usual fonts, which have no Chinese, Windows
+    /// takes each character from whichever of its fonts has it, and they don't match in size and weight.
+    /// </summary>
+    private static FontFamily? LanguageFamily(string? culture)
+    {
+        var code = (culture ?? "").Replace('_', '-');
+        string? name = code.StartsWith("zh-Hans", StringComparison.OrdinalIgnoreCase) || code.Equals("zh", StringComparison.OrdinalIgnoreCase)
+            || code.Equals("zh-CN", StringComparison.OrdinalIgnoreCase) || code.Equals("zh-SG", StringComparison.OrdinalIgnoreCase)
+            ? "Microsoft YaHei UI" : null;
+        if (name == null) return null;
+        if (!LanguageFamilies.TryGetValue(name, out var family))
+        {
+            try { family = new FontFamily(name); }
+            catch (ArgumentException) { family = null; } // not on this PC: the usual fonts
+            LanguageFamilies[name] = family;
+        }
+        return family;
+    }
+
+    /// <summary>
+    /// The fonts for a language, by its culture code, for everything made from now on. True if they changed:
+    /// windows that are open then get them with <see cref="Refont"/>.
+    /// </summary>
+    public static bool UseLanguage(string? culture)
+    {
+        var family = LanguageFamily(culture);
+        if (family?.Name == _languageFamily?.Name) return false;
+        _languageFamily = family;
+        Body = Sized(BodyFamily, 9.75f, FontStyle.Regular);
+        BodyBold = Sized(BodyFamily, 9.75f, FontStyle.Bold);
+        Number = Sized(BodyFamily, 11f, FontStyle.Bold);
+        Heading = Sized(BodyFamily, 13f, FontStyle.Bold);
+        PixelFontsNow = FontsOf(Theme);
+        return true;
+    }
+
+    /// <summary>Gives a control and everything in it the fonts now in use, where they have one of those in use before.</summary>
+    public static void Refont(Control root, FontSet before)
+    {
+        var (oldPixel, newPixel) = (before.Pixel.All, PixelFontsNow.All);
+        var body = BodyFamily;
+        Font? Other(Font font)
+        {
+            for (var i = 0; i < oldPixel.Count; i++)
+                if (font.Equals(oldPixel[i])) return font.Equals(newPixel[i]) ? null : newPixel[i];
+            return font.FontFamily.Name == before.Body.Name && body.Name != before.Body.Name ? Sized(body, font.Size, font.Style, font.Unit) : null;
+        }
+        void Items(ToolStripItemCollection items)
+        {
+            foreach (ToolStripItem item in items)
+            {
+                if (Other(item.Font) is { } font) item.Font = font;
+                if (item is ToolStripDropDownItem { HasDropDownItems: true } parent) Visit(parent.DropDown);
+            }
+        }
+        void Visit(Control control)
+        {
+            control.SuspendLayout();
+            // The control first: what is in it and has no font of its own then has the new one already.
+            if (Other(control.Font) is { } font) control.Font = font;
+            foreach (Control child in control.Controls) Visit(child);
+            if (control is ToolStrip strip) Items(strip.Items);
+            if (control is ListView list)
+            {
+                foreach (ListViewItem item in list.Items)
+                {
+                    if (Other(item.Font) is { } itemFont) item.Font = itemFont;
+                    foreach (ListViewItem.ListViewSubItem sub in item.SubItems)
+                        if (Other(sub.Font) is { } subFont) sub.Font = subFont;
+                }
+            }
+            control.ResumeLayout(performLayout: true);
+            control.Invalidate();
+        }
+        Visit(root);
+    }
+
     /// <summary>The pixel fonts of a theme: for labels, buttons and check boxes; section titles; the big button; a longer text on it; the page's name.</summary>
     public sealed record PixelFonts(Font Label, Font Title, Font Hero, Font HeroLong, Font PageTitle)
     {
@@ -163,6 +267,14 @@ internal static class Ore
     /// it is read from there and is not part of the app. Without the file, the app's own fonts are used.
     /// </summary>
     private static PixelFonts FontsOf(OreTheme theme)
+    {
+        var fonts = ThemeFonts(theme);
+        if (_languageFamily is not { } family) return fonts;
+        Font In(Font font) => Sized(family, font.Size, font.Style, font.Unit);
+        return new(In(fonts.Label), In(fonts.Title), In(fonts.Hero), In(fonts.HeroLong), In(fonts.PageTitle));
+    }
+
+    private static PixelFonts ThemeFonts(OreTheme theme)
     {
         var usual = OwnFonts;
         if (theme.OwnFont is { } own)
@@ -386,6 +498,8 @@ internal sealed class OreMenuRenderer : ToolStripProfessionalRenderer
     protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
     {
         e.TextColor = !e.Item.Enabled ? Ore.Faint : e.Item.Selected ? Ore.GreenSkin.Ink : Ore.Text; // the row under the mouse is green
+        if (e.TextFont is { } font && font.FontFamily.Name != Ore.BodyFamily.Name && font.FontFamily.Name == SystemFonts.MenuFont?.FontFamily.Name)
+            e.TextFont = Ore.BodySized(font.SizeInPoints, font.Style); // a menu made with Windows' font: the one for the language
         base.OnRenderItemText(e);
     }
 

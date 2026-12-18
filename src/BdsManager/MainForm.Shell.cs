@@ -146,6 +146,38 @@ public sealed partial class MainForm
         _settings.Language = file.Length == 0 ? "" : Lang.Current;
         SaveSettings();
 
+        // Nothing is drawn while the texts and fonts change: every window is drawn once at the end, complete.
+        var windows = Application.OpenForms.Cast<Form>().ToList();
+        foreach (var hidden in new Form?[] { _warningsForm, _discordWindow })
+            if (hidden is { IsDisposed: false } && !windows.Contains(hidden)) windows.Add(hidden);
+        const int setRedraw = 0x000B;
+        var shown = windows.Where(w => w is { IsHandleCreated: true, Visible: true }).ToList();
+        foreach (var window in shown) _ = SendMessage(window.Handle, setRedraw, 0, 0);
+        // And nothing is laid out: each control once at the end, what is inside before what it is in. Laid out after
+        // every text that changes, a big window takes a second or two.
+        var held = new List<Control>();
+        void Hold(Control control)
+        {
+            foreach (Control child in control.Controls) Hold(child);
+            control.SuspendLayout();
+            held.Add(control);
+        }
+        foreach (var window in windows) Hold(window);
+        try
+        {
+        // A language with fonts of its own: every window gets them.
+        var fonts = Ore.FontsInUse;
+        if (Ore.UseLanguage(Lang.CurrentCulture))
+        {
+            _boldListFont = null;
+            foreach (var window in windows) Ore.Refont(window, fonts);
+            foreach (var card in _ruleCards.Values.Cast<Control>().Concat(_advancedCards.Values))
+                if (card.FindForm() == null) Ore.Refont(card, fonts);
+            foreach (var menu in new Control?[] { _tray.ContextMenuStrip, _worldMenu, _worldListMenu, _adapterMenu })
+                if (menu != null) Ore.Refont(menu, fonts);
+            _header.PerformLayout();
+        }
+
         LangForms.Switch(to, this, [_tray.ContextMenuStrip!, _worldMenu, _worldListMenu, _adapterMenu]);
         ShowDiscord();
         if (_warningsForm != null) LangForms.Switch(to, _warningsForm);
@@ -166,6 +198,18 @@ public sealed partial class MainForm
         TranslateAdvanced();
         RefreshLogsPage();
         RefreshAbout(evenIfHidden: true);
+        }
+        finally
+        {
+            foreach (var control in held)
+                if (!control.IsDisposed) control.ResumeLayout(performLayout: true);
+            const uint invalidate = 0x1, erase = 0x4, allChildren = 0x80, updateNow = 0x100, frame = 0x400;
+            foreach (var window in shown.Where(w => !w.IsDisposed))
+            {
+                _ = SendMessage(window.Handle, setRedraw, 1, 0);
+                RedrawWindow(window.Handle, 0, 0, invalidate | erase | allChildren | updateNow | frame);
+            }
+        }
         _ = RefreshAboutSlowAsync(forcePublicIp: false, evenIfHidden: true);
         Log($"Language: {Lang.CurrentName} ({Lang.Current}.json)");
     }

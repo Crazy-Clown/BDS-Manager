@@ -10,7 +10,7 @@ namespace BdsManager;
 internal sealed class ServerOptionCard : Panel
 {
     private static readonly Font IdFont = new("Consolas", 9.5f);
-    private static readonly Font BadgeFont = new(Ore.Body.FontFamily, 7.5f, FontStyle.Bold);
+    private static Font BadgeFont => Ore.BodySized(7.5f, FontStyle.Bold);
 
     private readonly OreCheckBox? _switch;
     private readonly OreNumberBox? _number;
