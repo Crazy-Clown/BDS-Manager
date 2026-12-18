@@ -191,14 +191,14 @@ The red button works only after you tick **Confirm Deletion**, if something is d
 
 **To rename an instance,** select it in **Manage Instances** and click **Rename…** (or press F2, or right-click it). Its settings, player history and backups stay with it; the folder of the server keeps its name.
 
-**To duplicate an instance,** click **Duplicate…** there, or right-click it. Choose a name and a place; the window says how much is copied and how much room there is. The copy gets the server files, worlds, add-ons and settings, but not the backups, the player history or a Discord webhook of its own. If the server is running, BDS Manager stops it safely for the copy and starts it again afterwards. If you cancel, nothing of the copy stays.
+**To duplicate an instance,** click **Duplicate…** there, or right-click it. Choose a name and a place; the window says how much is copied and how much room there is. The copy gets the server files, worlds, add-ons and settings, but not the backups, the player history or its Discord webhooks. If the server is running, BDS Manager stops it safely for the copy and starts it again afterwards. If you cancel, nothing of the copy stays.
 
 The right-click menu can also open the instance or its folder, copy its path, and create a new instance. On the empty area of the list it has **New Instance…** and **Open Instance…**. In **Manage Instances** it also has **Start Server** and **Stop Server**, **Rename…** and **Duplicate…**. When the instance has several worlds, **Start Server** there asks which one to start with, and loads it first if it isn't the active one. When all its worlds were deleted, it asks you to create a new world instead.
 
 **What each instance has of its own:** everything in its server folder (worlds, `server.properties`, allowlist, permissions, add-ons), its backups, and every choice you make in BDS Manager: update checks and automatic installs, its backup strategy, public access, the settings and players of each world, known players, and the saved copies of its settings files. Only the language, the console colours, the backups folder, the list of strategies, the updates of BDS Manager itself and the log files are shared. To take players from one instance to another, use **Export…** and **Import…** on the [Permissions](#permissions-allowlist-players-and-kicking) page.
 
 **Several servers at the same time.** **Instance Management** on the Server page has a card for every instance, with its name, labels, state, players, world and ports (rest the mouse on one that is cut off to see all of it), and its own **Start**, **Stop**, **Restart** (while it runs) and **Network** buttons. **Network** goes to the ports and firewall rules of that instance on the Network Settings page, unfolded and at the top of the window. Updating one server doesn't stop the others. Switching to an instance only chooses which one the pages of BDS Manager show; it doesn't stop any server.
-- **The bar at the top of a page** says which instance it is about. The Console, Worlds, Game Rules, Permissions, Add-ons and Logs pages have one, in the colour of the instance, with its state, players, world and labels. Choose another instance in its list. All pages then show that instance: the list on the Backups page and the Discord settings choose it too, and Network Settings opens at its network settings. Choosing an instance in those lists works the same way.
+- **The bar at the top of a page** says which instance it is about. The Console, Worlds, Game Rules, Permissions, Add-ons and Logs pages have one, in the colour of the instance, with its state, players, world and labels. Choose another instance in its list. All pages then show that instance: the list on the Backups page chooses it too, the Discord settings are those of that instance, and Network Settings opens at its network settings. Choosing an instance in those lists works the same way.
 - **Click an instance** to switch to it: all pages then show that one, and its card says **Currently Selected Instance**.
 - **Updates** are shown for each instance: its card says **Up to date**, or has a blue **Update to …** button that shows the instance and offers to install the update. BDS Manager looks them up for every instance with automatic update checks, once a day.
 - **Server Actions,** the big orange button at the top left, lists all instances, running or not, in their colours. Each has **Start** or **Stop**, and an **Auto start** switch; **Start All** and **Stop All** are for all of them at once. If players are online, you are asked before their server stops. While no instance is open, it is a green **Create Instance** button instead, which opens the New Instance window; once an instance is open, it is Server Actions again.
@@ -231,44 +231,71 @@ Three switches under **Uptime Settings** on the Server page, all off until you t
 
 ### Discord Webhook Integration
 
-BDS Manager can post what happens with your server in a channel of your own Discord server. It is off until you set it up, under **Discord Webhook Integration** on the Server page. **Post messages on Discord** at the top of that section is the main switch: off stops all messages, announcements too, for every instance, and folds the section in. Its title then says **Off**. Your webhooks and choices are kept for when you switch it on again. With several instances you can use one webhook for all of them, or give each its own (see [below](#discord-with-several-instances)).
+BDS Manager can post what happens with your server on your own Discord server. Each instance can have two channels there, each with its own webhook and its own choice of messages:
+
+- **Public Server Notifications**, for the channel your players read: when the server is online, and who is playing.
+- **Private Admin Notifications**, for a channel only your admins can read: crashes, backups and updates.
+
+You can set up both, or only one. It is all under **Discord Webhook Integration** on the Server page, for the instance chosen at the top of the page. **Enable Module** at the top of that section is the main switch, and it is off at first. Off stops all messages, announcements too, for every instance, and folds the section in. Its title then says **Off**. Your webhooks and choices are kept for when you switch it on again.
+
+For each of the two channels:
 
 1. In Discord, on a PC or in a browser, point at the channel and click its gear (**Edit Channel**). Click **Integrations**, **Webhooks**, then **New Webhook**. You need the **Manage Webhooks** permission on that Discord server.
 2. Click the new webhook, then **Copy Webhook URL**.
-3. In BDS Manager, click **Set Up Discord…**, paste the URL and click **Save and Send Test Message**. The message appears in the channel straight away.
+3. In BDS Manager, switch on **Enable Module**. Under **Public Server Notifications** or **Private Admin Notifications**, click **Set Up Discord Integration…**, paste the URL and click **Save and Send Test Message**. The message appears in the channel straight away.
+
+**Send Test Message** sends it again, **Change Webhook…** takes another URL, and **Disconnect Discord** makes BDS Manager forget the URL of that channel; your choices are kept.
 
 <img src="screenshots/discord.png" alt="BDS Manager: Discord Webhook Integration" width="700">
 
-Then switch on what you want to hear about:
+Then switch on what each channel gets. Every message has its own switch.
+
+**Public Server Notifications**
 
 | Switch | Example |
 | --- | --- |
-| Server start and stop | 🟢 **Survival Island** is online (version 1.26.71.1). |
-| Crashes | 🔴 **Survival Island** stopped unexpectedly and is being started again (attempt 1 of 3). |
-| Players joining and leaving (off at first) | ➡️ **Alex** joined (2/10 online). |
-| Failed backups | ⚠️ The backup of **Survival Island** failed. The Logs page of BDS Manager shows why. |
-| Bedrock server updates | 🆕 Version 1.26.80.1 of the Bedrock server is available (installed: 1.26.71.1). |
-| BDS Manager updates | 🆕 BDS Manager 3.21.0 is available (installed: 3.20.0), with a link to its release page. |
-| Daily restart warnings | ⏰ **Survival Island** restarts in 10 minutes. (The same warnings as in the game chat, so only if players are online.) |
+| Server online | 🟢 **Survival Island** is online (version 1.26.71.1). |
+| Server offline | ⚪ **Survival Island** is offline. Before a restart or an update: 🔄 **Survival Island** is restarting and will be back soon. |
+| Player joined (off at first) | ➡️ **Alex** joined (2/10 online). |
+| Player left (off at first) | ⬅️ **Alex** left (1/10 online). |
 | First-time players (off at first) | 🎉 **Alex** joined for the first time (1/10 online). |
 | Console "say" messages (off at first) | 📢 Build contest tonight at 8! |
+| Daily restart warnings | ⏰ **Survival Island** restarts in 10 minutes. (The same warnings as in the game chat, so only if players are online.) |
 
-**Your own announcements:** click **Announce…** on the Console page, type your message, and tick where it goes: for each running instance its game chat, Discord through its webhook, or both. Only servers that are running are listed, and Discord only where a webhook is set up; at first the instance you are looking at is ticked. With the last switch on, whatever you type in the Console with `say` is posted too.
+**Private Admin Notifications**
 
+| Switch | Example |
+| --- | --- |
+| Server online | 🟢 **Survival Island** is online (version 1.26.71.1). |
+| Server offline | ⚪ **Survival Island** is offline. |
+| Server crashes | 🔴 **Survival Island** stopped unexpectedly and is being started again (attempt 1 of 3). |
+| Backup succeeded (off at first) | 💾 The backup of **Survival Island** was saved. |
+| Backup failed | ⚠️ The backup of **Survival Island** failed. The Logs page of BDS Manager shows why. |
+| Bedrock server updates | 🆕 Version 1.26.80.1 of the Bedrock server is available (installed: 1.26.71.1). ✅ The server was updated to version 1.26.80.1. |
+| BDS Manager updates available | 🆕 BDS Manager 4.3.0 is available (installed: 4.2.1), with a link to its release page. |
+| BDS Manager update succeeded | ✅ BDS Manager was updated to version 4.3.0. |
+| BDS Manager update failed | ⚠️ BDS Manager could not be updated to version 4.3.0. It still runs version 4.2.1. |
+| Console "say" messages (off at first) | 📢 Build contest tonight at 8! |
+| Daily restart warnings (off at first) | ⏰ **Survival Island** restarts in 10 minutes. |
+
+**Your own announcements:** click **Announce…** on the Console page, type your message, and tick where it goes: for each running instance its game chat, its public channel, its private channel, or several of these. Only servers that are running are listed, and a channel only where its webhook is set up. At first the game chat and the public channel of the instance you are looking at are ticked; the private channel only gets it if you tick it. With **Console "say" messages** on, whatever you type in the Console with `say` is posted too.
+
+- **A crash in the public channel:** it has no switch for crashes. With **Server offline** on, it says that the server is restarting, or that it is offline if it stays stopped.
 - **Each update is mentioned once,** when the automatic checks (or yours) find it, and again when it is installed. With **Check for updates** or **Automatic updates** switched off, only your own checks find them.
 - **No bot, account or open port is needed.** Messages go straight from your PC to Discord. They only go out: nothing can be controlled from Discord.
-- **A first-time player** is one BDS Manager hasn't seen on any world of the instance before. Anyone who only played before you used BDS Manager counts as new once.
+- **A first-time player** is one BDS Manager hasn't seen on any world of the instance before. Anyone who only played before you used BDS Manager counts as new once. Such a player is announced once: as a first-time player where that switch is on, otherwise as a player who joined.
 - **Player names are only posted if you switch that on.** IP addresses, XUIDs and folders are never posted, and a name can't notify anyone, whatever is in it.
 - **The URL is like a password:** anyone who has it can post in the channel. It is saved encrypted for your Windows account and never appears in the logs. On another PC you need to paste it again. If it got out, delete the webhook on Discord and make a new one.
+- **The same webhook for both channels** is possible: a message that both want is then posted once.
 - Messages are in the language of BDS Manager, and are posted while BDS Manager runs the server. If Discord can't be reached, BDS Manager tries again for about two and a half minutes, then writes it in the log. The server never waits for Discord.
+- **Coming from version 4.2.1 or older:** Discord is set up again. The old webhook and choices are not taken over, and the module is off until you switch it on.
 
 #### Discord with several instances
 
-Choose at the top of the section whose settings you see: those of **All instances**, or of one.
+Every instance has its own two webhooks and its own choices. The section shows those of the instance chosen at the top of the page, and says its name.
 
-- **All instances** has one webhook and one choice of messages that every instance uses, unless you give it its own. Coloured tiles show what each instance does. If one of them has a webhook already, **Use the Webhook of "…"** makes it the one for all.
-- **One instance:** switch off **Use the webhook of all instances** to let it post in another channel or on another Discord server, and **Use the message choices of all instances** to choose its messages separately. You can also do just one of the two, such as the same channel but with the players of one server only. **Post messages of this instance** pauses only this one.
-- **Each message has the name and the colour of its instance**, so you can tell them apart in the same channel. Switch off **Messages in the colour of the instance** for plain messages that end with the name.
+- **Instances can post in the same channel:** give them the same webhook URL.
+- **Each message has the name and the colour of its instance**, so you can tell them apart in the same channel. Switch off **Messages in the colour of the instance** for plain messages of that instance that end with its name.
 - News about BDS Manager itself is posted once in each channel, not once for every instance.
 - **Announce…** lets you tick the running instances a message is for, or all at once. Instances that share a channel get it posted there once, with their names if it isn't for all of them.
 

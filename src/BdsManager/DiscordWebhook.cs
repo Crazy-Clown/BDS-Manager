@@ -2,76 +2,146 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 
 namespace BdsManager;
 
-/// <summary>
-/// What is posted on Discord, and where: for one instance, or for all of them. An instance can use the webhook and the choice of
-/// messages of all instances, or have its own of each. The address of the webhook is like a password: whoever has it can post
-/// in the channel. It is kept encrypted for this Windows user, and never goes into the log or a message.
-/// </summary>
-public sealed class DiscordSettings
+/// <summary>What can be posted on Discord. Each has its own switch in a channel.</summary>
+public enum DiscordEvent
 {
-    /// <summary>The address, encrypted by Windows. Empty: Discord isn't set up.</summary>
+    Online, Offline, Joined, Left, FirstTime, Say, RestartWarning,
+    Crash, BackupSucceeded, BackupFailed, ServerUpdate, AppUpdateAvailable, AppUpdateSucceeded, AppUpdateFailed,
+}
+
+/// <summary>
+/// One Discord channel of an instance: the webhook that posts there, and which messages it gets. The address of the webhook is
+/// like a password: whoever has it can post in the channel. It is kept encrypted for this Windows user, and never goes into the
+/// log or a message.
+/// </summary>
+public sealed class DiscordChannel
+{
+    /// <summary>The address, encrypted by Windows. Empty: this channel isn't set up.</summary>
     public string ProtectedAddress { get; set; } = "";
 
-    /// <summary>The main switch: off pauses everything, and keeps the address and the choices.</summary>
-    public bool Enabled { get; set; } = true;
+    public bool Online { get; set; } = true;
+    public bool Offline { get; set; } = true;
 
-    public bool StartStop { get; set; } = true;
-    public bool Crashes { get; set; } = true;
+    /// <summary>Off at first, like the next two, because it puts the names of players on Discord.</summary>
+    public bool Joined { get; set; }
+    public bool Left { get; set; }
+    public bool FirstTime { get; set; }
 
-    /// <summary>Players joining and leaving. Off at first, because it puts their names on Discord.</summary>
-    public bool Players { get; set; }
-
-    public bool FailedBackups { get; set; } = true;
-    public bool Updates { get; set; } = true;
-
-    /// <summary>New versions of BDS Manager itself.</summary>
-    public bool AppUpdates { get; set; } = true;
+    /// <summary>What is typed in the console with "say". Off at first, so nothing meant for the game only gets out.</summary>
+    public bool Say { get; set; }
 
     /// <summary>The warnings before the daily restart that players get in the chat.</summary>
     public bool RestartWarnings { get; set; } = true;
 
-    /// <summary>Players who join for the first time. Off at first, like <see cref="Players"/>.</summary>
-    public bool FirstTime { get; set; }
+    public bool Crashes { get; set; } = true;
 
-    /// <summary>What is typed in the console with "say". Off at first, so nothing meant for the game only gets out.</summary>
-    public bool Announcements { get; set; }
+    /// <summary>Off at first: with frequent backups it is a lot of messages.</summary>
+    public bool BackupSucceeded { get; set; }
+    public bool BackupFailed { get; set; } = true;
+    public bool ServerUpdates { get; set; } = true;
+    public bool AppUpdateAvailable { get; set; } = true;
+    public bool AppUpdateSucceeded { get; set; } = true;
+    public bool AppUpdateFailed { get; set; } = true;
+
+    /// <summary>Null if there is none, or if it was encrypted on another PC or by another Windows user.</summary>
+    public string? ReadAddress() => ProtectedAddress.Length == 0 ? null : DiscordWebhook.Unprotect(ProtectedAddress);
+
+    public bool Wants(DiscordEvent what) => what switch
+    {
+        DiscordEvent.Online => Online,
+        DiscordEvent.Offline => Offline,
+        DiscordEvent.Joined => Joined,
+        DiscordEvent.Left => Left,
+        DiscordEvent.FirstTime => FirstTime,
+        DiscordEvent.Say => Say,
+        DiscordEvent.RestartWarning => RestartWarnings,
+        DiscordEvent.Crash => Crashes,
+        DiscordEvent.BackupSucceeded => BackupSucceeded,
+        DiscordEvent.BackupFailed => BackupFailed,
+        DiscordEvent.ServerUpdate => ServerUpdates,
+        DiscordEvent.AppUpdateAvailable => AppUpdateAvailable,
+        DiscordEvent.AppUpdateSucceeded => AppUpdateSucceeded,
+        DiscordEvent.AppUpdateFailed => AppUpdateFailed,
+        _ => false,
+    };
+
+    public void Set(DiscordEvent what, bool on)
+    {
+        switch (what)
+        {
+            case DiscordEvent.Online: Online = on; break;
+            case DiscordEvent.Offline: Offline = on; break;
+            case DiscordEvent.Joined: Joined = on; break;
+            case DiscordEvent.Left: Left = on; break;
+            case DiscordEvent.FirstTime: FirstTime = on; break;
+            case DiscordEvent.Say: Say = on; break;
+            case DiscordEvent.RestartWarning: RestartWarnings = on; break;
+            case DiscordEvent.Crash: Crashes = on; break;
+            case DiscordEvent.BackupSucceeded: BackupSucceeded = on; break;
+            case DiscordEvent.BackupFailed: BackupFailed = on; break;
+            case DiscordEvent.ServerUpdate: ServerUpdates = on; break;
+            case DiscordEvent.AppUpdateAvailable: AppUpdateAvailable = on; break;
+            case DiscordEvent.AppUpdateSucceeded: AppUpdateSucceeded = on; break;
+            case DiscordEvent.AppUpdateFailed: AppUpdateFailed = on; break;
+        }
+    }
+}
+
+/// <summary>
+/// What an instance posts on Discord, and where: in a public channel for the players, in a private one for the admins, or both.
+/// Each has its own webhook and its own choice of messages.
+/// </summary>
+public sealed class DiscordSettings
+{
+    /// <summary>What the public channel can get, in the order of its switches.</summary>
+    public static readonly IReadOnlyList<DiscordEvent> PublicEvents =
+    [
+        DiscordEvent.Online, DiscordEvent.Offline, DiscordEvent.Joined, DiscordEvent.Left, DiscordEvent.FirstTime, DiscordEvent.Say, DiscordEvent.RestartWarning,
+    ];
+
+    /// <summary>The same for the private channel.</summary>
+    public static readonly IReadOnlyList<DiscordEvent> PrivateEvents =
+    [
+        DiscordEvent.Online, DiscordEvent.Offline, DiscordEvent.Crash, DiscordEvent.BackupSucceeded, DiscordEvent.BackupFailed, DiscordEvent.ServerUpdate,
+        DiscordEvent.AppUpdateAvailable, DiscordEvent.AppUpdateSucceeded, DiscordEvent.AppUpdateFailed, DiscordEvent.Say, DiscordEvent.RestartWarning,
+    ];
+
+    /// <summary>For the players.</summary>
+    public DiscordChannel Public { get => _public; set => _public = value ?? new(); }
+
+    /// <summary>For the admins. The daily restart warnings are off at first there.</summary>
+    public DiscordChannel Private { get => _private; set => _private = value ?? ForAdmins(); }
+
+    private DiscordChannel _public = new();
+    private DiscordChannel _private = ForAdmins();
+
+    private static DiscordChannel ForAdmins() => new() { RestartWarnings = false };
+
+    /// <summary>Messages have a line in the colour of the instance and its name on top, if there are several instances.</summary>
+    public bool Coloured { get; set; } = true;
 
     /// <summary>The server update last posted about, so each is mentioned once.</summary>
     public string? UpdatePosted { get; set; }
 
-    /// <summary>The same for BDS Manager.</summary>
-    public string? AppUpdatePosted { get; set; }
+    public DiscordChannel Channel(bool isPrivate) => isPrivate ? Private : Public;
 
-    /// <summary>For an instance: post to the webhook of all instances. Null: as long as it has none of its own.</summary>
-    public bool? SharedWebhook { get; set; }
+    public static IReadOnlyList<DiscordEvent> EventsOf(bool isPrivate) => isPrivate ? PrivateEvents : PublicEvents;
 
-    /// <summary>For an instance: the choice of messages is that of all instances. Null: as long as it has no webhook of its own.</summary>
-    public bool? SharedChoices { get; set; }
+    /// <summary>True if that channel is set up, has a switch for this kind of message, and it is on.</summary>
+    public bool Wants(bool isPrivate, DiscordEvent what) => EventsOf(isPrivate).Contains(what) && Channel(isPrivate).Wants(what);
 
-    /// <summary>For all instances: messages have a line in the colour of the instance and its name on top, if there are several.</summary>
-    public bool Coloured { get; set; } = true;
-
-    [JsonIgnore]
-    public bool UsesSharedWebhook => SharedWebhook ?? ProtectedAddress.Length == 0;
-
-    [JsonIgnore]
-    public bool UsesSharedChoices => SharedChoices ?? ProtectedAddress.Length == 0;
-
-    /// <summary>Where the messages of an instance go now (null if nowhere), and which ones are wanted.</summary>
-    public static (string? Address, DiscordSettings Choices) Target(DiscordSettings own, DiscordSettings shared) =>
-        (own.Enabled && shared.Enabled ? (own.UsesSharedWebhook ? shared : own).ReadAddress() : null, own.UsesSharedChoices ? shared : own);
-
-    public void TakeChoices(DiscordSettings from) =>
-        (StartStop, Crashes, Players, FailedBackups, Updates, AppUpdates, RestartWarnings, FirstTime, Announcements) =
-        (from.StartStop, from.Crashes, from.Players, from.FailedBackups, from.Updates, from.AppUpdates, from.RestartWarnings, from.FirstTime, from.Announcements);
-
-    /// <summary>Null if there is none, or if it was encrypted on another PC or by another Windows user.</summary>
-    public string? ReadAddress() => ProtectedAddress.Length == 0 ? null : DiscordWebhook.Unprotect(ProtectedAddress);
+    /// <summary>Where a message of this kind goes: no, one or two addresses. Once, if both channels have the same webhook.</summary>
+    public List<string> Addresses(DiscordEvent what)
+    {
+        List<string> found = [];
+        foreach (var isPrivate in new[] { false, true })
+            if (Wants(isPrivate, what) && Channel(isPrivate).ReadAddress() is { } address && !found.Contains(address)) found.Add(address);
+        return found;
+    }
 }
 
 /// <summary>The instance a message is about: shown as a line in its colour with its name on top.</summary>

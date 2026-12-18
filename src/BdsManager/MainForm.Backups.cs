@@ -450,6 +450,7 @@ public sealed partial class MainForm
                 (running ? $"; saving was paused for {result.HoldTime.TotalSeconds:N1} s." : ".") +
                 (result.FullBackupReason is { } reason ? $" A full backup was made because {reason}." : "") +
                 (job.Note is { } noted ? $" Note: {noted}" : ""));
+            DiscordBackupSaved(world);
         }
         catch (OperationCanceledException)
         {

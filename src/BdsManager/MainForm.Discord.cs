@@ -1,53 +1,58 @@
 namespace BdsManager;
 
-// "Discord Webhook Integration" on the Server page: posts what happens with the server in a channel of the user's own Discord
-// server, through a webhook: one for all instances, or one for each, or a mix. Messages never have IP addresses, XUIDs or folders in them.
+// "Discord Webhook Integration" on the Server page: posts what happens with the server on the user's own Discord server, through
+// webhooks. Each instance can have two: one for a public channel (for the players) and one for a private channel (for the admins),
+// each with its own choice of messages. Messages never have IP addresses, XUIDs or folders in them.
 public sealed partial class MainForm
 {
     private const int MaxDiscordAddressLength = 400;
     private const int MaxAnnouncementLength = 400;
     private static readonly TimeSpan DiscordExitWait = TimeSpan.FromSeconds(5);
 
-    private readonly Label _discordStatus = new() { AutoSize = true, Anchor = AnchorStyles.Left | AnchorStyles.Right, UseMnemonic = false, Margin = new Padding(4, 4, 4, 8) };
-    private readonly OreButton _discordSetUpButton = new() { AutoSize = true };
-    private readonly OreButton _discordTestButton = new() { Text = T("Send Test Message"), AutoSize = true };
-    private readonly OreButton _discordRemoveButton = new() { Text = T("Disconnect Discord"), AutoSize = true };
-    private readonly OreCheckBox _discordOnBox = KeepRunningSwitch(T("Post messages on Discord"));
-    private readonly OreCheckBox _discordEnabledBox = KeepRunningSwitch(T("Post messages of this instance"));
+    /// <summary>The part of the section for one of the two channels of the instance.</summary>
+    private sealed class DiscordPanel(bool isPrivate)
+    {
+        public bool IsPrivate => isPrivate;
+        public string Title { get; } = isPrivate ? T("Private Admin Notifications") : T("Public Server Notifications");
+        public Label Status { get; } = new() { AutoSize = true, Anchor = AnchorStyles.Left | AnchorStyles.Right, UseMnemonic = false, Margin = new Padding(4, 2, 4, 6) };
+        public OreButton SetUp { get; } = new() { AutoSize = true };
+        public OreButton Test { get; } = new() { Text = T("Send Test Message"), AutoSize = true };
+        public OreButton Remove { get; } = new() { Text = T("Disconnect Discord"), AutoSize = true };
+        public List<(DiscordEvent What, OreCheckBox Box)> Choices { get; } = [.. DiscordSettings.EventsOf(isPrivate).Select(e => (e, KeepRunningSwitch(DiscordEventName(e))))];
+    }
+
+    private readonly OreCheckBox _discordOnBox = KeepRunningSwitch(T("Enable Module"));
     private readonly TableLayoutPanel _discordBody = Grid(1); // everything below the main switch
     private OreSection? _discordSection;
-    private readonly OreCheckBox _discordStartStopBox = KeepRunningSwitch(T("Server start and stop"));
-    private readonly OreCheckBox _discordCrashBox = KeepRunningSwitch(T("Crashes"));
-    private readonly OreCheckBox _discordPlayersBox = KeepRunningSwitch(T("Players joining and leaving"));
-    private readonly OreCheckBox _discordBackupBox = KeepRunningSwitch(T("Failed backups"));
-    private readonly OreCheckBox _discordUpdateBox = KeepRunningSwitch(T("Bedrock server updates"));
-    private readonly OreCheckBox _discordAppUpdateBox = KeepRunningSwitch(T("BDS Manager updates"));
-    private readonly OreCheckBox _discordRestartBox = KeepRunningSwitch(T("Daily restart warnings"));
-    private readonly OreCheckBox _discordFirstTimeBox = KeepRunningSwitch(T("First-time players"));
-    private readonly OreCheckBox _discordSayBox = KeepRunningSwitch(T("Console \"say\" messages"));
+    private readonly Label _discordInstanceLabel = new() { AutoSize = true, UseMnemonic = false, Font = Ore.BodyBold, Margin = new Padding(4, 6, 4, 2) };
+    private readonly OreCheckBox _discordColouredBox = KeepRunningSwitch(T("Messages in the colour of the instance"));
+    private readonly DiscordPanel _discordPublic = new(false), _discordPrivate = new(true);
     private readonly OreButton _announceButton = new() { Text = T("Announce…"), AutoSize = true };
     private readonly DiscordSender _discord;
 
     private bool _discordTesting;
 
-    private OreCheckBox[] DiscordChoices =>
-    [
-        _discordStartStopBox, _discordCrashBox, _discordPlayersBox, _discordBackupBox, _discordUpdateBox,
-        _discordAppUpdateBox, _discordRestartBox, _discordFirstTimeBox, _discordSayBox,
-    ];
+    private DiscordPanel[] DiscordPanels => [_discordPublic, _discordPrivate];
 
-    // Whose settings the section shows: those of all instances, or of one of them. It needn't be the open one.
-    private OreComboBox _discordForBox = null!;
-    private readonly List<Instance?> _discordFor = [];
-    private readonly Label _discordForLabel = new() { Text = T("Settings for:"), AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(4, 4, 4, 4) };
-    private readonly Label _discordForNote = new() { AutoSize = true, Anchor = AnchorStyles.Left | AnchorStyles.Right, UseMnemonic = false, ForeColor = Ore.Muted, Margin = new Padding(4, 2, 4, 4) };
-    private readonly OreCheckBox _discordSharedWebhookBox = KeepRunningSwitch(T("Use the webhook of all instances"));
-    private readonly OreCheckBox _discordSharedChoicesBox = KeepRunningSwitch(T("Use the message choices of all instances"));
-    private readonly OreCheckBox _discordColouredBox = KeepRunningSwitch(T("Messages in the colour of the instance"));
-    private readonly OreButton _discordTakeButton = new() { AutoSize = true, Visible = false };
-    private readonly FactTiles _discordOverview = new();
-    private Instance? _discordInstance;
-    private bool _discordAll;
+    /// <summary>The text of the switch for a kind of message.</summary>
+    internal static string DiscordEventName(DiscordEvent what) => what switch
+    {
+        DiscordEvent.Online => T("Server online"),
+        DiscordEvent.Offline => T("Server offline"),
+        DiscordEvent.Joined => T("Player joined"),
+        DiscordEvent.Left => T("Player left"),
+        DiscordEvent.FirstTime => T("First-time players"),
+        DiscordEvent.Say => T("Console \"say\" messages"),
+        DiscordEvent.RestartWarning => T("Daily restart warnings"),
+        DiscordEvent.Crash => T("Server crashes"),
+        DiscordEvent.BackupSucceeded => T("Backup succeeded"),
+        DiscordEvent.BackupFailed => T("Backup failed"),
+        DiscordEvent.ServerUpdate => T("Bedrock server updates"),
+        DiscordEvent.AppUpdateAvailable => T("BDS Manager updates available"),
+        DiscordEvent.AppUpdateSucceeded => T("BDS Manager update succeeded"),
+        DiscordEvent.AppUpdateFailed => T("BDS Manager update failed"),
+        _ => what.ToString(),
+    };
 
     private OreSection BuildDiscordGroup()
     {
@@ -58,79 +63,59 @@ public sealed partial class MainForm
         var grid = _discordBody;
         grid.Margin = Padding.Empty;
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        grid.Controls.Add(new Label { Text = T("Configure a Discord channel to receive various supported BDS Manager notifications."), AutoSize = true, Margin = new Padding(4, 4, 4, 2) });
-        _discordForBox = new OreComboBox
+        grid.Controls.Add(new Label
         {
-            DropDownStyle = ComboBoxStyle.DropDownList, Width = 330, Margin = new Padding(4), AccessibleName = T("Settings for:"),
-            ColourOf = i => i < _discordFor.Count && _discordFor[i] is { } instance ? InstanceColours.Of(instance) : null,
-        };
-        grid.Controls.Add(Row(_discordForLabel, _discordForBox));
-        grid.Controls.Add(_discordForNote);
-        grid.Controls.Add(_discordOverview);
-        grid.Controls.Add(Row(_discordSharedWebhookBox));
-        grid.Controls.Add(_discordStatus);
-        grid.Controls.Add(Row(_discordSetUpButton, _discordTestButton, _discordRemoveButton, _discordTakeButton));
-        grid.Controls.Add(Row(_discordEnabledBox));
+            Text = T("Each instance can post in two Discord channels: a public one for your players and a private one for your admins. Each has its own webhook and its own notifications."),
+            AutoSize = true, Anchor = AnchorStyles.Left | AnchorStyles.Right, Margin = new Padding(4, 4, 4, 2),
+        });
+        grid.Controls.Add(_discordInstanceLabel);
         grid.Controls.Add(Row(_discordColouredBox));
-        grid.Controls.Add(new Label { Text = T("Post messages about:"), AutoSize = true, Margin = new Padding(4, 8, 4, 2) });
-        grid.Controls.Add(Row(_discordSharedChoicesBox));
+        foreach (var panel in DiscordPanels) BuildDiscordPanel(grid, panel);
+        ShowDiscord();
+        _discordOnBox.CheckedChanged += (_, _) => For(null, () => SwitchDiscord(_discordOnBox.Checked));
+        _discordColouredBox.CheckedChanged += (_, _) => ChangeDiscord(d => d.Coloured = _discordColouredBox.Checked);
+        return _discordSection = Group(T("Discord Webhook Integration"), all);
+    }
+
+    private void BuildDiscordPanel(TableLayoutPanel grid, DiscordPanel panel)
+    {
+        grid.Controls.Add(new Label { Text = panel.Title, AutoSize = true, UseMnemonic = false, Font = Ore.BodyBold, Margin = new Padding(4, 14, 4, 0) });
+        grid.Controls.Add(new Label
+        {
+            Text = panel.IsPrivate
+                ? T("For a channel only your admins can read: crashes, backups, updates and more.")
+                : T("For the channel your players read: when the server is online, and who is playing."),
+            AutoSize = true, Anchor = AnchorStyles.Left | AnchorStyles.Right, ForeColor = Ore.Muted, Margin = new Padding(4, 2, 4, 2),
+        });
+        grid.Controls.Add(panel.Status);
+        grid.Controls.Add(Row(panel.SetUp, panel.Test, panel.Remove));
         // Two columns of the same width, filled from top to bottom.
         var choices = Grid(2);
         choices.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
         choices.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
         choices.Margin = Padding.Empty;
-        var rows = (DiscordChoices.Length + 1) / 2;
-        for (var i = 0; i < DiscordChoices.Length; i++)
+        var rows = (panel.Choices.Count + 1) / 2;
+        for (var i = 0; i < panel.Choices.Count; i++)
         {
-            choices.Controls.Add(Row(DiscordChoices[i]), i / rows, i % rows);
-            DiscordChoices[i].CheckedChanged += (_, _) => SetDiscordChoices();
+            var (what, box) = panel.Choices[i];
+            box.AccessibleName = $"{panel.Title}: {box.Text}";
+            choices.Controls.Add(Row(box), i / rows, i % rows);
+            box.CheckedChanged += (_, _) => ChangeDiscord(d => d.Channel(panel.IsPrivate).Set(what, box.Checked));
         }
         grid.Controls.Add(choices);
-        _discordInstance = _main.CurrentInstance;
-        ShowDiscord();
-        _discordForBox.SelectedIndexChanged += (_, _) =>
-        {
-            if (_showingInstance || _discordForBox.SelectedIndex is not (>= 0 and var i) || i >= _discordFor.Count) return;
-            (_discordAll, _discordInstance) = (_discordFor[i] == null, _discordFor[i] ?? _discordInstance);
-            ShowDiscord();
-            if (_discordFor[i] is { } chosen) FollowChoice(chosen);
-        };
-        _discordSetUpButton.Click += async (_, _) => await SetUpDiscordAsync();
-        _discordTestButton.Click += async (_, _) => await TestDiscordAsync();
-        _discordRemoveButton.Click += (_, _) => DisconnectDiscord();
-        _discordTakeButton.Click += (_, _) => TakeDiscordForAll();
-        _discordOnBox.CheckedChanged += (_, _) => For(null, () => SwitchDiscord(_discordOnBox.Checked));
-        _discordEnabledBox.CheckedChanged += (_, _) => SetDiscordEnabled(_discordEnabledBox.Checked);
-        _discordColouredBox.CheckedChanged += (_, _) => ChangeDiscord(d => d.Coloured = _discordColouredBox.Checked);
-        _discordSharedWebhookBox.CheckedChanged += (_, _) => ChangeDiscord(d =>
-        {
-            d.SharedChoices ??= d.UsesSharedChoices; // the other choice stays as it is
-            d.SharedWebhook = _discordSharedWebhookBox.Checked;
-        }, _discordSharedWebhookBox.Checked ? "posts to the webhook of all instances now" : "has a webhook of its own now");
-        _discordSharedChoicesBox.CheckedChanged += (_, _) => ChangeDiscord(d =>
-        {
-            d.SharedWebhook ??= d.UsesSharedWebhook;
-            d.SharedChoices = _discordSharedChoicesBox.Checked;
-            if (!_discordSharedChoicesBox.Checked) d.TakeChoices(_main.SharedDiscord); // begins with what was shown
-        });
-        return _discordSection = Group(T("Discord Webhook Integration"), all);
+        foreach (var button in new[] { panel.SetUp, panel.Test, panel.Remove }) button.AccessibleName = $"{panel.Title}: {button.Text}";
+        panel.SetUp.Click += async (_, _) => await SetUpDiscordAsync(panel);
+        panel.Test.Click += async (_, _) => await TestDiscordAsync(panel, _main.CurrentInstance);
+        panel.Remove.Click += (_, _) => DisconnectDiscord(panel);
     }
 
-    /// <summary>The main switch. With one instance, its own switch from before version 4.1 counts too.</summary>
-    private bool DiscordOn => _main.SharedDiscord.Enabled && (AllInstances.Count != 1 || DiscordOf(AllInstances[0]).Enabled);
-
-    /// <summary>Off: nothing is posted for any instance, and the section is folded in. The webhooks and choices are kept.</summary>
+    /// <summary>"Enable Module". Off: nothing is posted for any instance, and the section is folded in. The webhooks and choices are kept.</summary>
     private void SwitchDiscord(bool on)
     {
-        if (_showingInstance || DiscordOn == on) return;
-        _main.SharedDiscord.Enabled = on;
-        if (on && AllInstances.Count == 1) For(RunOf(AllInstances[0]), () =>
-        {
-            _settings.Discord.Enabled = true;
-            SaveSettings();
-        });
+        if (_showingInstance || _main.DiscordModule == on) return;
+        _main.DiscordModule = on;
         SaveSettings();
-        Log(on ? "Discord is on: messages are posted again." : "Discord is off: nothing is posted for any instance. The webhooks and choices are kept.");
+        Log(on ? "The Discord module is on: messages are posted." : "The Discord module is off: nothing is posted for any instance. The webhooks and choices are kept.");
         ShowDiscord();
         if (_discordSection is not { } section) return;
         section.Collapsed = !on;
@@ -141,175 +126,85 @@ public sealed partial class MainForm
 
     private DiscordSettings DiscordOf(Instance instance) => For(RunOf(instance), () => _settings.Discord);
 
-    /// <summary>The settings for all instances can only be chosen if there are several, or if they are in use from that time.</summary>
-    private bool DiscordForAllThere => AllInstances.Count > 1 || _main.SharedDiscord.ProtectedAddress.Length > 0;
+    /// <summary>The settings the section shows: those of the instance that is open.</summary>
+    private DiscordSettings DiscordShown => _main.CurrentInstance is { } instance ? DiscordOf(instance) : _main.Discord;
 
-    /// <summary>The settings the section shows.</summary>
-    private DiscordSettings DiscordShown => _discordAll ? _main.SharedDiscord : _discordInstance is { } instance ? DiscordOf(instance) : _main.Discord;
-
-    /// <summary>Changes what the section shows, and saves it.</summary>
-    private void ChangeDiscord(Action<DiscordSettings> change, string? log = null)
+    /// <summary>Changes the settings of the open instance, and saves them.</summary>
+    private void ChangeDiscord(Action<DiscordSettings> change)
     {
-        if (_showingInstance) return;
-        change(DiscordShown);
-        SaveDiscord();
-        if (log != null && !_discordAll) Log($"Discord: \"{_discordInstance?.Name}\" {log}.");
-        ShowDiscord();
+        if (_showingInstance || _main.CurrentInstance is not { } instance) return;
+        ChangeDiscordOf(instance, change);
     }
 
-    private void SaveDiscord() => For(_discordAll || _discordInstance == null ? null : RunOf(_discordInstance), SaveSettings);
-
-    /// <summary>Where the messages of the instance at hand go, and which ones are wanted.</summary>
-    private (string? Address, DiscordSettings Choices) DiscordHere => DiscordSettings.Target(_settings.Discord, _main.SharedDiscord);
+    private void ChangeDiscordOf(Instance instance, Action<DiscordSettings> change)
+    {
+        if (!AllInstances.Contains(instance)) return; // deleted while a question was open
+        For(RunOf(instance), () =>
+        {
+            change(_settings.Discord);
+            SaveSettings();
+        });
+        ShowDiscord();
+    }
 
     private void ShowDiscord()
     {
         if (Elsewhere) return;
-        if (_discordInstance == null || !AllInstances.Contains(_discordInstance)) _discordInstance = _main.CurrentInstance;
-        var several = DiscordForAllThere;
-        if (!several || _discordInstance == null) _discordAll = _discordAll && several;
-        var (shared, own) = (_main.SharedDiscord, DiscordShown);
-        // With one instance there is nothing to share.
-        var sharesWebhook = !_discordAll && several && own.UsesSharedWebhook;
-        var sharesChoices = !_discordAll && several && own.UsesSharedChoices;
-        var (from, choices) = (sharesWebhook ? shared : own, sharesChoices ? shared : own);
+        var instance = _main.CurrentInstance;
+        var own = DiscordShown;
+        var on = _main.DiscordModule;
+        var several = AllInstances.Count > 1 && instance != null;
 
         var showing = _showingInstance;
         _showingInstance = true;
-        ShowDiscordInstances(several);
-        _discordOnBox.Checked = _discordBody.Visible = DiscordOn;
-        _discordSection?.SetSummary(DiscordOn ? "" : T("Off"), Ore.Muted);
-        _discordEnabledBox.Visible = !_discordAll && AllInstances.Count > 1; // for all, or the only one, there is the main switch
-        _discordEnabledBox.Checked = own.Enabled;
-        _discordSharedWebhookBox.Checked = sharesWebhook;
-        _discordSharedChoicesBox.Checked = sharesChoices;
-        _discordColouredBox.Checked = shared.Coloured;
-        _discordStartStopBox.Checked = choices.StartStop;
-        _discordCrashBox.Checked = choices.Crashes;
-        _discordPlayersBox.Checked = choices.Players;
-        _discordBackupBox.Checked = choices.FailedBackups;
-        _discordUpdateBox.Checked = choices.Updates;
-        _discordAppUpdateBox.Checked = choices.AppUpdates;
-        _discordRestartBox.Checked = choices.RestartWarnings;
-        _discordFirstTimeBox.Checked = choices.FirstTime;
-        _discordSayBox.Checked = choices.Announcements;
+        _discordOnBox.Checked = _discordBody.Visible = on;
+        _discordSection?.SetSummary(on ? "" : T("Off"), Ore.Muted);
+        _discordInstanceLabel.Visible = _discordColouredBox.Visible = several;
+        if (instance != null)
+        {
+            _discordInstanceLabel.Text = T("Instance:") + " " + instance.Name;
+            _discordInstanceLabel.ForeColor = InstanceColours.Of(instance);
+        }
+        _discordColouredBox.Checked = own.Coloured;
+        foreach (var panel in DiscordPanels)
+            foreach (var (what, box) in panel.Choices) box.Checked = own.Channel(panel.IsPrivate).Wants(what);
         _showingInstance = showing;
 
-        var address = from.ReadAddress();
-        var ready = address != null;
-        var unreadable = !ready && from.ProtectedAddress.Length > 0;
-        _discordStatus.Text = ready && _discord.IsGone(address!)
-            ? T("Discord no longer knows this webhook, so nothing is posted. Copy its URL again, or make a new one.")
-            : ready && !own.Enabled ? T("Paused. Nothing is posted until you switch this on again; the webhook and your choices are kept.")
-            : ready && _discordAll ? T("Connected. Instances that use this webhook post in the Discord channel you chose.")
-            : ready && sharesWebhook ? T("Connected. Messages about this instance are posted through the webhook of all instances.")
-            : ready ? T("Connected. Messages about this server are posted in the Discord channel you chose.")
-            : unreadable ? T("The webhook address was saved on another PC or by another Windows user, so it can't be read here. Set up Discord again.")
-            : sharesWebhook ? T("There is no webhook for all instances yet. Choose \"All instances\" above to set one up, or switch this off to give this instance its own.")
-            : "";
-        _discordStatus.Visible = _discordStatus.Text.Length > 0;
-        _discordSetUpButton.Text = ready ? T("Change Webhook…") : T("Set Up Discord…");
-        _discordSetUpButton.Kind = ready ? ButtonKind.Secondary : ButtonKind.Primary;
-        _discordSetUpButton.Visible = _discordRemoveButton.Visible = !sharesWebhook;
-        _discordSetUpButton.Enabled = (_discordAll || _discordInstance != null) && !_discordTesting;
-        _discordTestButton.Enabled = ready && !_discordTesting;
-        _discordRemoveButton.Enabled = (ready || unreadable) && !_discordTesting;
-        var source = _discordAll && shared.ProtectedAddress.Length == 0 ? AllInstances.Find(i => DiscordOf(i).ReadAddress() != null) : null;
-        _discordTakeButton.Visible = source != null;
-        if (source != null)
+        foreach (var panel in DiscordPanels)
         {
-            var name = source.Name;
-            _discordTakeButton.Text = T($"Use the Webhook of \"{name}\"");
+            var channel = own.Channel(panel.IsPrivate);
+            var address = channel.ReadAddress();
+            var ready = address != null;
+            var unreadable = !ready && channel.ProtectedAddress.Length > 0;
+            panel.Status.Text = ready && _discord.IsGone(address!)
+                ? T("Discord no longer knows this webhook, so nothing is posted. Copy its URL again, or make a new one.")
+                : ready ? T("Connected. Messages about this server are posted in the Discord channel you chose.")
+                : unreadable ? T("The webhook address was saved on another PC or by another Windows user, so it can't be read here. Set up Discord again.")
+                : T("Not set up. Nothing is posted here.");
+            panel.Status.ForeColor = ready || unreadable ? ForeColor : Ore.Muted;
+            panel.SetUp.Text = ready ? T("Change Webhook…") : T("Set Up Discord Integration…");
+            panel.SetUp.AccessibleName = $"{panel.Title}: {panel.SetUp.Text}";
+            panel.SetUp.Kind = ready ? ButtonKind.Secondary : ButtonKind.Primary;
+            panel.SetUp.Enabled = instance != null && !_discordTesting;
+            panel.Test.Enabled = ready && !_discordTesting;
+            panel.Remove.Enabled = (ready || unreadable) && !_discordTesting;
+            foreach (var (_, box) in panel.Choices) box.Enabled = ready;
         }
-        _discordEnabledBox.Enabled = ready;
-        _discordColouredBox.Enabled = ready || _discordAll;
-        foreach (var box in DiscordChoices) box.Enabled = !sharesChoices && (_discordAll || ready && own.Enabled);
     }
 
-    /// <summary>The list of instances, and what each of them does while all are shown.</summary>
-    private void ShowDiscordInstances(bool several)
+    /// <summary>The instance for the top of a question, if there are several.</summary>
+    private (string, Color)? DiscordAbout(Instance instance) => AllInstances.Count > 1 ? (instance.Name, InstanceColours.Of(instance)) : null;
+
+    private async Task SetUpDiscordAsync(DiscordPanel panel)
     {
-        _discordForLabel.Visible = _discordForBox.Visible = _discordForNote.Visible = several;
-        _discordSharedWebhookBox.Visible = _discordSharedChoicesBox.Visible = several && !_discordAll;
-        _discordColouredBox.Visible = _discordOverview.Visible = several && _discordAll;
-        if (!several) return;
-
-        var wanted = new Instance?[] { null }.Concat(AllInstances).ToList();
-        var names = wanted.Select(i => i == null ? T("All instances") : i.Name).ToList();
-        if (!_discordForBox.Items.Cast<string>().SequenceEqual(names) || !_discordFor.SequenceEqual(wanted))
-        {
-            _discordFor.Clear();
-            _discordFor.AddRange(wanted);
-            _discordForBox.Items.Clear();
-            _discordForBox.Items.AddRange([.. names]);
-        }
-        _discordForBox.SelectedIndex = _discordAll ? 0 : _discordFor.IndexOf(_discordInstance);
-        _discordForBox.Invalidate(); // a colour may have changed
-        _discordForNote.Text = _discordAll
-            ? T("One webhook and one choice of messages for every instance. An instance can have its own of each: choose it above.")
-            : T("What you change here is for this instance only.");
-        if (!_discordAll) return;
-        _discordOverview.Set([.. AllInstances.Select(i =>
-        {
-            var own = DiscordOf(i);
-            var (address, _) = DiscordSettings.Target(own, _main.SharedDiscord);
-            var does = !own.Enabled || !_main.SharedDiscord.Enabled ? T("Paused")
-                : address == null ? T("No webhook")
-                : (own.UsesSharedWebhook ? T("Shared webhook") : T("Own webhook")) + "  ·  " + (own.UsesSharedChoices ? T("shared choices") : T("own choices"));
-            return (i.Name, does, InstanceColours.Of(i));
-        })]);
-    }
-
-    private void SetDiscordEnabled(bool on)
-    {
-        if (_showingInstance || DiscordShown.Enabled == on) return;
-        ChangeDiscord(d => d.Enabled = on);
-        var whose = $"for \"{_discordInstance?.Name}\"";
-        Log(on ? $"Messages are posted on Discord again {whose}." : $"Messages on Discord are paused {whose}.");
-    }
-
-    private void SetDiscordChoices() => ChangeDiscord(discord =>
-    {
-        discord.StartStop = _discordStartStopBox.Checked;
-        discord.Crashes = _discordCrashBox.Checked;
-        discord.Players = _discordPlayersBox.Checked;
-        discord.FailedBackups = _discordBackupBox.Checked;
-        discord.Updates = _discordUpdateBox.Checked;
-        discord.AppUpdates = _discordAppUpdateBox.Checked;
-        discord.RestartWarnings = _discordRestartBox.Checked;
-        discord.FirstTime = _discordFirstTimeBox.Checked;
-        discord.Announcements = _discordSayBox.Checked;
-    });
-
-    /// <summary>The webhook and choices one instance has become those of all.</summary>
-    private void TakeDiscordForAll()
-    {
-        if (AllInstances.Find(i => DiscordOf(i).ReadAddress() != null) is not { } source) return;
-        var shared = _main.SharedDiscord;
-        For(RunOf(source), () =>
-        {
-            var own = _settings.Discord;
-            shared.ProtectedAddress = own.ProtectedAddress;
-            shared.TakeChoices(own);
-            (own.SharedWebhook, own.SharedChoices) = (true, true);
-            SaveSettings();
-        });
-        Log($"Discord: the webhook of \"{source.Name}\" is for all instances now.");
-        ShowDiscord();
-    }
-
-    /// <summary>The instance whose settings the section shows, for the top of a question; null for all.</summary>
-    private (string, Color)? DiscordMarkShown => !_discordAll && _discordInstance is { } instance && AllInstances.Count > 1 ? (instance.Name, InstanceColours.Of(instance)) : null;
-
-    private async Task SetUpDiscordAsync()
-    {
+        if (_main.CurrentInstance is not { } instance) return;
         var input = new PromptInput(T("Webhook URL:"), MaxDiscordAddressLength);
         while (true)
         {
             var save = new TaskDialogButton(T("Save and Send Test Message")); // a button belongs to one question only
             var answer = Prompt.Show(this, new TaskDialogPage
             {
-                Heading = _discordAll ? T("Set up Discord for all instances") : T("Set up Discord Webhook Integration"),
+                Heading = panel.IsPrivate ? T("Set up private admin notifications") : T("Set up public server notifications"),
                 Text = T("In Discord, on a PC or in a browser:\n\n" +
                          "1. Point at the channel for the messages and click its gear (Edit Channel).\n" +
                          "2. Click Integrations, then Webhooks, then New Webhook.\n" +
@@ -319,38 +214,33 @@ public sealed partial class MainForm
                 Buttons = { save, TaskDialogButton.Cancel },
                 DefaultButton = save,
                 AllowCancel = true,
-            }, input, general: true, about: DiscordMarkShown);
+            }, input, general: true, about: DiscordAbout(instance));
             if (answer != save) return;
             if (DiscordWebhook.Normalize(input.Text) is { } address)
             {
-                var several = DiscordForAllThere;
-                ChangeDiscord(d =>
-                {
-                    if (!_discordAll) (d.SharedChoices, d.SharedWebhook) = (several && d.UsesSharedChoices, false);
-                    d.ProtectedAddress = DiscordWebhook.Protect(address);
-                    d.Enabled = true;
-                });
-                Log(_discordAll ? "Discord notifications are set up for all instances." : $"Discord notifications are set up for \"{_discordInstance?.Name}\".");
-                await TestDiscordAsync();
+                ChangeDiscordOf(instance, d => d.Channel(panel.IsPrivate).ProtectedAddress = DiscordWebhook.Protect(address));
+                Log($"Discord: the {(panel.IsPrivate ? "private admin" : "public server")} notifications are set up for \"{instance.Name}\".");
+                await TestDiscordAsync(panel, instance);
                 return;
             }
             Error(T("This isn't the URL of a Discord webhook. It starts with https://discord.com/api/webhooks/ followed by a number and a long code."));
         }
     }
 
-    private async Task TestDiscordAsync()
+    private async Task TestDiscordAsync(DiscordPanel panel, Instance? instance)
     {
-        var own = DiscordShown;
-        if (_discordTesting || (!_discordAll && DiscordForAllThere && own.UsesSharedWebhook ? _main.SharedDiscord : own).ReadAddress() is not { } address) return;
+        if (_discordTesting || instance == null || !AllInstances.Contains(instance)) return;
+        var own = DiscordOf(instance);
+        if (own.Channel(panel.IsPrivate).ReadAddress() is not { } address) return;
         _discordTesting = true;
         ShowDiscord();
         DiscordResult result;
         try
         {
-            var name = DiscordWebhook.Bold(_discordInstance?.Name ?? "");
-            result = _discordAll
-                ? await _discord.TestAsync(address, "👋 " + T("This is a test message from BDS Manager. Messages about your instances appear here."))
-                : await _discord.TestAsync(address, "👋 " + T($"This is a test message from BDS Manager. Messages about {name} appear here."), DiscordMarkOf(_discordInstance));
+            var name = DiscordWebhook.Bold(instance.Name);
+            result = await _discord.TestAsync(address, "👋 " + (panel.IsPrivate
+                ? T($"This is a test message from BDS Manager. Private admin notifications about {name} appear here.")
+                : T($"This is a test message from BDS Manager. Public server notifications about {name} appear here.")), DiscordMarkOf(instance, own));
         }
         finally
         {
@@ -374,47 +264,48 @@ public sealed partial class MainForm
         });
     }
 
-    private void DisconnectDiscord()
+    private void DisconnectDiscord(DiscordPanel panel)
     {
+        if (_main.CurrentInstance is not { } instance) return;
         var page = new TaskDialogPage
         {
-            Heading = T("Disconnect Discord?"),
-            Text = _discordAll
-                ? T("BDS Manager forgets the webhook URL, and the instances that use it post nothing more. Those with a webhook of their own keep it. The webhook itself stays on Discord until you delete it there.")
-                : T("BDS Manager forgets the webhook URL and posts nothing more for this instance. The webhook itself stays on Discord until you delete it there."),
+            Heading = panel.IsPrivate ? T("Disconnect the private admin notifications?") : T("Disconnect the public server notifications?"),
+            Text = T("BDS Manager forgets this webhook URL and posts nothing more through it for this instance. Your choices are kept. The webhook itself stays on Discord until you delete it there."),
             Icon = TaskDialogIcon.Warning,
             Buttons = { TaskDialogButton.Yes, TaskDialogButton.No },
             DefaultButton = TaskDialogButton.No,
             AllowCancel = true,
         };
-        if (Prompt.Show(this, page, general: true, about: DiscordMarkShown) != TaskDialogButton.Yes) return;
-        var several = DiscordForAllThere;
-        ChangeDiscord(d =>
-        {
-            if (!_discordAll) (d.SharedChoices, d.SharedWebhook) = (several && d.UsesSharedChoices, several ? false : null);
-            d.ProtectedAddress = "";
-        });
-        Log(_discordAll ? "Discord: the webhook of all instances was removed." : $"Discord notifications are off for \"{_discordInstance?.Name}\": the webhook address was removed.");
+        if (Prompt.Show(this, page, general: true, about: DiscordAbout(instance)) != TaskDialogButton.Yes) return;
+        ChangeDiscordOf(instance, d => d.Channel(panel.IsPrivate).ProtectedAddress = "");
+        Log($"Discord: the {(panel.IsPrivate ? "private admin" : "public server")} notifications are off for \"{instance.Name}\": the webhook address was removed.");
     }
 
     // ───────────────────────────── The messages ─────────────────────────────
 
-    /// <summary>With several instances, a message has the name and colour of the one it is about. Null if it has none.</summary>
-    private DiscordMark? DiscordMarkOf(Instance? instance) =>
-        instance != null && AllInstances.Count > 1 && _main.SharedDiscord.Coloured ? new(instance.Name, InstanceColours.Of(instance).ToArgb() & 0xFFFFFF) : null;
+    /// <summary>With several instances, a message has the name and colour of the one it is about, if that is wanted for it. Null if it has none.</summary>
+    private DiscordMark? DiscordMarkOf(Instance? instance, DiscordSettings settings) =>
+        instance != null && AllInstances.Count > 1 && settings.Coloured ? new(instance.Name, InstanceColours.Of(instance).ToArgb() & 0xFFFFFF) : null;
 
-    /// <summary>Posts a message about the instance at hand, if it is one of those that are wanted.</summary>
-    private void PostOnDiscord(Func<DiscordSettings, bool> wanted, string text)
+    /// <summary>Where a message of this kind about the instance at hand goes: its public channel, its private one, both or neither.</summary>
+    private List<string> DiscordAddresses(DiscordEvent what) => _main.DiscordModule ? _settings.Discord.Addresses(what) : [];
+
+    /// <summary>Posts a message about the instance at hand in each of its channels that wants this kind.</summary>
+    private void PostOnDiscord(DiscordEvent what, string text)
     {
-        var (address, choices) = DiscordHere;
-        if (address == null || !wanted(choices)) return;
-        if (DiscordMarkOf(Here.Instance) is { } mark) _discord.Post(address, text, mark);
+        foreach (var address in DiscordAddresses(what)) PostTo(address, text);
+    }
+
+    /// <summary>Posts a message about the instance at hand through one webhook.</summary>
+    private void PostTo(string address, string text)
+    {
+        if (DiscordMarkOf(Here.Instance, _settings.Discord) is { } mark) _discord.Post(address, text, mark);
         else _discord.Post(address, AllInstances.Count > 1 && Here.Instance is { } instance ? $"{text}  ·  {DiscordWebhook.Bold(instance.Name)}" : text);
     }
 
-    /// <summary>The channels of all instances, each once.</summary>
-    private List<string> DiscordChannels(Func<DiscordSettings, bool> wanted) =>
-        [.. AllInstances.Select(i => DiscordSettings.Target(DiscordOf(i), _main.SharedDiscord)).Where(t => t.Address != null && wanted(t.Choices)).Select(t => t.Address!).Distinct()];
+    /// <summary>The channels of all instances that want this kind of message, each once.</summary>
+    private List<string> DiscordChannels(DiscordEvent what) =>
+        _main.DiscordModule ? [.. AllInstances.SelectMany(i => DiscordOf(i).Addresses(what)).Distinct()] : [];
 
     private string DiscordWorld() => DiscordWebhook.Bold(RunningWorldName() ?? ActiveWorldName() ?? _settings.CurrentInstance?.Name ?? "");
 
@@ -424,29 +315,29 @@ public sealed partial class MainForm
         var world = DiscordWorld();
         _discordOnline = world;
         _discordBackSoon = false;
-        PostOnDiscord(d => d.StartStop, "🟢 " +
+        PostOnDiscord(DiscordEvent.Online, "🟢 " +
             (_settings.InstalledVersion is { } version ? T($"{world} is online (version {version}).") : T($"{world} is online.")));
     }
 
-    /// <summary>The server is about to be stopped and started again, by itself.</summary>
+    /// <summary>The server is about to be stopped and started again, by itself. This takes the place of "offline".</summary>
     private void DiscordBackSoon(bool update)
     {
         if (_discordOnline is not { } world) return;
         _discordBackSoon = true;
-        PostOnDiscord(d => d.StartStop, "🔄 " +
+        PostOnDiscord(DiscordEvent.Offline, "🔄 " +
             (update ? T($"{world} is being updated and will be back soon.") : T($"{world} is restarting and will be back soon.")));
     }
 
     private void DiscordRestartWarning(int minutes)
     {
         var world = DiscordWorld();
-        PostOnDiscord(d => d.RestartWarnings, "⏰ " +
+        PostOnDiscord(DiscordEvent.RestartWarning, "⏰ " +
             (minutes == 1 ? T($"{world} restarts in 1 minute.") : T($"{world} restarts in {minutes} minutes.")));
     }
 
     private void DiscordServerStopped()
     {
-        if (_discordOnline is { } world && !_discordBackSoon) PostOnDiscord(d => d.StartStop, "⚪ " + T($"{world} is offline."));
+        if (_discordOnline is { } world && !_discordBackSoon) PostOnDiscord(DiscordEvent.Offline, "⚪ " + T($"{world} is offline."));
         _discordOnline = null;
         _discordBackSoon = false;
     }
@@ -454,13 +345,20 @@ public sealed partial class MainForm
     /// <param name="attempt">Which time within an hour it is started again; null if it stays stopped.</param>
     private void DiscordServerCrashed(int? attempt)
     {
-        var world = _discordOnline ?? DiscordWorld();
+        var known = _discordOnline;
+        var world = known ?? DiscordWorld();
         _discordOnline = null; // no "offline" after this
         _discordBackSoon = false;
         var most = CrashRestarts.MaxPerHour;
-        PostOnDiscord(d => d.Crashes, "🔴 " + (attempt != null
-            ? T($"{world} stopped unexpectedly and is being started again (attempt {attempt} of {most}).")
-            : T($"{world} stopped unexpectedly and stays stopped.")));
+        var told = DiscordAddresses(DiscordEvent.Crash);
+        foreach (var address in told)
+            PostTo(address, "🔴 " + (attempt != null
+                ? T($"{world} stopped unexpectedly and is being started again (attempt {attempt} of {most}).")
+                : T($"{world} stopped unexpectedly and stays stopped.")));
+        // A channel without crashes, such as the public one, still hears that the server is away, if it was told it was online.
+        if (known == null) return;
+        foreach (var address in DiscordAddresses(DiscordEvent.Offline).Except(told))
+            PostTo(address, attempt != null ? "🔄 " + T($"{world} is restarting and will be back soon.") : "⚪ " + T($"{world} is offline."));
     }
 
     /// <summary>True if this player hasn't been on any world of this instance before, as far as BDS Manager knows. Ask before the visit is noted.</summary>
@@ -474,44 +372,51 @@ public sealed partial class MainForm
         if (_runningOnce || _server.IsStopping || PlayerLists.ParsePlayerLine(line) is not { } found) return;
         var player = DiscordWebhook.Bold(found.Name);
         var count = MaxPlayers() is { } max ? $"{_players.OnlineCount}/{max}" : $"{_players.OnlineCount}";
-        if (firstTime && DiscordHere.Choices.FirstTime)
+        if (line.Contains("disconnected", StringComparison.OrdinalIgnoreCase))
         {
-            PostOnDiscord(_ => true, "🎉 " + T($"{player} joined for the first time ({count} online)."));
+            PostOnDiscord(DiscordEvent.Left, "⬅️ " + T($"{player} left ({count} online)."));
             return;
         }
-        PostOnDiscord(d => d.Players, line.Contains("disconnected", StringComparison.OrdinalIgnoreCase)
-            ? "⬅️ " + T($"{player} left ({count} online).") : "➡️ " + T($"{player} joined ({count} online)."));
+        // A first visit is said once in a channel, in place of "joined".
+        var first = firstTime ? DiscordAddresses(DiscordEvent.FirstTime) : [];
+        foreach (var address in first) PostTo(address, "🎉 " + T($"{player} joined for the first time ({count} online)."));
+        foreach (var address in DiscordAddresses(DiscordEvent.Joined).Except(first)) PostTo(address, "➡️ " + T($"{player} joined ({count} online)."));
+    }
+
+    private void DiscordBackupSaved(string world)
+    {
+        var name = DiscordWebhook.Bold(world);
+        PostOnDiscord(DiscordEvent.BackupSucceeded, "💾 " + T($"The backup of {name} was saved."));
     }
 
     /// <summary>Without the reason, which may name folders of this PC.</summary>
     private void DiscordBackupFailed(string world)
     {
         var name = DiscordWebhook.Bold(world);
-        PostOnDiscord(d => d.FailedBackups, "⚠️ " + T($"The backup of {name} failed. The Logs page of BDS Manager shows why."));
+        PostOnDiscord(DiscordEvent.BackupFailed, "⚠️ " + T($"The backup of {name} failed. The Logs page of BDS Manager shows why."));
     }
 
     private void DiscordUpdateFound(ServerRelease release)
     {
         var own = _settings.Discord;
-        if (own.UpdatePosted == release.DisplayText || DiscordHere is not { Address: not null, Choices.Updates: true }) return;
+        if (own.UpdatePosted == release.DisplayText || DiscordAddresses(DiscordEvent.ServerUpdate).Count == 0) return;
         own.UpdatePosted = release.DisplayText;
         SaveSettings();
         var (version, installed) = (release.DisplayText, InstalledText);
-        PostOnDiscord(_ => true, "🆕 " + T($"Version {version} of the Bedrock server is available (installed: {installed})."));
+        PostOnDiscord(DiscordEvent.ServerUpdate, "🆕 " + T($"Version {version} of the Bedrock server is available (installed: {installed})."));
     }
 
     private void DiscordUpdated(ServerRelease release)
     {
         var version = release.DisplayText;
-        PostOnDiscord(d => d.Updates, "✅ " + T($"The server was updated to version {version}."));
+        PostOnDiscord(DiscordEvent.ServerUpdate, "✅ " + T($"The server was updated to version {version}."));
     }
 
     /// <summary>About BDS Manager itself: once in each channel, however many instances post there.</summary>
     private void DiscordAppUpdateFound(AppRelease release) => For(null, () =>
     {
-        var shared = _main.SharedDiscord;
-        if (shared.AppUpdatePosted == release.Text || _main.Discord.AppUpdatePosted == release.Text || DiscordChannels(d => d.AppUpdates) is not { Count: > 0 } channels) return;
-        shared.AppUpdatePosted = release.Text;
+        if (_main.DiscordAppUpdatePosted == release.Text || DiscordChannels(DiscordEvent.AppUpdateAvailable) is not { Count: > 0 } channels) return;
+        _main.DiscordAppUpdatePosted = release.Text;
         SaveSettings();
         var (version, installed) = (release.Text, AppUpdate.Current);
         foreach (var address in channels) _discord.Post(address, "🆕 " + T($"BDS Manager {version} is available (installed: {installed}).") + $" {release.Page.AbsoluteUri}");
@@ -520,20 +425,28 @@ public sealed partial class MainForm
     private void DiscordAppUpdated()
     {
         var version = AppUpdate.Current;
-        foreach (var address in DiscordChannels(d => d.AppUpdates)) _discord.Post(address, "✅ " + T($"BDS Manager was updated to version {version}."));
+        foreach (var address in DiscordChannels(DiscordEvent.AppUpdateSucceeded)) _discord.Post(address, "✅ " + T($"BDS Manager was updated to version {version}."));
+    }
+
+    /// <summary>Without the reason, which may name folders of this PC.</summary>
+    private void DiscordAppUpdateFailed(AppRelease release)
+    {
+        var (version, installed) = (release.Text, AppUpdate.Current);
+        foreach (var address in DiscordChannels(DiscordEvent.AppUpdateFailed))
+            _discord.Post(address, "⚠️ " + T($"BDS Manager could not be updated to version {version}. It still runs version {installed}."));
     }
 
     // ───────────────────────────── Announcements ─────────────────────────────
 
-    /// <summary>A command typed in the console was sent: "say" also goes to Discord, if that is on.</summary>
+    /// <summary>A command typed in the console was sent: "say" also goes to Discord, where that is on.</summary>
     private void DiscordConsoleCommand(string command)
     {
-        if (DiscordWebhook.Announcement(command) is { } text) PostOnDiscord(d => d.Announcements, "📢 " + text);
+        if (DiscordWebhook.Announcement(command) is { } text) PostOnDiscord(DiscordEvent.Say, "📢 " + text);
     }
 
     /// <summary>
     /// The Announce button: a message of the user's own for the players of the instances chosen in the window, in their game chats,
-    /// on Discord or both. On Discord also while a server is stopped.
+    /// in their public or private channels on Discord, or several of these.
     /// </summary>
     private void Announce()
     {
@@ -552,11 +465,12 @@ public sealed partial class MainForm
 
         foreach (var i in dialog.InChat)
             For(RunOf(instances[i]), () => Log(_server.SendCommand(command) ? $"> {command}" : "The server is not running under BDS Manager, so the announcement was not sent to the game chat."));
-        foreach (var (webhook, about) in AnnounceDialog.ChannelsOf(targets, dialog.OnDiscord))
+        foreach (var (webhook, about) in AnnounceDialog.ChannelsOf(targets, dialog.OnPublic, dialog.OnPrivate))
         {
-            if (about.Count == 1) For(RunOf(instances[about[0]]), () => PostOnDiscord(_ => true, "📢 " + text));
+            if (about.Count == 1) For(RunOf(instances[about[0]]), () => PostTo(webhook, "📢 " + text));
             // About all who post there, so without a name; otherwise it says which ones it is for.
-            else _discord.Post(webhook, "📢 " + text + (about.Count == AllInstances.Count(i => For(RunOf(i), () => WebhookHere) == webhook) ? "" : "  ·  " + string.Join(", ", about.Select(i => DiscordWebhook.Bold(targets[i].Name)))));
+            else _discord.Post(webhook, "📢 " + text + (about.Count == AllInstances.Count(i => For(RunOf(i), () => AnnounceAddress(false) == webhook || AnnounceAddress(true) == webhook))
+                ? "" : "  ·  " + string.Join(", ", about.Select(i => DiscordWebhook.Bold(targets[i].Name)))));
             Log($"Announced on Discord for {string.Join(", ", about.Select(i => targets[i].Name))}: {text}");
         }
     }
@@ -565,12 +479,12 @@ public sealed partial class MainForm
     private AnnounceTarget AnnounceTargetOf(Instance instance)
     {
         var online = _players.OnlineCount;
-        return new AnnounceTarget(instance.Name, InstanceColours.Of(instance), T($"Players: {online}"),
-            WebhookHere, _settings.Discord.UsesSharedWebhook && AllInstances.Count > 1 ? T("Shared webhook") : T("Own webhook"));
+        return new AnnounceTarget(instance.Name, InstanceColours.Of(instance), T($"Players: {online}"), AnnounceAddress(false), AnnounceAddress(true));
     }
 
-    /// <summary>Where the instance at hand posts on Discord; null if nowhere now.</summary>
-    private string? WebhookHere => DiscordHere.Address is { } address && !_discord.IsGone(address) ? address : null;
+    /// <summary>The webhook of a channel of the instance at hand that an announcement can go to; null if there is none now.</summary>
+    private string? AnnounceAddress(bool isPrivate) =>
+        _main.DiscordModule && _settings.Discord.Channel(isPrivate).ReadAddress() is { } address && !_discord.IsGone(address) ? address : null;
 
     /// <summary>BDS Manager is closing: posts what is still to be said, for a few seconds at most.</summary>
     private void FinishDiscord()

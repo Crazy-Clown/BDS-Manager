@@ -230,6 +230,7 @@ public sealed partial class MainForm
         catch (Exception ex) when (ex is HttpRequestException or IOException or UnauthorizedAccessException or InvalidDataException or Win32Exception)
         {
             Log($"BDS Manager wasn't updated: {ex.Message}");
+            DiscordAppUpdateFailed(release);
             problem = ex is UnauthorizedAccessException
                 ? T("BDS Manager can't write to the folder it runs from. Run it as administrator, or download the new version from GitHub yourself (What's New).")
                 : ex.Message;

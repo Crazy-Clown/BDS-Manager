@@ -8,6 +8,7 @@ public class DiscordTests
 {
     private static readonly string Token = new('a', 60);
     private static readonly string Address = $"https://discord.com/api/webhooks/123456789012345678/{Token}";
+    private static readonly string Other = Address.Replace("123456789012345678", "223456789012345678");
 
     /// <summary>Stands in for Discord: nothing here reaches the internet.</summary>
     private sealed class FakeDiscord(params Func<HttpResponseMessage>[] answers) : HttpMessageHandler
@@ -59,23 +60,27 @@ public class DiscordTests
     public void The_address_is_saved_encrypted_and_for_each_instance()
     {
         var settings = new AppSettings();
-        Assert.Null(settings.Discord.ReadAddress());
-        Assert.False(settings.Discord.Players); // names are only posted once asked for
-        settings.Discord.ProtectedAddress = DiscordWebhook.Protect(Address);
+        Assert.Null(settings.Discord.Public.ReadAddress());
+        Assert.Null(settings.Discord.Private.ReadAddress());
+        Assert.False(settings.Discord.Public.Joined); // names are only posted once asked for
+        Assert.False(settings.Discord.Public.Left);
+        Assert.False(settings.Discord.Public.FirstTime);
+        Assert.False(settings.DiscordModule); // off until it is switched on
+        settings.Discord.Public.ProtectedAddress = DiscordWebhook.Protect(Address);
+        settings.Discord.Private.ProtectedAddress = DiscordWebhook.Protect(Other);
         var json = JsonSerializer.Serialize(settings);
         Assert.DoesNotContain(Token, json);
         Assert.DoesNotContain("webhooks", json);
-        Assert.Equal(Address, JsonSerializer.Deserialize<AppSettings>(json)!.Discord.ReadAddress());
+        var read = JsonSerializer.Deserialize<AppSettings>(json)!;
+        Assert.Equal(Address, read.Discord.Public.ReadAddress());
+        Assert.Equal(Other, read.Discord.Private.ReadAddress());
 
-        Assert.Equal(Address, DiscordSettings.Target(settings.Discord, new()).Address);
-        settings.Discord.Enabled = false; // paused: the address stays
-        Assert.Null(DiscordSettings.Target(settings.Discord, new()).Address);
-        Assert.Equal(Address, settings.Discord.ReadAddress());
-
-        Assert.Null(new DiscordSettings { ProtectedAddress = "AAAA" }.ReadAddress()); // from another PC
-        Assert.Null(new DiscordSettings { ProtectedAddress = "not base64!" }.ReadAddress());
+        Assert.Null(new DiscordChannel { ProtectedAddress = "AAAA" }.ReadAddress()); // from another PC
+        Assert.Null(new DiscordChannel { ProtectedAddress = "not base64!" }.ReadAddress());
         Assert.NotNull(JsonSerializer.Deserialize<AppSettings>("""{"Discord":null}""")!.Discord);
+        Assert.NotNull(JsonSerializer.Deserialize<AppSettings>("""{"Discord":{"Public":null,"Private":null}}""")!.Discord.Private);
         Assert.False(typeof(AppSettings).GetProperty(nameof(AppSettings.Discord))!.IsDefined(typeof(AppWideAttribute), false));
+        Assert.True(typeof(AppSettings).GetProperty(nameof(AppSettings.DiscordModule))!.IsDefined(typeof(AppWideAttribute), false));
     }
 
     [Fact]
@@ -101,9 +106,13 @@ public class DiscordTests
         using var stream = typeof(AppSettings).Assembly.GetManifestResourceStream($"BdsManager.languages.{language}.json")!;
         using var json = JsonDocument.Parse(stream);
         var texts = json.RootElement.EnumerateObject().Where(p => p.Value.ValueKind == JsonValueKind.Object).SelectMany(p => p.Value.EnumerateObject()).ToList();
-        foreach (var key in new[] { "startstop", "crash", "players", "backup", "update", "app-update", "restart", "first", "say" })
+        foreach (var key in new[]
+                 {
+                     "dc-ev-online", "dc-ev-offline", "dc-ev-joined", "dc-ev-left", "discord-first", "discord-say", "discord-restart", "dc-ev-crash",
+                     "dc-ev-backup-ok", "dc-ev-backup-failed", "discord-update", "dc-ev-app-available", "dc-ev-app-ok", "dc-ev-app-failed",
+                 })
         {
-            var text = texts.Single(t => t.Name == "worlds.discord-" + key).Value.GetString()!;
+            var text = texts.Single(t => t.Name == "worlds." + key).Value.GetString()!;
             using var box = new OreCheckBox { Text = text, Switch = true, AutoSize = true };
             Assert.True(box.GetPreferredSize(System.Drawing.Size.Empty).Width <= 365 * box.DeviceDpi / 96, $"{language}: \"{text}\" is {box.GetPreferredSize(System.Drawing.Size.Empty).Width} wide");
         }
@@ -196,37 +205,74 @@ public class DiscordTests
     }
 
     [Fact]
-    public void An_instance_uses_what_is_for_all_until_it_has_its_own()
+    public void An_instance_has_a_public_and_a_private_channel_with_their_own_messages()
     {
-        var other = Address.Replace("123456789012345678", "223456789012345678");
-        var shared = new DiscordSettings { ProtectedAddress = DiscordWebhook.Protect(Address), Players = true };
         var own = new DiscordSettings();
-        var (address, choices) = DiscordSettings.Target(own, shared);
-        Assert.Equal(Address, address);
-        Assert.Same(shared, choices);
+        Assert.Empty(own.Addresses(DiscordEvent.Online)); // nothing is set up
 
-        own.SharedChoices = false; // the same channel, but other messages
-        Assert.Equal((Address, own), DiscordSettings.Target(own, shared));
+        own.Public.ProtectedAddress = DiscordWebhook.Protect(Address);
+        own.Private.ProtectedAddress = DiscordWebhook.Protect(Other);
+        Assert.Equal([Address, Other], own.Addresses(DiscordEvent.Online));
+        Assert.Equal([Address, Other], own.Addresses(DiscordEvent.Offline));
+        Assert.Equal([Other], own.Addresses(DiscordEvent.Crash));
+        Assert.Equal([Other], own.Addresses(DiscordEvent.BackupFailed));
+        Assert.Equal([Other], own.Addresses(DiscordEvent.ServerUpdate));
+        Assert.Equal([Other], own.Addresses(DiscordEvent.AppUpdateAvailable));
+        Assert.Equal([Other], own.Addresses(DiscordEvent.AppUpdateSucceeded));
+        Assert.Equal([Other], own.Addresses(DiscordEvent.AppUpdateFailed));
+        Assert.Equal([Address], own.Addresses(DiscordEvent.RestartWarning)); // for the admins it is off at first
+        foreach (var quiet in new[] { DiscordEvent.Joined, DiscordEvent.Left, DiscordEvent.FirstTime, DiscordEvent.Say, DiscordEvent.BackupSucceeded })
+            Assert.Empty(own.Addresses(quiet));
 
-        own.Enabled = false; // only this one is paused
-        Assert.Null(DiscordSettings.Target(own, shared).Address);
-        Assert.Equal(Address, DiscordSettings.Target(new(), shared).Address);
+        // Each switch is for its own channel.
+        own.Public.Set(DiscordEvent.Offline, false);
+        Assert.Equal([Other], own.Addresses(DiscordEvent.Offline));
+        Assert.Equal([Address, Other], own.Addresses(DiscordEvent.Online));
+        own.Private.Set(DiscordEvent.Say, true);
+        own.Public.Set(DiscordEvent.Joined, true);
+        Assert.Equal([Other], own.Addresses(DiscordEvent.Say));
+        Assert.Equal([Address], own.Addresses(DiscordEvent.Joined));
+        Assert.Empty(own.Addresses(DiscordEvent.Left));
 
-        // One from before version 4 has a webhook: it keeps that and its choices.
-        var before = JsonSerializer.Deserialize<DiscordSettings>(JsonSerializer.Serialize(new { ProtectedAddress = DiscordWebhook.Protect(other), Enabled = true, Crashes = false }))!;
-        Assert.Equal((other, before), DiscordSettings.Target(before, shared));
-        Assert.Equal((other, before), DiscordSettings.Target(before, new()));
+        // The public channel has no switch for what only admins should read, whatever a settings file says.
+        foreach (var what in Enum.GetValues<DiscordEvent>()) own.Public.Set(what, true);
+        Assert.Equal([Other], own.Addresses(DiscordEvent.Crash));
+        Assert.Equal([Other], own.Addresses(DiscordEvent.BackupFailed));
+        Assert.False(own.Wants(false, DiscordEvent.AppUpdateFailed));
+        foreach (var what in Enum.GetValues<DiscordEvent>())
+        {
+            own.Private.Set(what, true);
+            Assert.True(own.Private.Wants(what));
+            own.Private.Set(what, false);
+            Assert.False(own.Private.Wants(what));
+            Assert.Contains(what, DiscordSettings.PublicEvents.Concat(DiscordSettings.PrivateEvents)); // each has a switch somewhere
+        }
 
-        before.SharedWebhook = true; // its own is kept for later
-        Assert.Equal(Address, DiscordSettings.Target(before, shared).Address);
-        shared.Enabled = false; // pauses every instance
-        Assert.Null(DiscordSettings.Target(before, shared).Address);
-        before.SharedWebhook = false;
-        Assert.Null(DiscordSettings.Target(before, shared).Address);
+        // Both channels with the same webhook: a message is posted once.
+        var same = new DiscordSettings();
+        same.Public.ProtectedAddress = same.Private.ProtectedAddress = DiscordWebhook.Protect(Address);
+        Assert.Equal([Address], same.Addresses(DiscordEvent.Online));
 
-        Assert.Null(DiscordSettings.Target(new(), new()).Address);
-        Assert.True(typeof(AppSettings).GetProperty(nameof(AppSettings.SharedDiscord))!.IsDefined(typeof(AppWideAttribute), false));
-        Assert.DoesNotContain("UsesShared", JsonSerializer.Serialize(own));
+        // One channel is enough.
+        var half = new DiscordSettings();
+        half.Private.ProtectedAddress = DiscordWebhook.Protect(Other);
+        Assert.Equal([Other], half.Addresses(DiscordEvent.Online));
+    }
+
+    [Fact]
+    public void Settings_from_before_the_two_channels_start_afresh()
+    {
+        var before = JsonSerializer.Serialize(new
+        {
+            Discord = new { ProtectedAddress = DiscordWebhook.Protect(Address), Enabled = true, Players = true, SharedWebhook = false },
+            SharedDiscord = new { ProtectedAddress = DiscordWebhook.Protect(Other), Enabled = true },
+        });
+        var settings = JsonSerializer.Deserialize<AppSettings>(before)!;
+        Assert.False(settings.DiscordModule);
+        Assert.Equal("", settings.Discord.Public.ProtectedAddress);
+        Assert.Equal("", settings.Discord.Private.ProtectedAddress);
+        Assert.False(settings.Discord.Public.Joined);
+        Assert.DoesNotContain("SharedDiscord", JsonSerializer.Serialize(settings)); // the old webhooks are not kept
     }
 
     [Fact]

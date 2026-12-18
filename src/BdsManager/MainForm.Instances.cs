@@ -154,13 +154,12 @@ public sealed partial class MainForm
 
     private Instance? _shownEverywhere, _backupsFor, _networkFor;
 
-    /// <summary>The pages with a choice or a list of instances go along with the one that was opened: Discord, Backups and Network Settings.</summary>
+    /// <summary>The pages with a choice or a list of instances go along with the one that was opened: Backups and Network Settings.</summary>
     private void FollowOpenInstance()
     {
         if (_main.CurrentInstance is not { } open || open == _shownEverywhere) return;
         _shownEverywhere = open;
         if (AllInstances.Count < 2) return;
-        _discordAll = false;
         _backupsFor = _networkFor = open; // once their list is read, or their page is opened
     }
 
@@ -197,7 +196,6 @@ public sealed partial class MainForm
             ShowDuration(_quietTimeValue, _quietTimeUnit, _settings.AutoInstallQuietTime, AppSettings.MinQuietMinutes);
             EnableUpdateSettings();
             ShowKeepRunning();
-            _discordInstance = _main.CurrentInstance;
             ShowDiscord();
             _playersPerWorldBox.Checked = _settings.PlayersPerWorld;
         }

@@ -39,7 +39,8 @@ public sealed class AppSettings
         public bool? SeveralAdapters;
         public List<BackupStrategy>? BackupStrategies;
         public string? BackupsFolder;
-        public DiscordSettings SharedDiscord = new();
+        public bool DiscordModule;
+        public string? DiscordAppUpdatePosted;
     }
 
     private AppWideValues _wide = new();
@@ -147,7 +148,7 @@ public sealed class AppSettings
         set => _dailyRestartWithPlayers = Enum.IsDefined(value) ? value : RestartWithPlayers.Warn;
     }
 
-    /// <summary>What is posted on Discord, and where. Off until an address is there.</summary>
+    /// <summary>What this instance posts on Discord, and where: a public and a private channel. Nothing until a webhook is set up.</summary>
     public DiscordSettings Discord { get => _discord; set => _discord = value ?? new(); }
 
     private DiscordSettings _discord = new();
@@ -311,9 +312,13 @@ public sealed class AppSettings
     [AppWide]
     public string? BackupsFolder { get => _wide.BackupsFolder; set => _wide.BackupsFolder = value; }
 
-    /// <summary>The Discord webhook and the choice of messages that every instance can use.</summary>
+    /// <summary>"Enable Module" of the Discord Webhook Integration: off, nothing is posted for any instance.</summary>
     [AppWide]
-    public DiscordSettings SharedDiscord { get => _wide.SharedDiscord; set => _wide.SharedDiscord = value ?? new(); }
+    public bool DiscordModule { get => _wide.DiscordModule; set => _wide.DiscordModule = value; }
+
+    /// <summary>The version of BDS Manager last posted about as available, so each is mentioned once.</summary>
+    [AppWide]
+    public string? DiscordAppUpdatePosted { get => _wide.DiscordAppUpdatePosted; set => _wide.DiscordAppUpdatePosted = value; }
 
     /// <summary>The firewall rules BDS Manager last made for this instance.</summary>
     public FirewallSet? Firewall { get; set; }
