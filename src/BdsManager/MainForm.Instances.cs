@@ -906,7 +906,7 @@ public sealed partial class MainForm
             }
             window.End(DeleteStage.Server, wasRunning ? T("The server is stopped") : T("It wasn't running"));
 
-            var bin = HasRecycleBin(folder);
+            var bin = HasRecycleBin(folder) && !plan.SkipBin;
             if (plan.Files)
             {
                 window.Begin(DeleteStage.Files, folder);
@@ -914,7 +914,7 @@ public sealed partial class MainForm
                 foreach (var path in FilesToDelete(folder) ?? throw new IOException(T("Its files can't be deleted here, because the folder isn't only a server folder. You can delete them in File Explorer.")))
                 {
                     gone = path;
-                    await Task.Run(() => RecycleBin.Delete(path, isFolder: Directory.Exists(path)));
+                    await Task.Run(() => RecycleBin.Delete(path, isFolder: Directory.Exists(path), forGood: plan.SkipBin));
                 }
                 Log($"Deleted the server of the instance \"{name}\" in {folder}" + (bin ? " (moved to the Recycle Bin)." : "."));
                 window.End(DeleteStage.Files, bin ? T("Moved to the Recycle Bin") : T("Deleted for good"));
@@ -927,10 +927,10 @@ public sealed partial class MainForm
             if (plan.Backups && OwnBackupsOf(instance) is { } backups)
             {
                 window.Begin(DeleteStage.Backups, backups);
-                var backupsBin = HasRecycleBin(backups);
+                var backupsBin = HasRecycleBin(backups) && !plan.SkipBin;
                 try
                 {
-                    await Task.Run(() => RecycleBin.Delete(backups, isFolder: true));
+                    await Task.Run(() => RecycleBin.Delete(backups, isFolder: true, forGood: plan.SkipBin));
                     Log($"Deleted the backups of the instance \"{name}\" in {backups}" + (backupsBin ? " (moved to the Recycle Bin)." : "."));
                     window.End(DeleteStage.Backups, backupsBin ? T("Moved to the Recycle Bin") : T("Deleted for good"));
                 }
@@ -950,7 +950,7 @@ public sealed partial class MainForm
             else
             {
                 SetPreviewServer(folder, false);
-                if (Store.FolderOf(instance) is var own && Directory.Exists(own)) await Task.Run(() => RecycleBin.Delete(own, isFolder: true));
+                if (Store.FolderOf(instance) is var own && Directory.Exists(own)) await Task.Run(() => RecycleBin.Delete(own, isFolder: true, forGood: plan.SkipBin));
             }
             window.End(DeleteStage.List, plan.Files ? T("Taken off the list, and its settings are deleted") : T("Taken off the list"));
             window.Succeed(!plan.Files ? T("Its files are still in their folder. If you open it again later, its settings are still there.")

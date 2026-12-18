@@ -22,6 +22,7 @@ public sealed class AppSettings
         public bool LogNewestFirst;
         public string Theme = "bedrock";
         public string ConsoleTheme = "";
+        public bool LogDeleteForGood = true;
         public bool ConsoleToDiscord = true;
         public int? FirewallTcpPort;
         public string? FirewallUdpPorts;
@@ -249,6 +250,10 @@ public sealed class AppSettings
     /// <summary>The theme the console was last made dark or light for: a dark theme has a dark console, a light theme a light one.</summary>
     [AppWide]
     public string ConsoleTheme { get => _wide.ConsoleTheme; set => _wide.ConsoleTheme = value; }
+
+    /// <summary>A day's log is deleted for good, not moved to the Recycle Bin: the tick in the question, as it was last left.</summary>
+    [AppWide]
+    public bool LogDeleteForGood { get => _wide.LogDeleteForGood; set => _wide.LogDeleteForGood = value; }
     /// <summary>Messages sent from the Console page are also posted on Discord, in the channels that have them switched on.</summary>
     [AppWide]
     public bool ConsoleToDiscord { get => _wide.ConsoleToDiscord; set => _wide.ConsoleToDiscord = value; }

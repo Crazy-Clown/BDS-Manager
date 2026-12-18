@@ -23,7 +23,11 @@ internal sealed record DeleteWorldFacts(string Instance, Color Colour, IReadOnly
 /// <param name="BackUp">Back the worlds up first.</param>
 /// <param name="Backups">Delete the backups they have too.</param>
 /// <param name="Successor">The world to load afterwards, or null.</param>
-internal sealed record DeleteWorldPlan(bool BackUp, bool Backups, string? Successor);
+internal sealed record DeleteWorldPlan(bool BackUp, bool Backups, string? Successor)
+{
+    /// <summary>What is deleted is deleted for good, not moved to the Recycle Bin.</summary>
+    public bool SkipBin { get; init; }
+}
 
 /// <summary>The steps of deleting worlds, in their order.</summary>
 internal enum DeleteWorldStage { Server, BackUp, Files, Backups, Next }
@@ -37,6 +41,7 @@ internal sealed class DeleteWorldWindow : WizardWindow<DeleteWorldStage>
     private readonly OreComboBox _successor = new() { Width = 560, DropDownStyle = ComboBoxStyle.DropDownList };
     private readonly Dictionary<DeleteWorldStage, SetupStep> _steps;
     private readonly DeleteStatus _status;
+    private readonly OreCheckBox _skipBin = new() { Text = T("Delete for good, without the Recycle Bin"), AutoSize = true, Checked = true, Margin = new Padding(4, 2, 4, 4) };
     private readonly OreCheckBox _sure = new() { Text = T("Confirm Deletion"), AutoSize = true, Margin = new Padding(4, 2, 4, 10) };
     private readonly OreButton _delete = new() { AutoSize = true, Kind = ButtonKind.Destructive };
 
@@ -55,7 +60,7 @@ internal sealed class DeleteWorldWindow : WizardWindow<DeleteWorldStage>
         _status = new DeleteStatus(facts.Instance, facts.Colour) { Dock = DockStyle.Fill, Margin = new Padding(4, 0, 4, 10) };
         _steps = Steps(backups: AnyCreated || BackupCount > 0, next: facts.MustStop, choose: facts.Successors.Count > 1);
         _backUp.Checked = _backUp.Enabled = AnyCreated && !facts.BackupsOff && !facts.NoNewBackup;
-        _backups.Enabled = BackupCount > 0 && !facts.BackupsOff;
+        _backups.Checked = _backups.Enabled = BackupCount > 0 && !facts.BackupsOff; // gone with the world, unless it is turned off
         _steps[DeleteWorldStage.BackUp].Body.Controls.AddRange([
             _backUp, Note(AnyCreated ? T("If that fails, the world is not deleted. The backup is listed on the Backups page, where the world can be restored from it.") : T("Not played yet, so there is nothing to back up.")),
             _backups, Note(BackupCount == 0 ? T("There are none.") : string.Join("\n", facts.Worlds.Where(w => w.Backups > 0).Take(20).Select(w => $"{w.Name}: {w.Backups}")))]);
@@ -64,9 +69,10 @@ internal sealed class DeleteWorldWindow : WizardWindow<DeleteWorldStage>
         if (facts.MustStop) Add(_steps[DeleteWorldStage.Next], T("World to load"), _successor, T("The server always needs a world. Its own settings come back when it is loaded."));
 
         // While world backups are off, there is no Backups step at all.
-        Build(count == 1 ? T("Delete World") : T("Delete Worlds"), icon, [.. _steps.Values.Distinct().Where(s => !facts.BackupsOff || s != _steps[DeleteWorldStage.BackUp])], _steps, null, [_status, _sure], _delete);
+        Build(count == 1 ? T("Delete World") : T("Delete Worlds"), icon, [.. _steps.Values.Distinct().Where(s => !facts.BackupsOff || s != _steps[DeleteWorldStage.BackUp])], _steps, null, [_status, _skipBin, _sure], _delete);
         _backUp.CheckedChanged += (_, _) => { _sure.Checked = false; Check(); };
         _backups.CheckedChanged += (_, _) => { _sure.Checked = false; Check(); };
+        _skipBin.CheckedChanged += (_, _) => { _sure.Checked = false; Check(); };
         _successor.SelectedIndexChanged += (_, _) => Check();
         _sure.CheckedChanged += (_, _) => Check();
         _delete.Click += async (_, _) => await AcceptAsync();
@@ -91,7 +97,11 @@ internal sealed class DeleteWorldWindow : WizardWindow<DeleteWorldStage>
     }
 
     /// <summary>All that is chosen now.</summary>
-    public DeleteWorldPlan Plan() => new(AnyCreated && _backUp.Checked, BackupCount > 0 && _backups.Checked, _facts.Active == null ? null : _successor.SelectedItem as string);
+    public DeleteWorldPlan Plan() => new(AnyCreated && _backUp.Checked, BackupCount > 0 && _backups.Checked, _facts.Active == null ? null : _successor.SelectedItem as string) { SkipBin = _skipBin.Checked };
+
+    /// <summary>The worlds, and their backups, go to the Recycle Bin: there is one, and it isn't passed by.</summary>
+    private bool FilesBin => _facts.RecycleBin && !_skipBin.Checked;
+    private bool BackupsBin => _facts.BackupsRecycleBin && !_skipBin.Checked;
 
     public void ShowChoices()
     {
@@ -120,11 +130,11 @@ internal sealed class DeleteWorldWindow : WizardWindow<DeleteWorldStage>
         var backups = BackupCount;
         var made = _facts.BackupsOff ? T("World backups are off: no backup is made, and the existing ones are kept")
             : _facts.NoNewBackup ? T("Its backup strategy makes no backups, so no new backup is made") : !AnyCreated ? T("Not played yet, so there is nothing to back up.") : _backUp.Checked ? T("A new backup is made first") : T("No new backup is made");
-        if (backups > 0 && !_facts.BackupsOff) made += Dot + T("Historical backups:") + " " + (_backups.Checked ? GoneLater(_facts.BackupsRecycleBin) : T("kept")) + $" ({backups})";
+        if (backups > 0 && !_facts.BackupsOff) made += Dot + T("Historical backups:") + " " + (_backups.Checked ? GoneLater(BackupsBin) : T("kept")) + $" ({backups})";
         Tell(DeleteWorldStage.BackUp, AnyCreated && _backUp.Checked || _backups.Checked ? SetupState.Ready : SetupState.Skipped, made);
 
         var names = PlayerLists.NameList([.. _facts.Worlds.Select(w => w.Name)], 3);
-        Tell(DeleteWorldStage.Files, SetupState.Ready, (AnyCreated ? Gone(_facts.RecycleBin) : T("Not played yet, so only the settings are lost")) + Dot + names);
+        Tell(DeleteWorldStage.Files, SetupState.Ready, (AnyCreated ? Gone(FilesBin) : T("Not played yet, so only the settings are lost")) + Dot + names);
 
         var next = Plan().Successor;
         var active = _facts.Active;
@@ -134,13 +144,15 @@ internal sealed class DeleteWorldWindow : WizardWindow<DeleteWorldStage>
 
         var rows = new List<(string Name, string Text, Color Colour)>();
         void Row(string name, string text, bool lost) => rows.Add((name, text, lost ? Ore.Orange : Ore.Text));
-        Row(T("Worlds:"), PlayerLists.NameList([.. _facts.Worlds.Select(w => w.Name)], 8) + Dot + (AnyCreated ? GoneLater(_facts.RecycleBin) : T("deleted for good")), true);
+        Row(T("Worlds:"), PlayerLists.NameList([.. _facts.Worlds.Select(w => w.Name)], 8) + Dot + (AnyCreated ? GoneLater(FilesBin) : T("deleted for good")), true);
         if (_facts.Online.Count > 0) Row(T("Players:"), PlayerLists.NameList(_facts.Online, 8) + Dot + T("disconnected"), true);
         if (AnyCreated && !_facts.BackupsOff && !_facts.NoNewBackup) Row(T("New backup:"), _backUp.Checked ? T("made first") : T("none"), !_backUp.Checked);
-        if (backups > 0 && !_facts.BackupsOff) Row(T("Historical backups:"), _backups.Checked ? GoneLater(_facts.BackupsRecycleBin) : T("kept"), _backups.Checked);
+        if (backups > 0 && !_facts.BackupsOff) Row(T("Historical backups:"), _backups.Checked ? GoneLater(BackupsBin) : T("kept"), _backups.Checked);
         if (next != null) Row(T("Next world:"), next, false);
         else if (active != null && !_facts.MustStop) Row(T("Next world:"), noOther, true); // there is no step that says it
         _status.Show(rows);
+        // The choice to pass the Recycle Bin by, where something would go to it.
+        _skipBin.Visible = AnyCreated && _facts.RecycleBin || Plan().Backups && _facts is { BackupsOff: false, BackupsRecycleBin: true };
         _delete.Enabled = _sure.Checked;
     }
 
@@ -149,7 +161,7 @@ internal sealed class DeleteWorldWindow : WizardWindow<DeleteWorldStage>
         if (Working || !_delete.Enabled || Run == null) return;
         var plan = Plan();
         var (count, name) = (_facts.Worlds.Count, _facts.Worlds[0].Name);
-        _status.Visible = _sure.Visible = _delete.Visible = false;
+        _status.Visible = _skipBin.Visible = _sure.Visible = _delete.Visible = false;
         var stages = new List<DeleteWorldStage>();
         if (_facts.MustStop) stages.Add(DeleteWorldStage.Server);
         if (plan.BackUp) stages.Add(DeleteWorldStage.BackUp);

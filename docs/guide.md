@@ -191,10 +191,10 @@ In this window, a double-click on an instance makes it the one that all pages sh
 
 **To delete an instance,** use **Delete…** in either window, or right-click it. One window lists every step before anything happens, and **Edit** unfolds the choices of a step:
 - **Stop the server:** it is stopped safely first. If players are online, the window names them.
-- **Server files and worlds:** the server folder goes to the Recycle Bin. A drive without one, such as a network drive, deletes it for good, and the window says so. Turn the switch off to only take the instance off the list: no server files are deleted, and if you open it again later, it gets its settings back. BDS Manager itself and other instances are always kept if they are in that folder.
+- **Server files and worlds:** the server folder is deleted for good. Untick **Delete for good, without the Recycle Bin** above **Confirm Deletion** to move it to the Recycle Bin instead; the same goes for its backups. A drive without a Recycle Bin, such as a network drive, always deletes for good. Turn the switch off to only take the instance off the list: no server files are deleted, and if you open it again later, it gets its settings back. BDS Manager itself and other instances are always kept if they are in that folder.
 - **Windows Firewall:** the rules of this instance are removed. Windows asks for permission once. The step isn't there while BDS Manager doesn't [use the Windows Firewall](#windows-firewall).
 - **Backups:** kept, unless you turn on **Delete its backups too**. Another instance can take them with **Import…** on the Backups page.
-- **Logs:** moved to the [log archive](#logs-player-history-and-log-files), left in the log files, or deleted.
+- **Logs:** its lines are deleted from the log files. With **Edit** they are moved to the [log archive](#logs-player-history-and-log-files) or left in the log files instead. If the instance is only taken off the list, they are left in the log files.
 - **List and settings:** it is taken off the list. Its settings and player history are deleted with the server files.
 
 The red button works only after you tick **Confirm Deletion**, if something is deleted or players are disconnected. **Pending** above it sums up what becomes of the instance, its worlds, players, backups and logs. The same window then shows a progress bar and each step as it is done, and anything that couldn't be deleted. If you delete the instance that is open, the newest of the others is opened afterwards (the window says which), so an instance is always open.
@@ -420,8 +420,8 @@ If other people sign in to this PC with their own Windows account, the list has 
 
 **To delete a world**, select it and click **Delete World…** (or press Delete). A window lists what happens, step by step, and **Edit** changes a step:
 - **Stop the server:** only if it is running that world. It's stopped safely, and the players who are disconnected are named.
-- **Backups:** **Make a backup before deleting** is on unless you turn it off. If the backup fails, the world isn't deleted. **Delete historical backups** is off, so the backups the world has already are kept. If you turn it on, they are deleted once the world is; the backup made just before is always kept.
-- **World files:** the world folder goes to the Recycle Bin, so it can still be recovered from there.
+- **Backups:** **Make a backup before deleting** is on unless you turn it off. If the backup fails, the world isn't deleted. **Delete historical backups** is on too: the backups the world has already are deleted once the world is, and the backup made just before is always kept. Turn it off to keep them.
+- **World files:** the world folder is deleted for good. Untick **Delete for good, without the Recycle Bin** above **Confirm Deletion** to move it, and the historical backups, to the Recycle Bin instead.
 - **Next world:** only if the server is running the world. The last played of your other worlds is loaded in its place, or another one you choose here. If you delete the active world while the server is stopped, the last played one is loaded without this step, and **Status** names it.
 
 The **Status** section sums it up with the name and colour of the instance. Nothing is deleted before you tick **Confirm Deletion** and click the red button. The steps stay in the window under a progress bar, and each says what came of it. If the server had to be stopped, **Start Server** starts it with the next world. If there is no other world, starting the server asks you to create a new one in the **New World** window first.

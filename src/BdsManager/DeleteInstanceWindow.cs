@@ -36,7 +36,11 @@ internal enum LogsPlan { Keep, Archive, Delete }
 
 /// <summary>What is chosen to be deleted. Without files, the instance is only taken off the list.</summary>
 /// <param name="Firewall">The rules to remove, or null to leave them.</param>
-internal sealed record DeletePlan(bool Files, FirewallRemoval? Firewall, bool Backups, LogsPlan Logs);
+internal sealed record DeletePlan(bool Files, FirewallRemoval? Firewall, bool Backups, LogsPlan Logs)
+{
+    /// <summary>What is deleted is deleted for good, not moved to the Recycle Bin.</summary>
+    public bool SkipBin { get; init; }
+}
 
 /// <summary>The steps of deleting, in their order.</summary>
 internal enum DeleteStage { Server, Files, Firewall, Backups, Logs, List }
@@ -68,6 +72,7 @@ internal sealed class DeleteInstanceWindow : OreForm
     private readonly Dictionary<DeleteStage, SetupStep> _steps, _stages;
     private readonly SetupProgress _bar = new() { Dock = DockStyle.Fill, Margin = new Padding(2, 6, 2, 10) };
     private readonly DeleteStatus _status;
+    private readonly OreCheckBox _skipBin = new() { Text = T("Delete for good, without the Recycle Bin"), AutoSize = true, Checked = true, Margin = new Padding(4, 2, 4, 4) };
     private readonly OreCheckBox _sure = new() { Text = T("Confirm Deletion"), AutoSize = true, Margin = new Padding(4, 2, 4, 10) };
     private readonly TableLayoutPanel _page = Stack();
     private readonly OreButton _delete = new() { AutoSize = true, Kind = ButtonKind.Destructive };
@@ -136,16 +141,19 @@ internal sealed class DeleteInstanceWindow : OreForm
         footer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         footer.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         footer.Controls.Add(_status, 0, 0);
-        footer.Controls.Add(_sure, 0, 1);
-        footer.Controls.Add(left, 0, 2);
-        footer.Controls.Add(_cancel, 1, 2);
+        footer.Controls.Add(_skipBin, 0, 1);
+        footer.Controls.Add(_sure, 0, 2);
+        footer.Controls.Add(left, 0, 3);
+        footer.Controls.Add(_cancel, 1, 3);
         footer.SetColumnSpan(_status, 2);
+        footer.SetColumnSpan(_skipBin, 2);
         footer.SetColumnSpan(_sure, 2);
         Controls.Add(_scroller);
         Controls.Add(footer);
 
         _files.CheckedChanged += (_, _) => { _sure.Checked = false; Check(); };
         _backups.CheckedChanged += (_, _) => { _sure.Checked = false; Check(); };
+        _skipBin.CheckedChanged += (_, _) => { _sure.Checked = false; Check(); };
         _firewall.CheckedChanged += (_, _) => { _ownFirewall |= !_following; Check(); };
         foreach (var option in new[] { _archiveLogs, _keepLogs, _deleteLogs })
             option.CheckedChanged += (_, _) =>
@@ -200,7 +208,11 @@ internal sealed class DeleteInstanceWindow : OreForm
 
     /// <summary>All that is chosen now.</summary>
     public DeletePlan Plan() => new(_files.Checked, _firewall.Checked && _rules is { Programs.Count: > 0 } ? _rules : null, _backups.Checked,
-        _archiveLogs.Checked ? LogsPlan.Archive : _deleteLogs.Checked ? LogsPlan.Delete : LogsPlan.Keep);
+        _archiveLogs.Checked ? LogsPlan.Archive : _deleteLogs.Checked ? LogsPlan.Delete : LogsPlan.Keep) { SkipBin = _skipBin.Checked };
+
+    /// <summary>The server's files, and its backups, go to the Recycle Bin: there is one, and it isn't passed by.</summary>
+    private bool FilesBin => _facts.RecycleBin && !_skipBin.Checked;
+    private bool BackupsBin => _facts.BackupsRecycleBin && !_skipBin.Checked;
 
     /// <summary>The list of steps, with everything as it was chosen.</summary>
     public void ShowChoices()
@@ -226,7 +238,7 @@ internal sealed class DeleteInstanceWindow : OreForm
         _following = true;
         // Rules of a server that stays may be needed again; those of a deleted one are only left over.
         if (!_ownFirewall) _firewall.Checked = _files.Checked || _facts.Missing;
-        if (!_ownLogs) (_files.Checked ? _archiveLogs : _keepLogs).Checked = true;
+        if (!_ownLogs) (_files.Checked ? _deleteLogs : _keepLogs).Checked = true; // gone with the server, unless something else is chosen
         _following = false;
 
         var online = PlayerLists.NameList(_facts.Online, 3);
@@ -237,7 +249,7 @@ internal sealed class DeleteInstanceWindow : OreForm
         if (_facts.Missing) Tell(DeleteStage.Files, SetupState.Skipped, T("bedrock_server.exe is missing from its folder, so no files are deleted."));
         else if (!_facts.Deletable) Tell(DeleteStage.Files, SetupState.Skipped, T("Kept: the folder isn't only a server folder. Delete them in File Explorer."));
         else if (!_files.Checked) Tell(DeleteStage.Files, SetupState.Skipped, T("Kept") + Dot + _facts.Folder);
-        else Tell(DeleteStage.Files, SetupState.Ready, Where(_facts.RecycleBin) + (_facts.Size is { } size ? Dot + SystemSummary.FormatBytes(size) : "") + Dot + _facts.Folder);
+        else Tell(DeleteStage.Files, SetupState.Ready, Where(FilesBin) + (_facts.Size is { } size ? Dot + SystemSummary.FormatBytes(size) : "") + Dot + _facts.Folder);
 
         var count = _rules?.Names.Count ?? 0;
         if (_rules == null) Tell(DeleteStage.Firewall, SetupState.Waiting, T("Looking for its rules…"));
@@ -252,7 +264,7 @@ internal sealed class DeleteInstanceWindow : OreForm
         var worlds = PlayerLists.NameList(_facts.BackedUp, 3);
         if (_facts.Backups == null) Tell(DeleteStage.Backups, SetupState.Skipped, T("It has no backups."));
         else if (_facts.BackupsOff) Tell(DeleteStage.Backups, SetupState.Skipped, T("World backups are off: no backup is made, and the existing ones are kept"));
-        else if (_backups.Checked) Tell(DeleteStage.Backups, SetupState.Ready, Where(_facts.BackupsRecycleBin) + Dot + worlds);
+        else if (_backups.Checked) Tell(DeleteStage.Backups, SetupState.Ready, Where(BackupsBin) + Dot + worlds);
         else Tell(DeleteStage.Backups, SetupState.Skipped, T("Kept") + Dot + worlds);
 
         if (_archiveLogs.Checked) Tell(DeleteStage.Logs, SetupState.Ready, T("Moved to the archive") + Dot + _facts.LogArchive);
@@ -265,6 +277,8 @@ internal sealed class DeleteInstanceWindow : OreForm
         ShowStatus();
         var deletes = _files.Checked || _backups.Checked || _deleteLogs.Checked;
         var confirm = deletes || _facts.Online.Count > 0;
+        // The choice to pass the Recycle Bin by, where something would go to it.
+        _skipBin.Visible = _files.Checked && _facts.RecycleBin || _backups.Checked && _facts is { Backups: not null, BackupsOff: false, BackupsRecycleBin: true };
         _sure.Visible = confirm;
         _sure.Text = deletes ? T("Confirm Deletion") : T("Confirm Removal");
         _delete.Text = _files.Checked ? T("Delete Instance") : T("Remove from List");
@@ -283,10 +297,10 @@ internal sealed class DeleteInstanceWindow : OreForm
 
         var forGood = T("deleted for good");
         string Gone(bool recycleBin) => recycleBin ? T("moved to the Recycle Bin") : forGood;
-        Row(T("Server:"), _files.Checked ? Gone(_facts.RecycleBin) : _facts.Missing ? T("only taken off the list") : T("only taken off the list, its files are kept"), _files.Checked);
-        if (_facts.Worlds.Count > 0) Row(T("Worlds:"), PlayerLists.NameList(_facts.Worlds, 8) + Dot + (_files.Checked ? Gone(_facts.RecycleBin) : T("kept")), _files.Checked);
+        Row(T("Server:"), _files.Checked ? Gone(FilesBin) : _facts.Missing ? T("only taken off the list") : T("only taken off the list, its files are kept"), _files.Checked);
+        if (_facts.Worlds.Count > 0) Row(T("Worlds:"), PlayerLists.NameList(_facts.Worlds, 8) + Dot + (_files.Checked ? Gone(FilesBin) : T("kept")), _files.Checked);
         if (_facts.Online.Count > 0) Row(T("Players:"), PlayerLists.NameList(_facts.Online, 8) + Dot + T("disconnected"), true);
-        if (_facts.Backups != null) Row(T("Backups:"), _backups.Checked ? Gone(_facts.BackupsRecycleBin) : T("kept"), _backups.Checked);
+        if (_facts.Backups != null) Row(T("Backups:"), _backups.Checked ? Gone(BackupsBin) : T("kept"), _backups.Checked);
         Row(T("Logs:"), _deleteLogs.Checked ? forGood : _archiveLogs.Checked ? T("moved to the archive") : T("kept"), _deleteLogs.Checked);
         _status.Show(rows);
     }
@@ -335,7 +349,7 @@ internal sealed class DeleteInstanceWindow : OreForm
         _intro.Text = T("This can take a moment if the server has large worlds.");
         foreach (var stage in _stages.Values) stage.Show(SetupState.Waiting, "");
         (_choices.Visible, _progress.Visible) = (false, true);
-        _status.Visible = _sure.Visible = _delete.Visible = _back.Visible = false;
+        _status.Visible = _skipBin.Visible = _sure.Visible = _delete.Visible = _back.Visible = false;
         _bar.Start(_stages.Count);
         (_cancel.Text, _cancel.Enabled) = (T("Close"), false);
         _scroller.AutoScrollPosition = Point.Empty;

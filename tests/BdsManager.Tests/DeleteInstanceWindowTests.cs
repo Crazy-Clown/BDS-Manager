@@ -52,13 +52,16 @@ public sealed class DeleteInstanceWindowTests : IDisposable
         Box(window, Sure).Checked = true;
         Assert.True(Button(window, "Delete Instance").Enabled);
         var plan = window.Plan();
-        Assert.Equal((true, 2, false, LogsPlan.Archive), (plan.Files, plan.Firewall!.Names.Count, plan.Backups, plan.Logs));
+        Assert.Equal((true, 2, false, LogsPlan.Delete, true), (plan.Files, plan.Firewall!.Names.Count, plan.Backups, plan.Logs, plan.SkipBin)); // its log lines go with it, and nothing goes to the Recycle Bin
 
         Box(window, "Delete its backups too").Checked = true; // more is deleted now, so it has to be ticked again
         Assert.False(Button(window, "Delete Instance").Enabled);
         Assert.True(window.Plan().Backups);
+        Assert.Contains("deleted for good", All(All(window).OfType<DeleteStatus>().Single()).OfType<Label>().Select(l => l.Text));
+        Box(window, "Delete for good, without the Recycle Bin").Checked = false; // the Recycle Bin after all
+        Assert.False(window.Plan().SkipBin);
         Assert.Equal(["Survival", "Server:", "moved to the Recycle Bin", "Worlds:", "Hills, Caves  ·  moved to the Recycle Bin", "Players:", "Alex, Steve  ·  disconnected",
-            "Backups:", "moved to the Recycle Bin", "Logs:", "moved to the archive"], All(All(window).OfType<DeleteStatus>().Single()).OfType<Label>().Select(l => l.Text).Where(t => t != "Pending"));
+            "Backups:", "moved to the Recycle Bin", "Logs:", "deleted for good"], All(All(window).OfType<DeleteStatus>().Single()).OfType<Label>().Select(l => l.Text).Where(t => t != "Pending"));
     });
 
     [Fact]
@@ -67,7 +70,7 @@ public sealed class DeleteInstanceWindowTests : IDisposable
         using var window = Shown(Facts());
         Box(window, "Delete the server's files and worlds").Checked = false;
         Assert.True(Button(window, "Remove from List").Enabled); // nothing is lost, so there is nothing to tick
-        Assert.Equal(new DeletePlan(false, null, false, LogsPlan.Keep), window.Plan());
+        Assert.Equal(new DeletePlan(false, null, false, LogsPlan.Keep) { SkipBin = true }, window.Plan());
         Option(window, "Delete them").Checked = true;
         Assert.False(Button(window, "Remove from List").Enabled);
         Assert.Equal(LogsPlan.Delete, window.Plan().Logs);
@@ -93,7 +96,7 @@ public sealed class DeleteInstanceWindowTests : IDisposable
         Assert.Equal(SetupState.Skipped, Step(window, "Server files and worlds").State);
         Assert.Equal("It has no rules.", Step(window, "Windows Firewall").Summary);
         Assert.Equal("It has no backups.", Step(window, "Backups").Summary);
-        Assert.Equal(new DeletePlan(false, null, false, LogsPlan.Keep), window.Plan());
+        Assert.Equal(new DeletePlan(false, null, false, LogsPlan.Keep) { SkipBin = true }, window.Plan());
         Assert.True(Button(window, "Remove from List").Enabled);
     });
 

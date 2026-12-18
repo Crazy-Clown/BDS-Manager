@@ -263,20 +263,32 @@ public sealed partial class MainForm
         var size = FormatSize(log.Size);
         var path = log.Path;
         var bin = HasRecycleBin(path);
+        // Where there is a Recycle Bin, a tick chooses to pass it by: ticked unless it was taken away the last time.
+        var forGood = bin ? new TaskDialogVerificationCheckBox(T("Delete for good, without the Recycle Bin")) { Checked = _main.LogDeleteForGood } : null;
         var delete = new TaskDialogButton(T("Delete Log Files"));
         var page = new TaskDialogPage
         {
             Caption = T("BDS Manager: Logs"),
             Heading = T($"Delete the log of {day}?"),
             Text = T($"This clears everything logged on that day ({size}):\n{path}") + "\n\n" +
-                   (bin ? T("It is moved to the Recycle Bin.") : T("It is deleted for good: this drive has no Recycle Bin.")) + " " +
+                   (bin ? "" : T("It is deleted for good: this drive has no Recycle Bin.") + " ") +
                    T("The logs of other days and the player history are kept."),
             Icon = TaskDialogIcon.Warning,
             Buttons = { delete, TaskDialogButton.Cancel },
             DefaultButton = TaskDialogButton.Cancel, // only on purpose
             AllowCancel = true,
+            Verification = forGood,
         };
         if (Prompt.Show(this, page, general: true) != delete) return;
+        if (forGood != null)
+        {
+            bin = !forGood.Checked;
+            if (_main.LogDeleteForGood != forGood.Checked)
+            {
+                _main.LogDeleteForGood = forGood.Checked;
+                SaveSettings();
+            }
+        }
         try
         {
             // Today's file is open for writing: it is closed first, and a new one starts with the next line.

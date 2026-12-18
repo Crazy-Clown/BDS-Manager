@@ -181,15 +181,16 @@ public sealed class WorldWindowsTests : IDisposable
     }
 
     [Fact]
-    public void A_world_is_backed_up_and_its_other_backups_are_kept_unless_chosen_otherwise() => OreTests.OnUiThread(() =>
+    public void A_world_is_backed_up_and_its_other_backups_are_deleted_unless_chosen_otherwise() => OreTests.OnUiThread(() =>
     {
         using var window = Shown(Doomed(stop: true));
         var (delete, sure) = (Called<OreButton>(window, "Delete World"), Called<OreCheckBox>(window, "Confirm Deletion"));
         Assert.False(delete.Enabled);
-        Assert.Equal(new DeleteWorldPlan(true, false, "Caves"), window.Plan());
+        Assert.Equal(new DeleteWorldPlan(true, true, "Caves") { SkipBin = true }, window.Plan());
         sure.Checked = true;
         Assert.True(delete.Enabled);
-        Called<OreCheckBox>(window, "Delete historical backups").Checked = true; // more is lost, so it is confirmed again
+        Assert.True(Called<OreCheckBox>(window, "Delete for good, without the Recycle Bin").Visible); // there to be unticked
+        Called<OreCheckBox>(window, "Delete for good, without the Recycle Bin").Checked = false; // something else happens, so it is confirmed again
         Assert.False(delete.Enabled);
         Named<OreComboBox>(window, "World to load").SelectedIndex = 1;
         Assert.Equal(new DeleteWorldPlan(true, true, "Sea"), window.Plan());
@@ -201,7 +202,7 @@ public sealed class WorldWindowsTests : IDisposable
     public void A_world_that_was_never_played_has_nothing_to_back_up() => OreTests.OnUiThread(() =>
     {
         using var window = Shown(Doomed(active: false, successors: [], worlds: [new DoomedWorld("A", false, 0), new DoomedWorld("B", false, 0)]));
-        Assert.Equal(new DeleteWorldPlan(false, false, null), window.Plan());
+        Assert.Equal(new DeleteWorldPlan(false, false, null) { SkipBin = true }, window.Plan());
         Assert.Equal(SetupState.Skipped, Step(window, "Backups").State);
         Called<OreCheckBox>(window, "Confirm Deletion").Checked = true;
         Assert.True(Called<OreButton>(window, "Delete 2 Worlds").Enabled);
@@ -228,10 +229,13 @@ public sealed class WorldWindowsTests : IDisposable
     {
         using (var kept = Shown(Doomed()))
         {
+            Assert.Equal("A new backup is made first  ·  Historical backups: deleted for good (3)", Step(kept, "Backups").Summary);
+            Assert.True(kept.Plan().Backups);
+            Called<OreCheckBox>(kept, "Delete for good, without the Recycle Bin").Checked = false;
+            Assert.Equal("A new backup is made first  ·  Historical backups: moved to the Recycle Bin (3)", Step(kept, "Backups").Summary);
+            Called<OreCheckBox>(kept, "Delete historical backups").Checked = false;
             Assert.Equal("A new backup is made first  ·  Historical backups: kept (3)", Step(kept, "Backups").Summary);
             Assert.False(kept.Plan().Backups);
-            Called<OreCheckBox>(kept, "Delete historical backups").Checked = true;
-            Assert.Equal("A new backup is made first  ·  Historical backups: moved to the Recycle Bin (3)", Step(kept, "Backups").Summary);
         }
         using var none = Shown(Doomed(worlds: [new DoomedWorld("Hills", true, 0)]));
         var choice = Called<OreCheckBox>(none, "Delete historical backups");

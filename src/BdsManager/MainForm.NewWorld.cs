@@ -320,10 +320,10 @@ public sealed partial class MainForm
                 window.Status(world.Name, doomed.IndexOf(world) * 100 / doomed.Count);
                 try
                 {
-                    if (world.Exists || Directory.Exists(folder)) await Task.Run(() => RecycleBin.Delete(folder, isFolder: true));
+                    if (world.Exists || Directory.Exists(folder)) await Task.Run(() => RecycleBin.Delete(folder, isFolder: true, forGood: plan.SkipBin));
                     if (NewWorlds.Remove(_settings.NewWorlds, folder) | ImportedWorlds.Remove(_settings.ImportedWorlds, folder)) SaveSettings();
                     deleted.Add(world);
-                    Log($"Deleted the world \"{world.Name}\"" + (world.Exists ? " (moved to the Recycle Bin)." : ", which the server hadn't created yet."));
+                    Log($"Deleted the world \"{world.Name}\"" + (!world.Exists ? ", which the server hadn't created yet." : facts.RecycleBin && !plan.SkipBin ? " (moved to the Recycle Bin)." : "."));
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or OperationCanceledException)
                 {
@@ -338,7 +338,7 @@ public sealed partial class MainForm
             }
             window.End(DeleteWorldStage.Files, PlayerLists.NameList([.. deleted.Select(w => w.Name)], 3), problems.Count > 0 ? SetupState.Warning : SetupState.Done);
 
-            if (plan.Backups) await DeleteEarlierBackupsAsync([.. earlier.Where(b => deleted.Any(w => w.Name.Equals(b.World, StringComparison.OrdinalIgnoreCase)))], window, facts.BackupsRecycleBin, backedUp > 0 ? NewBackups(backedUp) + "  ·  " : "");
+            if (plan.Backups) await DeleteEarlierBackupsAsync([.. earlier.Where(b => deleted.Any(w => w.Name.Equals(b.World, StringComparison.OrdinalIgnoreCase)))], window, facts.BackupsRecycleBin && !plan.SkipBin, backedUp > 0 ? NewBackups(backedUp) + "  ·  " : "");
 
             var loaded = false;
             if (plan.Successor is { } next)
@@ -385,7 +385,7 @@ public sealed partial class MainForm
                 await Task.Run(() =>
                 {
                     if (backup.IsZip) WorldBackup.Unlock(backup.Path); // a full backup is read-only
-                    RecycleBin.Delete(backup.Path, isFolder: !backup.IsZip);
+                    RecycleBin.Delete(backup.Path, isFolder: !backup.IsZip, forGood: !bin);
                 });
                 done++;
             }
