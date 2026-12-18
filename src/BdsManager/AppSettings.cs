@@ -39,6 +39,7 @@ public sealed class AppSettings
         public bool? SeveralAdapters;
         public List<BackupStrategy>? BackupStrategies;
         public string? BackupsFolder;
+        public BdsMode? Mode;
         public bool DiscordModule;
         public string? DiscordAppUpdatePosted;
     }
@@ -311,6 +312,10 @@ public sealed class AppSettings
     /// <summary>The folder that holds "world_backups" with the backups of all instances. Null for the Data folder.</summary>
     [AppWide]
     public string? BackupsFolder { get => _wide.BackupsFolder; set => _wide.BackupsFolder = value; }
+
+    /// <summary>Single-Instance Mode or Multi-Instance Mode; null until it was chosen, at the first start.</summary>
+    [AppWide]
+    public BdsMode? Mode { get => _wide.Mode; set => _wide.Mode = Enum.IsDefined(value ?? BdsMode.Multi) ? value : null; }
 
     /// <summary>"Enable Module" of the Discord Webhook Integration: off, nothing is posted for any instance.</summary>
     [AppWide]

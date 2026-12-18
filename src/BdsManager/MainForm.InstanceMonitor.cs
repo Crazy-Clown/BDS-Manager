@@ -265,7 +265,7 @@ public sealed partial class MainForm
         _monitorEmpty.Visible = all.Count == 0;
         _instanceBar.Show(all);
         if (AboutShown) _aboutInstance.Show(all);
-        _instanceBar.Visible = all.Count > 0 && _tabs.SelectedTab is { } page && InstancePages.Contains(page.Icon);
+        _instanceBar.Visible = !SingleMode && all.Count > 0 && _tabs.SelectedTab is { } page && InstancePages.Contains(page.Icon);
         ShowRunningPorts(all);
         ShowInstancesOnServerPage(all);
         ShowRouterInstances(all);
@@ -299,20 +299,35 @@ public sealed partial class MainForm
         _scene.Day = run.Server is { IsRunning: true, HasStarted: true, IsStopping: false } || run.External is { Id: not null };
 
         BuildMetricSections();
-        ShowActionsButton(all.Count);
+        ShowActionsButton(all);
         _actionsPopup?.Show(all, _windowsStartBox.Checked);
         _stopAndQuitButton.Enabled = !AnyBusy;
     }
 
-    /// <summary>The big button in the sidebar: Server Actions, or, while no instance is open, Create Instance (in green).</summary>
-    private void ShowActionsButton(int instances)
+    /// <summary>
+    /// The big button in the sidebar. Multi-Instance Mode: Server Actions. Single-Instance Mode: Start Server in green, or Stop
+    /// Server in red while it runs. While no instance is open, in both: Create Instance, in green.
+    /// </summary>
+    private void ShowActionsButton(IReadOnlyList<InstanceInfo> all)
     {
         var none = _main.CurrentInstance == null;
-        var (text, name) = none ? (T("CREATE INSTANCE"), T("Create Instance")) : (T("SERVER ACTIONS"), T("Server Actions"));
+        var only = SingleMode && !none ? all.FirstOrDefault(i => i.IsOpen) : null;
+        var (text, name, kind) =
+            none ? (T("CREATE INSTANCE"), T("Create Instance"), ButtonKind.Primary)
+            : only is { Running: true } ? (T("STOP SERVER"), T("Stop Server"), ButtonKind.Destructive)
+            : only != null ? (T("START SERVER"), T("Start Server"), ButtonKind.Primary)
+            : (T("SERVER ACTIONS"), T("Server Actions"), ButtonKind.Caution);
         if (_actionsButton.Text != text) (_actionsButton.Text, _actionsButton.AccessibleName) = (text, name);
-        var kind = none ? ButtonKind.Primary : ButtonKind.Caution;
         if (_actionsButton.Kind != kind) _actionsButton.Kind = kind;
-        _actionsButton.Enabled = none || instances > 0;
+        _actionsButton.Enabled = none || (only != null ? only.Running ? only.CanStop : only.CanStart : all.Count > 0);
+    }
+
+    private async Task ActionsClickedAsync()
+    {
+        if (_main.CurrentInstance is not { } open) await NewInstanceAsync();
+        else if (!SingleMode) ShowServerActions();
+        else if (InfoOf(open).Running) await ForAsync(RunOf(open), () => StopServerAsync());
+        else For(RunOf(open), () => StartServer());
     }
 
     private static string ShortState(InstanceRun run, InstanceInfo info) =>

@@ -9,7 +9,11 @@ public sealed partial class MainForm
     private bool _showingInstance;  // the controls are being filled with the settings of another instance
 
     private static SettingsStore Store => AppSettings.Store;
-    private List<Instance> AllInstances => _main.Instances ??= [];
+    /// <summary>The instances that are shown and run: all of them, or in Single-Instance Mode the one that is open.</summary>
+    private List<Instance> AllInstances => SingleMode && EveryInstance.Count > 1 ? [.. EveryInstance.Where(i => i == _main.CurrentInstance)] : EveryInstance;
+
+    /// <summary>Every instance there is, also those that Single-Instance Mode hides.</summary>
+    private List<Instance> EveryInstance => _main.Instances ??= [];
 
     /// <summary>At start-up, before any settings are used: brings settings from before there were instances across, and looks for new instances.</summary>
     private List<string> LoadInstances()
@@ -20,9 +24,9 @@ public sealed partial class MainForm
             log.AddRange(Store.Upgrade(_main));
             log.AddRange(Store.UpgradeToSeveral(_main));
             log.AddRange(Store.FollowMoved(_main)); // before looking for new ones, or a moved one would be listed twice
-            if (Instances.Discover(AllInstances, AppSettings.InstancesDirectory, _main.HiddenInstances))
+            if (Instances.Discover(EveryInstance, AppSettings.InstancesDirectory, _main.HiddenInstances))
             {
-                InstanceColours.Assign(AllInstances);
+                InstanceColours.Assign(EveryInstance);
                 _main.Save();
             }
         }
@@ -50,8 +54,8 @@ public sealed partial class MainForm
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Log($"A moved instance could not be updated: {ex.Message}"); }
         if (moved.Count > 0) TidyRuns();
         if (_main.ServerDirectory != before) ShowInstance();
-        if (!Instances.Discover(AllInstances, AppSettings.InstancesDirectory, _main.HiddenInstances)) return;
-        InstanceColours.Assign(AllInstances);
+        if (!Instances.Discover(EveryInstance, AppSettings.InstancesDirectory, _main.HiddenInstances)) return;
+        InstanceColours.Assign(EveryInstance);
         SaveSettings();
         ShowInstanceList();
     }
@@ -68,8 +72,8 @@ public sealed partial class MainForm
     {
         foreach (var missing in AllInstances.Where(i => !Instances.HasServer(i.Folder)).ToList())
         {
-            if (Instances.LooksMoved(missing, AllInstances, AppSettings.InstancesDirectory) is not { } found || !_notMoved.Add($"{missing.Folder}|{found}")) continue;
-            var other = Instances.Find(AllInstances, found);
+            if (Instances.LooksMoved(missing, EveryInstance, AppSettings.InstancesDirectory) is not { } found || !_notMoved.Add($"{missing.Folder}|{found}")) continue;
+            var other = Instances.Find(EveryInstance, found);
             var (name, folder) = (missing.Name, missing.Folder);
             var use = new TaskDialogButton(T("Use This Folder"));
             if (Prompt.Show(this, new TaskDialogPage
@@ -91,7 +95,7 @@ public sealed partial class MainForm
     /// <summary>For Locate: the folder the user chose for a missing instance. Asks first if it is listed as another one.</summary>
     private async Task LocateInstanceAsync(Instance instance, string folder)
     {
-        if (Instances.Find(AllInstances, folder) is { } other && other != instance)
+        if (Instances.Find(EveryInstance, folder) is { } other && other != instance)
         {
             var name = instance.Name;
             var use = new TaskDialogButton(T("Use This Folder"));
@@ -112,7 +116,7 @@ public sealed partial class MainForm
     {
         if (_busy || _startChecking) return;
         var from = instance.Folder;
-        var other = Instances.Find(AllInstances, folder) is { } found && found != instance ? found : null;
+        var other = Instances.Find(EveryInstance, folder) is { } found && found != instance ? found : null;
         var otherOpen = other != null && other == _main.CurrentInstance;
         try
         {
@@ -145,7 +149,7 @@ public sealed partial class MainForm
             LogDurationChange();
             Store.Open(_main, folder, name);
             foreach (var run in _runs.Values) run.Settings = null; // those of the one open before are in its file now
-            if (InstanceColours.Assign(AllInstances)) SaveSettings();
+            if (InstanceColours.Assign(EveryInstance)) SaveSettings();
             if (moveBusy && Open != before) (before.Busy, Open.Busy) = (false, true);
             ShowInstance();
             if (folder != null) Log($"Opened the instance \"{_main.CurrentInstance?.Name}\" in {folder}");
@@ -280,8 +284,8 @@ public sealed partial class MainForm
         await ReadAdaptersNowAsync();
         var firewall = await UsesFirewallAsync();
         var (tcpInUse, udpInUse) = PortsInUse();
-        var others = AllInstances.Where(i => Instances.HasServer(i.Folder)).Select(i => (i.Name, Ports: For(RunOf(i), PortsHere))).ToList();
-        var here = new NewInstanceSurroundings([.. AllInstances], AppSettings.InstancesDirectory, InterfaceChoices(), others,
+        var others = EveryInstance.Where(i => Instances.HasServer(i.Folder)).Select(i => (i.Name, Ports: For(RunOf(i), PortsHere))).ToList();
+        var here = new NewInstanceSurroundings([.. EveryInstance], AppSettings.InstancesDirectory, InterfaceChoices(), others,
             InstancePorts.Of(new Dictionary<string, string>()).ForNew([.. others.Select(o => o.Ports)], tcpInUse, udpInUse), tcpInUse, OtherFirewall != null || !firewall ? null : true, null, SourceForNewAsync, Strategies) { BackupsOff = !_main.BackupsOn };
         var window = InColourOfNext(new NewInstanceWindow(here, _appIcon));
         return await ShowNewInstanceAsync(window);
@@ -318,13 +322,13 @@ public sealed partial class MainForm
             return;
         }
         window.Dispose();
-        if (after == NewInstanceWindow.After.Network && made != null && AllInstances.Contains(made)) For(null, () => ShowNetworkOf(made));
-        if (after == NewInstanceWindow.After.Start && made != null && AllInstances.Contains(made)) For(RunOf(made), () => StartServer());
+        if (after == NewInstanceWindow.After.Network && made != null && EveryInstance.Contains(made)) For(null, () => ShowNetworkOf(made));
+        if (after == NewInstanceWindow.After.Start && made != null && EveryInstance.Contains(made)) For(RunOf(made), () => StartServer());
     }
 
     /// <summary>Puts a strip on top of the window in the colour the new instance will get.</summary>
     private TWindow InColourOfNext<TWindow>(TWindow dialog) where TWindow : Form =>
-        TitleStrip.OnTopOf(dialog, OreIcons.Instances, [InstanceColours.All[InstanceColours.Next(AllInstances)]]);
+        TitleStrip.OnTopOf(dialog, OreIcons.Instances, [InstanceColours.All[InstanceColours.Next(EveryInstance)]]);
 
     /// <summary>Writes what was chosen for the new instance, which is at hand, before its server runs for the first time. The server then creates the world with it.</summary>
     private void ApplyPlan(InstancePlan plan, Instance made)
@@ -443,7 +447,7 @@ public sealed partial class MainForm
         {
             SetPreviewServer(folder, false);
             UseServerFolder(old);
-            if (Instances.Find(AllInstances, folder) is { } failed) Store.Remove(_main, [failed]);
+            if (Instances.Find(EveryInstance, folder) is { } failed) Store.Remove(_main, [failed]);
             TidyRuns();
             ShowInstanceList();
         }
@@ -684,7 +688,7 @@ public sealed partial class MainForm
             }, input) != rename) return;
             var name = input.Text.Trim();
             if (name == old) return;
-            if ((problem = Instances.NameProblem(AllInstances, name, instance)) != null) continue;
+            if ((problem = Instances.NameProblem(EveryInstance, name, instance)) != null) continue;
             try
             {
                 Store.Rename(_main, instance, name);
@@ -692,7 +696,7 @@ public sealed partial class MainForm
                 Log($"The instance \"{old}\" is called \"{name}\" now.");
                 try
                 {
-                    InstanceBackups.FollowName(BackupLocation, instance, AllInstances);
+                    InstanceBackups.FollowName(BackupLocation, instance, EveryInstance);
                     SaveSettings();
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -728,7 +732,7 @@ public sealed partial class MainForm
             return null;
         }
         string target, copyName;
-        using (var dialog = InstanceMark.OnTopOf(new NewInstanceDialog(AllInstances, AppSettings.InstancesDirectory, _appIcon, null,
+        using (var dialog = InstanceMark.OnTopOf(new NewInstanceDialog(EveryInstance, AppSettings.InstancesDirectory, _appIcon, null,
                    copy: new CopySource(name, _server.IsRunning, stop => InstanceCopy.PlanFor(from, parts, stop).Size)), (name, InstanceColours.Of(source)), OreIcons.Instances))
         {
             if (dialog.ShowDialog(this) != DialogResult.OK) return null;
@@ -757,7 +761,7 @@ public sealed partial class MainForm
             window.Show(this);
             await Task.Run(() => InstanceCopy.Copy(InstanceCopy.PlanFor(from, parts, cancel.Token), target, window, cancel.Token));
             var copy = Store.Duplicate(_main, source, target, copyName);
-            if (InstanceColours.Assign(AllInstances)) SaveSettings();
+            if (InstanceColours.Assign(EveryInstance)) SaveSettings();
             Log($"Duplicated the instance \"{name}\" as \"{copyName}\" in {target} ({SystemSummary.FormatBytes(size)}).");
             await SetUpNetworkAsync(copy);
             ShowInstanceList();
@@ -791,7 +795,7 @@ public sealed partial class MainForm
     {
         string[] backups = [WorldBackup.FolderName, WorldBackup.PreviewFolderName];
         var keep = new List<string> { Environment.ProcessPath!, AppSettings.AppDataDirectory, AppSettings.InstancesDirectory };
-        keep.AddRange(AllInstances.Select(i => i.Folder).Where(f => !Instances.Same(f, folder)));
+        keep.AddRange(EveryInstance.Select(i => i.Folder).Where(f => !Instances.Same(f, folder)));
         keep.AddRange(new[] { BackupLocation, folder }.SelectMany(place => backups.Select(b => Path.Combine(place, b))));
         try { return Instances.ToDelete(folder, keep); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
@@ -824,12 +828,12 @@ public sealed partial class MainForm
             run.Server.IsRunning ? [.. run.Players.OnlineNames] : [], missing, files != null, worlds, staying,
             _instanceSizes.TryGetValue(folder, out var size) ? size : null, HasRecycleBin(folder),
             backups, backedUp, HasRecycleBin(BackupLocation),
-            InstanceLogs.ArchiveFor(_activityLog.Directory, instance.Name), AllInstances.Count == 1, InstanceColours.Of(instance), () => FirewallRulesToRemoveAsync(instance)) { BackupsOff = !_main.BackupsOn, FirewallOff = !UsesFirewall, Next = instance == _main.CurrentInstance ? NewestOtherInstance(instance)?.Name : null };
+            InstanceLogs.ArchiveFor(_activityLog.Directory, instance.Name), EveryInstance.Count == 1, InstanceColours.Of(instance), () => FirewallRulesToRemoveAsync(instance)) { BackupsOff = !_main.BackupsOn, FirewallOff = !UsesFirewall, Next = instance == _main.CurrentInstance ? NewestOtherInstance(instance)?.Name : null };
     }
 
     /// <summary>The instance opened when the open one is deleted: the newest of the others whose server is there.</summary>
     private Instance? NewestOtherInstance(Instance? deleted) =>
-        AllInstances.Select((instance, index) => (instance, index))
+        EveryInstance.Select((instance, index) => (instance, index))
             .Where(i => i.instance != deleted && Instances.HasServer(i.instance.Folder))
             .OrderByDescending(i => i.instance.Created ?? DateTime.MinValue).ThenByDescending(i => i.index)
             .Select(i => i.instance).FirstOrDefault();
@@ -837,7 +841,7 @@ public sealed partial class MainForm
     /// <summary>The folder with the backups of only this instance; null if there is none.</summary>
     private string? OwnBackupsOf(Instance instance)
     {
-        if (instance.BackupFolder.Length == 0 || AllInstances.Any(i => i != instance && i.BackupFolder.Equals(instance.BackupFolder, StringComparison.OrdinalIgnoreCase))) return null;
+        if (instance.BackupFolder.Length == 0 || EveryInstance.Any(i => i != instance && i.BackupFolder.Equals(instance.BackupFolder, StringComparison.OrdinalIgnoreCase))) return null;
         return InstanceBackups.RootOf(BackupLocation, instance) is var root && Directory.Exists(root) ? root : null;
     }
 
@@ -845,7 +849,7 @@ public sealed partial class MainForm
     {
         var program = Path.Combine(instance.Folder, ServerInstaller.ServerExe);
         if (await FirewallRules.QueryAsync(program) is { } rules)
-            return FirewallRules.ToRemove(rules, instance.Name, program, [.. AllInstances.Where(i => i != instance).Select(i => Path.Combine(i.Folder, ServerInstaller.ServerExe))]);
+            return FirewallRules.ToRemove(rules, instance.Name, program, [.. EveryInstance.Where(i => i != instance).Select(i => Path.Combine(i.Folder, ServerInstaller.ServerExe))]);
         Log("The Windows Firewall rules couldn't be read.");
         return new FirewallRemoval([], await UsesFirewallAsync() ? [program] : []);
     }
@@ -873,7 +877,7 @@ public sealed partial class MainForm
             },
         }, OreIcons.Instances, [InstanceColours.Of(instance)], [(instance.Name, InstanceColours.Of(instance))]))
             window.ShowDialog(this);
-        return !AllInstances.Contains(instance);
+        return !EveryInstance.Contains(instance);
     }
 
     /// <summary>
@@ -955,7 +959,7 @@ public sealed partial class MainForm
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or OperationCanceledException)
         {
             Log($"Deleting the instance \"{name}\" failed: {ex.Message}");
-            var listed = AllInstances.Contains(instance);
+            var listed = EveryInstance.Contains(instance);
             if (listed && open && _main.CurrentInstance == null && Instances.HasServer(folder)) UseServerFolder(folder);
             window.Fail(gone + "\n\n" + ex.Message, canGoBack: listed && Instances.HasServer(folder));
         }

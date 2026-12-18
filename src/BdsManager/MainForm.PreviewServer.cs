@@ -70,7 +70,7 @@ public sealed partial class MainForm
         if (_busy) return false;
         FindNewInstances();
         await ReadAdaptersNowAsync();
-        using var dialog = InColourOfNext(new NewInstanceDialog(AllInstances, AppSettings.InstancesDirectory, _appIcon, _settings.CurrentInstance?.Name, worldName, interfaces: InterfaceChoices()));
+        using var dialog = InColourOfNext(new NewInstanceDialog(EveryInstance, AppSettings.InstancesDirectory, _appIcon, _settings.CurrentInstance?.Name, worldName, interfaces: InterfaceChoices()));
         return dialog.ShowDialog(this) == DialogResult.OK && await SetUpInstanceAsync(dialog.Folder, dialog.InstanceName, dialog.Preview, dialog.Adapter, forImport: true);
     }
 }

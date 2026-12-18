@@ -154,6 +154,12 @@ public sealed partial class MainForm : OreForm
             _ = AutoCheckAppUpdateAsync(); // in the background: it never opens a window
             if (startServer) StartAfterLaunch();
             _ = ForAsync(null, () => KeepPublicIpsAsync(force: true)); // quick and silent
+            // The first start, or the first one of a version with modes: Single-Instance or Multi-Instance Mode, before anything else is asked.
+            if (_main.Mode == null && (Visible || ServerNeedsSetup))
+            {
+                ShowMainWindow();
+                await ForAsync(null, () => ChooseModeAsync(atStart: true));
+            }
             // No server yet (first launch, or the folder was deleted while BDS Manager was closed): offer to set one up.
             if (ServerNeedsSetup)
             {
@@ -199,6 +205,7 @@ public sealed partial class MainForm : OreForm
         folderGrid.Controls.Add(_manageInstancesButton, 3, 0);
         _instanceSelector.Chosen += i => BeginInvoke(async () => await ForAsync(null, () => ShowInstanceAsync(i)));
         var folderGroup = Group(T("BDS Instance Manager"), folderGrid);
+        _instanceManagerSection = folderGroup;
 
         // Status
         // Three columns of facts: versions, server and world on the left; players and uptime just after them, then the
@@ -377,7 +384,8 @@ public sealed partial class MainForm : OreForm
         _newInstanceButton.Click += async (_, _) => await NewInstanceAsync();
         _manageInstancesButton.Click += async (_, _) => await ManageInstancesAsync();
         _autoUpdateBox.CheckedChanged += async (_, _) => await SetAutoUpdateAsync(_autoUpdateBox.Checked);
-        _actionsButton.Click += async (_, _) => { if (_main.CurrentInstance == null) await NewInstanceAsync(); else ShowServerActions(); };
+        _actionsButton.Click += async (_, _) => await ActionsClickedAsync();
+        _modeButton.Click += async (_, _) => await ForAsync(null, () => ChooseModeAsync(atStart: false));
         _stopAndQuitButton.Click += async (_, _) => await StopServerAndQuitAsync();
         _updateButton.Click += async (_, _) => await CheckForUpdatesAsync(userInitiated: true);
         _installPendingButton.Click += async (_, _) => await InstallPendingAsync();
