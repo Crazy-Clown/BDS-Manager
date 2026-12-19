@@ -480,13 +480,7 @@ public sealed partial class MainForm
         }
     }
 
-    private static string TypeText(WorldBackupInfo backup) => backup.Type switch
-    {
-        BackupType.Full => T("Full (locked master)"),
-        BackupType.Incremental => T("Incremental"),
-        BackupType.Legacy => T("Full (older format)"),
-        _ => T("Folder (older format)"),
-    };
+    private static string TypeText(WorldBackupInfo backup) => backup.Type == BackupType.Full ? T("Full (locked master)") : T("Incremental");
 
     // ───────────────────────────── Backup list ─────────────────────────────
 
@@ -665,7 +659,7 @@ public sealed partial class MainForm
     {
         if (_busy) return;
         if (ServerDirectory is not { } dir || WorldsDirectory is not { } worldsDir || BackupRoot is not { } root) return;
-        if (!(backup.IsZip ? File.Exists(backup.Path) : Directory.Exists(backup.Path)))
+        if (!File.Exists(backup.Path))
         {
             Error(T("That backup no longer exists."));
             RefreshBackupList();
@@ -1033,8 +1027,8 @@ public sealed partial class MainForm
         {
             foreach (var item in all)
             {
-                if (item.IsZip) WorldBackup.Unlock(item.Path); // a full backup is read-only (the locked master)
-                RecycleBin.Delete(item.Path, isFolder: !item.IsZip, forGood: !bin);
+                WorldBackup.Unlock(item.Path); // a full backup is read-only (the locked master)
+                RecycleBin.Delete(item.Path, isFolder: false, forGood: !bin);
                 deleted++;
                 Log($"Deleted the {TypeText(item).ToLowerInvariant()} backup of \"{item.World}\" from {item.Created:g} " +
                     $"({(bin ? "moved to the Recycle Bin" : "for good")}): {item.Path}");

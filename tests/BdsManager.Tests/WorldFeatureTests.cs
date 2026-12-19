@@ -225,21 +225,19 @@ public sealed class WorldBackupTests : IDisposable
     }
 
     [Fact]
-    public void Lists_backups_of_every_world_newest_first_including_old_folder_backups()
+    public void Lists_backups_of_every_world_newest_first_and_nothing_that_is_no_backup()
     {
         WorldBackup.BackupStoppedServer(Worlds, "My World", Backups, keep: 5);
-        var legacy = Path.Combine(Backups, "Old World", "2025-01-02_03-04-05", "Old World");
-        Directory.CreateDirectory(legacy);
-        File.WriteAllText(Path.Combine(legacy, "level.dat"), "OLD");
-        Directory.CreateDirectory(Path.Combine(Backups, "Old World", "not a backup"));
+        Directory.CreateDirectory(Path.Combine(Backups, "Old World", "2025-01-02_03-04-05")); // a folder, not a backup
+        File.WriteAllText(Path.Combine(Backups, "Old World", "2025-01-02_03-04-05.zip"), ""); // neither full nor incremental
+        File.WriteAllText(Path.Combine(Backups, "Old World", "2025-01-02_03-04-05_full.zip"), "OLD");
 
         var all = WorldBackup.ListAllBackups(Backups);
 
         Assert.Equal(2, all.Count);
         Assert.Equal("My World", all[0].World);
-        Assert.True(all[0].IsZip);
         Assert.Equal("Old World", all[1].World);
-        Assert.False(all[1].IsZip);
+        Assert.Equal(BackupType.Full, all[1].Type);
         Assert.Equal(new DateTime(2025, 1, 2, 3, 4, 5), all[1].Created);
         Assert.Equal(3, all[1].Size);
     }
@@ -277,24 +275,11 @@ public sealed class WorldBackupTests : IDisposable
     }
 
     [Fact]
-    public void Restore_from_an_old_folder_backup()
-    {
-        var legacy = Path.Combine(Backups, "My World", "2025-01-02_03-04-05", "My World");
-        Directory.CreateDirectory(Path.Combine(legacy, "db"));
-        File.WriteAllText(Path.Combine(legacy, "level.dat"), "OLD LEVEL");
-        var info = WorldBackup.ListAllBackups(Backups).Single();
-
-        WorldBackup.Restore(info, Worlds, Backups);
-
-        Assert.Equal("OLD LEVEL", WorldsFile("My World/level.dat"));
-    }
-
-    [Fact]
     public void Restore_refuses_a_backup_without_a_world_and_changes_nothing()
     {
         var worldRoot = Path.Combine(Backups, "My World");
         Directory.CreateDirectory(worldRoot);
-        var zipPath = Path.Combine(worldRoot, "2025-01-02_03-04-05.zip");
+        var zipPath = Path.Combine(worldRoot, "2025-01-02_03-04-05_full.zip");
         using (var zip = ZipFile.Open(zipPath, ZipArchiveMode.Create))
         using (var writer = new StreamWriter(zip.CreateEntry("My World/readme.txt").Open()))
             writer.Write("not a world");

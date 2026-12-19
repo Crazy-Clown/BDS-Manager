@@ -394,8 +394,8 @@ public sealed partial class MainForm
             {
                 await Task.Run(() =>
                 {
-                    if (backup.IsZip) WorldBackup.Unlock(backup.Path); // a full backup is read-only
-                    RecycleBin.Delete(backup.Path, isFolder: !backup.IsZip, forGood: !bin);
+                    WorldBackup.Unlock(backup.Path); // a full backup is read-only
+                    RecycleBin.Delete(backup.Path, isFolder: false, forGood: !bin);
                 });
                 done++;
             }

@@ -185,8 +185,7 @@ public static class BackupTransfer
     private static bool IsPresent(WorldBackupInfo backup, string folder)
     {
         var target = Path.Combine(folder, Path.GetFileName(backup.Path));
-        return backup.IsZip ? new FileInfo(target) is { Exists: true } file && file.Length == backup.Size
-            : Directory.Exists(target) && new DirectoryInfo(target).EnumerateFiles("*", SearchOption.AllDirectories).Sum(f => f.Length) == backup.Size;
+        return new FileInfo(target) is { Exists: true } file && file.Length == backup.Size;
     }
 
     /// <summary>The "world_backups" folder in a chosen folder, which may be that folder itself.</summary>
@@ -268,17 +267,6 @@ public static class BackupTransfer
         Remove(partial);
         try
         {
-            if (!backup.IsZip)
-            {
-                foreach (var file in Directory.EnumerateFiles(backup.Path, "*", SearchOption.AllDirectories))
-                {
-                    var copy = Path.Combine(partial, Path.GetRelativePath(backup.Path, file));
-                    Directory.CreateDirectory(Path.GetDirectoryName(copy)!);
-                    CopyFile(file, copy, advanced, cancel);
-                }
-                Directory.Move(partial, target);
-                return;
-            }
             CopyFile(backup.Path, partial, advanced, cancel);
             checking();
             Check(partial, backup, cancel);
@@ -307,16 +295,6 @@ public static class BackupTransfer
         try
         {
             using var zip = ZipFile.OpenRead(copy);
-            if (backup.Type == BackupType.Legacy) // from before there were manifests: at least every file must unpack
-            {
-                if (zip.Entries.Count == 0) throw new InvalidDataException();
-                foreach (var entry in zip.Entries)
-                {
-                    using var input = entry.Open();
-                    AddonPacks.CopyStream(input, Stream.Null, null, cancel);
-                }
-                return;
-            }
             var manifest = WorldBackup.TryReadManifest(zip) ?? throw new InvalidDataException();
             foreach (var file in manifest.Files.Where(f => f.Source.Equals(manifest.Archive, StringComparison.OrdinalIgnoreCase)))
             {

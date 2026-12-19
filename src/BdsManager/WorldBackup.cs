@@ -20,10 +20,6 @@ public sealed record BackupFile(string RelativePath, long Length);
 /// <summary>What a backup holds.</summary>
 public enum BackupType
 {
-    /// <summary>An uncompressed backup folder made by BDS Manager 1.2 or earlier.</summary>
-    Folder,
-    /// <summary>A complete ZIP made by BDS Manager 1.3 to 1.8, without a manifest.</summary>
-    Legacy,
     /// <summary>A complete ZIP with a manifest: the locked master at the start of a backup chain.</summary>
     Full,
     /// <summary>Only the files that changed since the previous backup in the chain, plus a manifest of the whole world.</summary>
@@ -55,11 +51,10 @@ public readonly record struct BackupProgress(string Step, long Done, long Total,
 }
 
 /// <summary>One saved backup of a world, as shown in the backup list.</summary>
-/// <param name="IsZip">False for a backup folder made by earlier versions of BDS Manager.</param>
 /// <param name="Note">"before restore" for the automatic backup taken before a restore, otherwise null.</param>
 /// <param name="UserNote">What the user typed for this backup (the ZIP's comment), or null.</param>
-public sealed record WorldBackupInfo(string World, DateTime Created, string Path, bool IsZip, long Size, string? Note,
-    BackupType Type = BackupType.Legacy, string? UserNote = null);
+public sealed record WorldBackupInfo(string World, DateTime Created, string Path, long Size, string? Note,
+    BackupType Type = BackupType.Full, string? UserNote = null);
 
 /// <param name="All">Everything that is deleted, in the order to delete it.</param>
 /// <param name="FullChains">Each selected full backup that has incremental backups, with all of them.</param>
@@ -624,8 +619,7 @@ public static partial class WorldBackup
         {
             try
             {
-                if (old.IsZip) DeleteArchive(old.Path);
-                else Directory.Delete(old.Path, recursive: true);
+                DeleteArchive(old.Path);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         }
@@ -724,7 +718,7 @@ public static partial class WorldBackup
 
     // ───────────────────────────── Listing ─────────────────────────────
 
-    [GeneratedRegex(@"^(?<stamp>\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2})(_(?<n>\d+))?(?<type>_full|_incr)?(?<before>_before-restore)?$")]
+    [GeneratedRegex(@"^(?<stamp>\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2})(_(?<n>\d+))?(?<type>_full|_incr)(?<before>_before-restore)?$")]
     private static partial Regex BackupName();
 
     private static int SequenceOf(Match match) =>
@@ -751,40 +745,29 @@ public static partial class WorldBackup
         var found = new List<WorldBackupInfo>();
 
         foreach (var zip in Directory.GetFiles(worldBackupDirectory, "*.zip"))
-            if (Describe(zip, worldName, isZip: true) is { } info) found.Add(info);
-
-        // Folders from earlier versions of BDS Manager, which stored backups uncompressed.
-        foreach (var folder in Directory.GetDirectories(worldBackupDirectory))
-            if (Describe(folder, worldName, isZip: false) is { } info) found.Add(info);
+            if (Describe(zip, worldName) is { } info) found.Add(info);
 
         return found.OrderByDescending(b => b.Created).ThenByDescending(b => SequenceOf(b.Path))
             .ThenByDescending(b => Path.GetFileName(b.Path), StringComparer.Ordinal).ToList();
     }
 
-    private static WorldBackupInfo? Describe(string path, string worldName, bool isZip)
+    private static WorldBackupInfo? Describe(string path, string worldName)
     {
-        var name = isZip ? Path.GetFileNameWithoutExtension(path) : Path.GetFileName(path);
-        var match = BackupName().Match(name);
-        if (!match.Success || (!isZip && match.Groups["type"].Success)) return null;
+        var match = BackupName().Match(Path.GetFileNameWithoutExtension(path));
+        if (!match.Success) return null;
         var created = DateTime.ParseExact(match.Groups["stamp"].Value, TimestampFormat, CultureInfo.InvariantCulture);
         long size;
         try
         {
-            size = isZip
-                ? new FileInfo(path).Length
-                : Directory.GetFiles(path, "*", SearchOption.AllDirectories).Sum(f => new FileInfo(f).Length);
+            size = new FileInfo(path).Length;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             size = 0;
         }
-        var type = !isZip ? BackupType.Folder
-            : match.Groups["type"].Value == FullSuffix ? BackupType.Full
-            : match.Groups["type"].Value == IncrementalSuffix ? BackupType.Incremental
-            : BackupType.Legacy;
-        return new WorldBackupInfo(worldName, created, path, isZip, size,
-            match.Groups["before"].Success ? BeforeRestoreNote : null, type,
-            type is BackupType.Full or BackupType.Incremental ? ReadNote(path) : null);
+        var type = match.Groups["type"].Value == FullSuffix ? BackupType.Full : BackupType.Incremental;
+        return new WorldBackupInfo(worldName, created, path, size,
+            match.Groups["before"].Success ? BeforeRestoreNote : null, type, ReadNote(path));
     }
 
     public const int MaxNoteLength = 100;
@@ -822,11 +805,6 @@ public static partial class WorldBackup
     {
         try
         {
-            if (!backup.IsZip)
-            {
-                using var file = File.OpenRead(Path.Combine(WorldIn(backup), "level.dat"));
-                return LevelDat.OpenedWith(LevelDat.ReadValues(file));
-            }
             string? path = null;
             var zipPath = backup.Path;
             if (TryReadManifest(backup.Path) is { Files: not null } manifest)
@@ -920,7 +898,7 @@ public static partial class WorldBackup
                     alsoDeleted.Add(dependent);
         }
         var all = selected.Concat(alsoDeleted)
-            .OrderBy(b => b.Type is BackupType.Full or BackupType.Legacy or BackupType.Folder ? 1 : 0)
+            .OrderBy(b => b.Type == BackupType.Full ? 1 : 0)
             .ThenByDescending(b => b.Created)
             .ThenByDescending(b => SequenceOf(b.Path))
             .ToList();
@@ -935,13 +913,13 @@ public static partial class WorldBackup
 
     // ───────────────────────────── Restoring ─────────────────────────────
 
-    /// <summary>Names of the settings files saved in a backup (none for folder backups from earlier versions).</summary>
+    /// <summary>Names of the settings files saved in a backup .</summary>
     public static IReadOnlyList<string> ConfigFilesIn(WorldBackupInfo backup) =>
-        backup.IsZip ? ReadConfigFiles(backup.Path).Keys.Order(StringComparer.OrdinalIgnoreCase).ToList() : [];
+        ReadConfigFiles(backup.Path).Keys.Order(StringComparer.OrdinalIgnoreCase).ToList();
 
     /// <summary>One settings file from a backup as text, or null if the backup doesn't have it.</summary>
     public static string? ReadConfigFile(WorldBackupInfo backup, string name) =>
-        backup.IsZip && ReadConfigFiles(backup.Path).TryGetValue(name, out var bytes) ? System.Text.Encoding.UTF8.GetString(bytes) : null;
+        ReadConfigFiles(backup.Path).TryGetValue(name, out var bytes) ? System.Text.Encoding.UTF8.GetString(bytes) : null;
 
     private static Dictionary<string, byte[]> ReadConfigFiles(string zipPath)
     {
@@ -973,7 +951,7 @@ public static partial class WorldBackup
     {
         var worldsDir = Path.GetFullPath(worldsDirectory);
         // Read the settings files up front, so a damaged backup is caught before anything changes.
-        var config = restoreConfig && backup.IsZip ? ReadConfigFiles(backup.Path) : [];
+        var config = restoreConfig ? ReadConfigFiles(backup.Path) : [];
         config.Remove(InstanceNetwork.FileName); // not a file of the server: BDS Manager takes it back itself
         Directory.CreateDirectory(worldsDir);
         var target = Path.Combine(worldsDir, backup.World);
@@ -983,9 +961,7 @@ public static partial class WorldBackup
 
         try
         {
-            if (backup.Type is BackupType.Full or BackupType.Incremental) ExtractFromChain(backup, temp);
-            else if (backup.IsZip) ExtractWorld(backup.Path, temp);
-            else CopyDirectory(WorldIn(backup), temp);
+            ExtractFromChain(backup, temp);
 
             if (!File.Exists(Path.Combine(temp, "level.dat")) && !Directory.Exists(Path.Combine(temp, "db")))
                 throw new InvalidDataException(T("The backup doesn't contain a world (no level.dat or db folder). Nothing was changed."));
@@ -1039,14 +1015,6 @@ public static partial class WorldBackup
         }
     }
 
-    /// <summary>The world in a folder backup: in a folder with its name (another one if it was imported under a new name), or the backup itself.</summary>
-    private static string WorldIn(WorldBackupInfo backup)
-    {
-        if (Directory.Exists(Path.Combine(backup.Path, backup.World))) return Path.Combine(backup.Path, backup.World);
-        return File.Exists(Path.Combine(backup.Path, "level.dat")) ? backup.Path
-            : Directory.GetDirectories(backup.Path).FirstOrDefault(d => File.Exists(Path.Combine(d, "level.dat"))) ?? backup.Path;
-    }
-
     /// <summary>
     /// Rebuilds the world from a full or incremental backup: every file in its manifest is read from the backup ZIP
     /// that holds it, checked against its SHA-256 hash and given back its original time.
@@ -1089,38 +1057,6 @@ public static partial class WorldBackup
         finally
         {
             foreach (var zip in zips.Values) zip.Dispose();
-        }
-    }
-
-    /// <summary>Unpacks an older backup ZIP into <paramref name="destination"/>, dropping the world folder at the top of each path.</summary>
-    private static void ExtractWorld(string zipPath, string destination)
-    {
-        var root = Path.GetFullPath(destination) + Path.DirectorySeparatorChar;
-        using var zip = ZipFile.OpenRead(zipPath);
-        var count = 0;
-        foreach (var entry in zip.Entries)
-        {
-            if (entry.Name.Length == 0) continue; // folder entry
-            var parts = entry.FullName.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries);
-            if (parts.Length < 2) continue; // not inside a world folder
-            if (parts[0].Equals(ConfigFolder, StringComparison.OrdinalIgnoreCase)) continue; // settings files, handled separately
-            var target = Path.GetFullPath(Path.Combine(root, Path.Combine(parts[1..])));
-            if (!target.StartsWith(root, StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException(T($"Unsafe path in backup: {entry.FullName}. Nothing was changed."));
-            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-            entry.ExtractToFile(target, overwrite: false);
-            count++;
-        }
-        if (count == 0) throw new InvalidDataException(T("The backup is empty. Nothing was changed."));
-    }
-
-    private static void CopyDirectory(string source, string destination)
-    {
-        foreach (var file in Directory.GetFiles(source, "*", SearchOption.AllDirectories))
-        {
-            var target = Path.Combine(destination, Path.GetRelativePath(source, file));
-            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-            File.Copy(file, target);
         }
     }
 

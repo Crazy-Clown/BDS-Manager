@@ -269,25 +269,6 @@ public sealed class BackupTransferTests : IDisposable
     }
 
     [Fact]
-    public void Older_backups_without_a_manifest_are_sets_of_their_own()
-    {
-        var folder = Path.Combine(OtherBackups, "Old");
-        Directory.CreateDirectory(Path.Combine(folder, "2024-01-02_03-04-05", "Old"));
-        File.WriteAllText(Path.Combine(folder, "2024-01-02_03-04-05", "Old", "level.dat"), "folder");
-        using (var zip = ZipFile.Open(Path.Combine(folder, "2024-02-02_03-04-05.zip"), ZipArchiveMode.Create))
-        using (var writer = new StreamWriter(zip.CreateEntry("Old/level.dat").Open())) writer.Write("zip");
-        Directory.CreateDirectory(Path.Combine(Worlds, "Old"));
-
-        Assert.Equal(2, BackupTransfer.Find(OtherBackups).Count);
-        Assert.Equal(2, Import(OtherBackups).Added);
-        foreach (var backup in WorldBackup.ListAllBackups(Backups).Where(b => b.World == "Old (imported)").ToList())
-        {
-            WorldBackup.Restore(backup, Worlds, Backups);
-            Assert.Equal(backup.IsZip ? "zip" : "folder", File.ReadAllText(Path.Combine(Worlds, "Old (imported)", "level.dat")));
-        }
-    }
-
-    [Fact]
     public void A_manifest_that_points_outside_the_folder_is_not_restorable()
     {
         var folder = Path.Combine(OtherBackups, "Bad");

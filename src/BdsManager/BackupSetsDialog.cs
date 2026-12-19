@@ -123,8 +123,6 @@ internal sealed class BackupSetsDialog : OreForm
         return set.Backups switch
         {
             [] => "—",
-            [{ Type: BackupType.Legacy }] => T("Full (older format)"),
-            [{ Type: BackupType.Folder }] => T("Folder (older format)"),
             _ => count switch { 0 => T("Full"), 1 => T("Full + 1 incremental"), _ => T($"Full + {count} incremental") },
         };
     }

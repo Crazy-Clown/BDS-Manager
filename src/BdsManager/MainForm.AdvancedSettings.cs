@@ -212,7 +212,7 @@ public sealed partial class MainForm
             _advancedPageWatched = true;
             page.ClientSizeChanged += (_, _) => FillPageWithAdvanced();
         }
-        var height = _advancedSection.Collapsed || !_main.AdvancedOn ? 0 : page.ClientSize.Height;
+        var height = _advancedSection.Collapsed ? 0 : page.ClientSize.Height; // also while it is off: clicking the section always brings it to the top
         if (_advancedList.MinHeight == height) return;
         _advancedList.MinHeight = height;
         FitAdvanced();

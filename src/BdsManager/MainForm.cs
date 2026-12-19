@@ -69,12 +69,7 @@ public sealed partial class MainForm : OreForm
     public MainForm(bool startMinimized, bool updated = false, bool startServer = false)
     {
         _activityLog.DaysToKeep = _appLog.DaysToKeep = _settings.LogDays;
-        int movedLogs;
-        try { movedLogs = InstanceLogs.MoveIntoContent(LogsRoot); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { movedLogs = -1; }
         _appLog.Start();
-        if (movedLogs > 0) _appLog.Info($"Moved {movedLogs} log file(s) of the instances into the content folder");
-        else if (movedLogs < 0) _appLog.Warning("The log files of the instances could not all be moved into the content folder");
         if (startMinimized) _appLog.Info("Started with Windows");
         if (updated) _appLog.Info("Started after updating BDS Manager");
         var instancesLog = LoadInstances();

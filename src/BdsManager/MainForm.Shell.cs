@@ -51,16 +51,18 @@ public sealed partial class MainForm
         _header.Controls.Add(_themeLabel);
         _header.Layout += (_, _) => _themeLabel.Location = new Point(_themeBox.Left - _themeLabel.Width - LogicalToDeviceUnits(6), (_header.Height - LogicalToDeviceUnits(6) - _themeLabel.Height) / 2);
         _header.Controls.Add(_backupNotice);
-        _header.Layout += (_, _) => _backupNotice.Location = new Point(LogicalToDeviceUnits(14), (_header.Height - LogicalToDeviceUnits(6) - _backupNotice.Height) / 2);
+        _header.Layout += (_, _) => _backupNotice.Location = new Point(
+            LogicalToDeviceUnits(14) + (_appUpdateNotice.Visible ? _appUpdateNotice.Width + LogicalToDeviceUnits(10) : 0), // after the notice about a new BDS Manager
+            (_header.Height - LogicalToDeviceUnits(6) - _backupNotice.Height) / 2);
 
-        // The language is at the right of the header, and the notice about a new BDS Manager before it.
+        // The language is at the right of the header. The notice about a new BDS Manager is in the top left corner, clear of the page's title.
         _header.Controls.Add(_languageButton);
         _header.Layout += (_, _) => _languageButton.Location = new Point(
             _header.Width - _languageButton.Width - LogicalToDeviceUnits(14),
             (_header.Height - LogicalToDeviceUnits(6) - _languageButton.Height) / 2);
         _header.Controls.Add(_appUpdateNotice);
         _header.Layout += (_, _) => _appUpdateNotice.Location = new Point(
-            _themeLabel.Left - _appUpdateNotice.Width - LogicalToDeviceUnits(12), // left of the themes and their label, so they never overlap
+            LogicalToDeviceUnits(14),
             (_header.Height - LogicalToDeviceUnits(6) - _appUpdateNotice.Height) / 2);
 
         _tabs.SelectedIndexChanged += (_, _) =>
