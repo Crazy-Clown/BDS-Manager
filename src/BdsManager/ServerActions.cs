@@ -34,7 +34,7 @@ internal sealed class ServerActionRow : Control
         if (info == _info) return;
         _info = info;
         _showing = true;
-        AutoStart.Checked = info.AutoStart;
+        AutoStart.Checked = info.StartOnLaunch; // "Auto Start Instance on BDS Manager Launch"
         _showing = false;
         var name = info.Name;
         Start.AccessibleName = T($"Start {name}");
@@ -95,7 +95,7 @@ internal sealed class ServerActionsPopup : ToolStripDropDown
     private readonly OreButton _stopAll = new() { Text = T("Stop All"), AutoSize = true, Kind = ButtonKind.Destructive };
     private readonly Label _about = new()
     {
-        Text = T("Auto start: BDS Manager starts the server again after a crash, and each time it starts together with Windows."),
+        Text = T("Auto start: BDS Manager starts the server of the instance each time BDS Manager is opened."),
         ForeColor = Ore.Muted, AutoSize = true, UseMnemonic = false,
     };
     private readonly OreCheckBox _windows = new() { Text = T("Start BDS Manager when you sign in to Windows"), AutoSize = true, Switch = true };

@@ -145,9 +145,8 @@ public sealed partial class MainForm
 
     private void SetAutoStart(Instance instance, bool on)
     {
-        if (!on) _main.AutoStartAll = false; // saved below
-        For(RunOf(instance), () => SetCrashRestart(on));
-        ShowAutoStart();
+        // The switch in Server Actions is "Auto Start Instance on BDS Manager Launch" of that instance.
+        For(RunOf(instance), () => SetStartOnLaunch(on));
     }
 
     /// <summary>At sign-in to Windows: the instances with Auto start. After an update of BDS Manager: the ones that ran before it.</summary>
@@ -163,6 +162,16 @@ public sealed partial class MainForm
         if (before.Count == 0) Log("No server was started: none has Auto start on (see Server Actions).");
         _appLog.Info(before.Count == 0 ? "Auto start: no server has Auto start on" : $"Auto start: starting {before.Count} server(s)");
         foreach (var each in before) For(RunOf(each), () => StartServer(interactive: false));
+    }
+
+    /// <summary>"Auto Start Instance on BDS Manager Launch": BDS Manager was opened by hand, and the servers of the instances that have it on are started.</summary>
+    private void StartOnLaunch()
+    {
+        var all = AllInstances.Where(i => Instances.HasServer(i.Folder) && !RunOf(i).Server.IsRunning && For(RunOf(i), () => _settings.StartOnLaunch)).ToList();
+        if (all.Count == 0) return;
+        Log($"Auto Start Instance on BDS Manager Launch: starting {all.Count} server(s) ({string.Join(", ", all.Select(i => i.Name))}).");
+        _appLog.Info($"Auto start on launch: starting {all.Count} server(s)");
+        foreach (var each in all) For(RunOf(each), () => StartServer(interactive: false));
     }
 
     private static string InstanceNames(IEnumerable<InstanceRun> runs) => string.Join(", ", runs.Select(r => $"\"{r.Instance!.Name}\""));
@@ -247,7 +256,7 @@ public sealed partial class MainForm
             Process: running ? _server.ProcessId : _external?.Id,
             Players: up ? $"{_players.OnlineCount}" + (MaxPlayers() is { } max ? $"/{max}" : "") : null,
             IsOpen: instance == _main.CurrentInstance, Version: InstalledText,
-            Update: newer, UpToDate: known && newer == null, CanUpdate: !_busy && !_startChecking, AutoStart: _settings.RestartAfterCrash,
+            Update: newer, UpToDate: known && newer == null, CanUpdate: !_busy && !_startChecking, AutoStart: _settings.RestartAfterCrash, StartOnLaunch: _settings.StartOnLaunch,
             CanRestart: canRestart, Restarting: Here.Restarting,
             // From the click, through the checks before it, until the server says that it has started.
             Starting: _external == null && !Here.Restarting && (_startChecking || (running && !_server.HasStarted && !_server.IsStopping)));

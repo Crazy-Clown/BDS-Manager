@@ -141,6 +141,7 @@ public sealed partial class MainForm : OreForm
             startupCheck.Dispose();
             _ = AutoCheckAppUpdateAsync(); // in the background: it never opens a window
             if (startServer) StartAfterLaunch();
+            else if (!modeFirst) StartOnLaunch();
             _ = ForAsync(null, () => KeepPublicIpsAsync(force: true)); // quick and silent
             // The first start, or the first one of a version with modes: Single-Instance or Multi-Instance Mode, before anything else is asked.
             // Also whenever there is no instance at all, whatever mode was chosen before: the mode comes first, then the welcome.

@@ -130,6 +130,9 @@ public sealed class AppSettings
     /// </summary>
     public bool RestartAfterCrash { get; set; }
 
+    /// <summary>"Auto Start Instance on BDS Manager Launch": the server of this instance is started each time BDS Manager is opened by hand. Off by default.</summary>
+    public bool StartOnLaunch { get; set; }
+
     /// <summary>Restart the server every day at <see cref="DailyRestartMinute"/>. Off by default.</summary>
     public bool DailyRestart { get; set; }
 

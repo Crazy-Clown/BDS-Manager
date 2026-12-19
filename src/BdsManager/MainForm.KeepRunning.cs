@@ -8,6 +8,7 @@ public sealed partial class MainForm
 {
     private const int RestartTimeStep = 30; // minutes between the times in the drop-down
 
+    private readonly OreCheckBox _launchStartBox = KeepRunningSwitch(T("Auto Start Instance on BDS Manager Launch"));
     private readonly OreCheckBox _crashRestartBox = KeepRunningSwitch(T("Auto start all instances after a crash, and when BDS Manager starts with Windows"));
     private readonly Label _autoStartNote = new() { Text = T("Auto start is set for each instance on its own now."), AutoSize = true, ForeColor = Ore.Muted, Margin = new Padding(23, 3, 8, 3), Visible = false };
     private readonly OreButton _autoStartButton = new() { Text = T("Open Server Actions…"), AutoSize = true, Visible = false };
@@ -33,6 +34,7 @@ public sealed partial class MainForm
 
         var grid = Grid(1);
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        grid.Controls.Add(Row(_launchStartBox));
         grid.Controls.Add(Row(_crashRestartBox));
         grid.Controls.Add(Row(_autoStartNote, _autoStartButton));
         grid.Controls.Add(Row(_dailyRestartBox, _restartTimeBox));
@@ -40,6 +42,7 @@ public sealed partial class MainForm
         grid.Controls.Add(Row(_windowsStartBox));
 
         ShowKeepRunning();
+        _launchStartBox.CheckedChanged += (_, _) => SetStartOnLaunch(_launchStartBox.Checked);
         _crashRestartBox.CheckedChanged += (_, _) => For(null, () => SetAutoStartOfAll(_crashRestartBox.Checked));
         _autoStartButton.Click += (_, _) => For(null, ShowServerActions);
         _dailyRestartBox.CheckedChanged += (_, _) => SetDailyRestart();
@@ -62,6 +65,7 @@ public sealed partial class MainForm
         _showingInstance = true;
         try
         {
+            _launchStartBox.Checked = _settings.StartOnLaunch;
             _dailyRestartBox.Checked = _settings.DailyRestart;
             _restartTimeBox.SelectedIndex = _settings.DailyRestartMinute / RestartTimeStep;
             _restartPlayersBox.SelectedIndex = (int)_settings.DailyRestartWithPlayers;
@@ -95,13 +99,28 @@ public sealed partial class MainForm
             _main.AutoStartAll = all;
             SaveSettings();
         }
-        var mixed = with > 0 && !all;
         var showing = _showingInstance;
         _showingInstance = true;
         _crashRestartBox.Checked = all;
         _showingInstance = showing;
-        _crashRestartBox.Enabled = !mixed;
-        _autoStartNote.Visible = _autoStartButton.Visible = mixed;
+        _crashRestartBox.Enabled = true; // some with it and some without, from an older version: the switch sets them all
+        _autoStartNote.Visible = _autoStartButton.Visible = false;
+    }
+
+    private void SetStartOnLaunch(bool on)
+    {
+        if (_showingInstance || _settings.StartOnLaunch == on) return;
+        _settings.StartOnLaunch = on;
+        SaveSettings();
+        if (Here == Open && _launchStartBox.Checked != on) // changed in Server Actions: the switch on the page follows
+        {
+            _showingInstance = true;
+            try { _launchStartBox.Checked = on; }
+            finally { _showingInstance = false; }
+        }
+        RefreshInstances(); // the card of the instance shows it
+        Log(on ? "Auto Start Instance on BDS Manager Launch is on for this instance: its server is started each time BDS Manager is opened."
+            : "Auto Start Instance on BDS Manager Launch is off for this instance: its server is not started when BDS Manager is opened by hand.");
     }
 
     private void SetAutoStartOfAll(bool on)

@@ -6,12 +6,13 @@ namespace BdsManager;
 /// <param name="Players">"2/10" while the server is up.</param>
 /// <param name="Update">The newer version there is for it, or null.</param>
 /// <param name="AutoStart">It starts again after a crash, and when BDS Manager starts with Windows.</param>
+/// <param name="StartOnLaunch">"Auto Start Instance on BDS Manager Launch" is on for it: what the card shows as Auto start.</param>
 /// <param name="CanRestart">BDS Manager runs it, and it is up.</param>
 /// <param name="Restarting">Restart was clicked, and it isn't up again yet: the button stays where it is, greyed out.</param>
 /// <param name="UpToDate">It is known to have the latest version.</param>
 internal sealed record InstanceInfo(Instance Instance, string Name, Color Colour, string Tags, string World, InstancePorts Ports, string State, Color StateColour,
     bool Running, bool CanStart, bool CanStop, int? Process, string? Players, bool IsOpen, string? Version,
-    string? Update = null, bool UpToDate = false, bool CanUpdate = false, bool AutoStart = false, bool CanRestart = false, bool Restarting = false, bool Starting = false)
+    string? Update = null, bool UpToDate = false, bool CanUpdate = false, bool AutoStart = false, bool CanRestart = false, bool Restarting = false, bool Starting = false, bool StartOnLaunch = false)
 {
     public string Tcp => $"{Ports.Tcp}";
     public string Udp => Ports.Udp is not { } udp ? "—" : Ports.Local is { } local && local != udp ? $"{udp} → {local}" : $"{udp}";
@@ -552,7 +553,7 @@ internal sealed partial class InstanceCard : Control
         var columns = new[]
         {
             (T("Status"), info.State, info.StateColour, 30), (T("Players"), info.Running ? Or(info.Players) : "—", Ore.Text, 10), (T("World"), info.World, Ore.Text, 24),
-            (T("Version"), Or(info.Version), Ore.Text, 12), (T("Auto start"), info.AutoStart ? T("On") : T("Off"), info.AutoStart ? Ore.Green : Ore.Muted, 8),
+            (T("Version"), Or(info.Version), Ore.Text, 12), (T("Auto start"), info.StartOnLaunch ? T("On") : T("Off"), info.StartOnLaunch ? Ore.Green : Ore.Muted, 8),
             ("TCP", info.Tcp, Ore.Text, 6), ("UDP", info.Udp, Ore.Text, 10),
         };
         var widths = ColumnWidths([.. columns.Select(c => (Math.Max(WidthOf(c.Item1, Ore.Label), WidthOf(c.Item2, Ore.BodyBold)) + U(12), c.Item4))], edge - x);

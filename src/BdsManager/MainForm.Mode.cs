@@ -17,6 +17,7 @@ public sealed partial class MainForm
         var name = SingleMode ? T("Single-Instance Mode") : T("Multi-Instance Mode");
         _modeButton.AccessibleName = T("BDS Mode") + ": " + name;
         _modeTip.SetToolTip(_modeButton, name + "\n" + T("Click to switch between Single-Instance Mode and Multi-Instance Mode."));
+        _stopAndQuitButton.Text = SingleMode ? T("Stop Server and Quit") : T("Stop Servers and Quit"); // one server, or several
         if (_instanceManagerSection is { } manager) manager.Visible = !SingleMode;
         if (_adaptersSection is { } adapters) adapters.Visible = !SingleMode;
     }

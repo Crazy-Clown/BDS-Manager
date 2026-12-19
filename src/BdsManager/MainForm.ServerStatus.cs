@@ -275,7 +275,7 @@ public sealed partial class MainForm
         PromptPlayers? players = null;
         var several = runs.Count > 1;
         var listed = InstanceNames(runs);
-        var quit = new TaskDialogButton(running ? T("Stop Servers and Quit") : T("Quit"));
+        var quit = new TaskDialogButton(running ? SingleMode ? T("Stop Server and Quit") : T("Stop Servers and Quit") : T("Quit"));
         var page = new TaskDialogPage
         {
             Caption = T("BDS Manager: stop server and quit"),
