@@ -584,6 +584,13 @@ public static class AddonPacks
         }
     }
 
+    /// <summary>What <see cref="Import"/> counts its progress in for these packs of the file: each pack's bytes, extracted and then copied.</summary>
+    public static long ImportSize(string archivePath, IReadOnlyList<PackImport> picks)
+    {
+        using var zip = ZipFile.OpenRead(archivePath);
+        return picks.Sum(p => PackSize(zip, p.Pack)) * 2;
+    }
+
     /// <summary>How many bytes the pack's files take once extracted.</summary>
     private static long PackSize(ZipArchive outer, ArchivePack pack) =>
         WithPackArchive(outer, pack, zip => PackEntries(zip, pack).Where(e => !e.Relative.EndsWith('/')).Sum(e => e.Entry.Length));

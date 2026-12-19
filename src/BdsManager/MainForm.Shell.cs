@@ -54,6 +54,11 @@ public sealed partial class MainForm
         _header.Layout += (_, _) => _backupNotice.Location = new Point(
             LogicalToDeviceUnits(14) + (_appUpdateNotice.Visible ? _appUpdateNotice.Width + LogicalToDeviceUnits(10) : 0), // after the notice about a new BDS Manager
             (_header.Height - LogicalToDeviceUnits(6) - _backupNotice.Height) / 2);
+        // An import in the background is in the same place, or after the backups while those run too.
+        _header.Controls.Add(_importNotice);
+        _header.Layout += (_, _) => _importNotice.Location = new Point(
+            _backupNotice.Visible ? _backupNotice.Right + LogicalToDeviceUnits(10) : _backupNotice.Left,
+            (_header.Height - LogicalToDeviceUnits(6) - _importNotice.Height) / 2);
 
         // The language is at the right of the header. The notice about a new BDS Manager is in the top left corner, clear of the page's title.
         _header.Controls.Add(_languageButton);

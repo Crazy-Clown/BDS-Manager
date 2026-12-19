@@ -7,7 +7,8 @@ namespace BdsManager;
 /// </summary>
 public sealed class BackupProgressForm : OreForm, IProgress<BackupProgress>
 {
-    private readonly Label _step = new() { AutoSize = true, Font = Ore.Heading };
+    // Long steps ("Copying "…" to the server's resource_packs folder") wrap at the width of the window instead of widening it.
+    private readonly Label _step = new() { AutoSize = true, Font = Ore.Heading, MaximumSize = new Size(480, 0), UseMnemonic = false };
     private readonly Label _note = new()
     {
         AutoSize = true,
@@ -18,16 +19,23 @@ public sealed class BackupProgressForm : OreForm, IProgress<BackupProgress>
     private readonly OreProgressBar _bar = new() { Size = new Size(480, 22), Style = ProgressBarStyle.Marquee };
     private readonly Label _counter = new() { AutoSize = true };
     private readonly Label _file = new() { AutoSize = false, AutoEllipsis = true, Size = new Size(480, 20), ForeColor = Ore.Muted };
-    private readonly OreButton _cancel = new() { Text = T("Cancel"), AutoSize = true, Anchor = AnchorStyles.Right };
+    private readonly OreButton _cancel = new() { Text = T("Cancel"), AutoSize = true };
+    private readonly OreButton _background = new() { Text = T("Run in Background"), AutoSize = true };
     private readonly System.Windows.Forms.Timer _timer = new() { Interval = 80 };
     private readonly Action<BackupProgress>? _mirror;
     private readonly object _gate = new();
     private BackupProgress? _latest;
+
+    /// <summary>The last progress shown: for the notice at the top of the main window while it runs in the background.</summary>
+    public BackupProgress? Shown { get; private set; }
+
+    /// <summary>"Run in Background" was clicked: the window has hidden itself.</summary>
+    public event Action? RanInBackground;
     private bool _allowClose;
 
     /// <summary>A progress window for other work (such as importing add-ons). Without <paramref name="cancel"/> there is no Cancel button.</summary>
     public BackupProgressForm(string title, string firstStep, string note, Icon icon, Action? cancel, Action<BackupProgress>? mirror = null,
-        (string Name, Color Colour)? instance = null, string[]? picture = null)
+        (string Name, Color Colour)? instance = null, string[]? picture = null, bool canRunInBackground = false)
     {
         _mirror = mirror;
         SuspendLayout();
@@ -47,13 +55,21 @@ public sealed class BackupProgressForm : OreForm, IProgress<BackupProgress>
         var layout = new TableLayoutPanel { AutoSize = true, ColumnCount = 1, Padding = new Padding(16, 14, 16, 12) };
         _note.Text = note;
         _step.Text = firstStep;
+        // With steps that can take two lines, two are kept free from the start, so the window doesn't grow and shrink as they change.
+        if (canRunInBackground) _step.MinimumSize = new Size(0, TextRenderer.MeasureText("Ag\nAg", _step.Font).Height);
         if (instance is { } about) layout.Controls.Add(new InstanceMark(about.Name, about.Colour) { Size = new Size(480, InstanceMark.MarkHeight), Margin = new Padding(3, 0, 3, 10) });
         layout.Controls.Add(_step);
         layout.Controls.Add(_note);
         layout.Controls.Add(_bar);
         layout.Controls.Add(_counter);
         layout.Controls.Add(_file);
-        if (cancel != null) layout.Controls.Add(_cancel);
+        if (cancel != null || canRunInBackground)
+        {
+            var buttons = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = false, Anchor = AnchorStyles.Right, Margin = Padding.Empty };
+            if (canRunInBackground) buttons.Controls.Add(_background);
+            if (cancel != null) buttons.Controls.Add(_cancel);
+            layout.Controls.Add(buttons);
+        }
         Controls.Add(layout);
         ResumeLayout(performLayout: true);
         if (instance == null) TitleStrip.OnTopOf(this, picture ?? OreIcons.Backups);
@@ -63,6 +79,11 @@ public sealed class BackupProgressForm : OreForm, IProgress<BackupProgress>
             _cancel.Enabled = false;
             _step.Text = T("Cancelling…");
             cancel?.Invoke();
+        };
+        _background.Click += (_, _) =>
+        {
+            Hide();
+            RanInBackground?.Invoke();
         };
         _timer.Tick += (_, _) => Flush();
         _timer.Start();
@@ -78,6 +99,7 @@ public sealed class BackupProgressForm : OreForm, IProgress<BackupProgress>
         BackupProgress? value;
         lock (_gate) { value = _latest; _latest = null; }
         if (value is not { } progress || !_cancel.Enabled) return;
+        Shown = progress;
         _step.Text = progress.Step + "…";
         if (progress.Total > 0)
         {

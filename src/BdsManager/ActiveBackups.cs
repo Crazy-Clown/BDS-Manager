@@ -241,6 +241,21 @@ internal sealed class BackupNotice : Button
         Invalidate();
     }
 
+    /// <summary>The same notice for other work that runs in the background, such as an import of add-ons. Without a colour it is hidden.</summary>
+    public void ShowWork(Color? colour, string text, int percent)
+    {
+        if (colour is { } shown)
+        {
+            _colours = [shown];
+            _percent = Math.Clamp(percent, 0, 100);
+            Text = $"{text}  {_percent}%";
+            var width = TextRenderer.MeasureText(Text, Font, Size.Empty, TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix).Width;
+            Size = new Size(Math.Min(U(340), U(10) + U(20) + width + U(16)), U(36));
+        }
+        Visible = colour != null;
+        Invalidate();
+    }
+
     protected override void OnPaint(PaintEventArgs e)
     {
         var g = e.Graphics;

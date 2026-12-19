@@ -13,7 +13,9 @@ public sealed partial class MainForm
     private readonly Label _addonWorldLabel = new() { AutoSize = true, Anchor = AnchorStyles.Left | AnchorStyles.Right, Margin = new Padding(3, 3, 3, 3) };
     private readonly PackListUi _resourcePackUi = new(PackKind.Resource);
     private readonly PackListUi _behaviorPackUi = new(PackKind.Behavior);
-    private List<ArchivePack>? _addonPacks; // what the chosen file holds
+    private List<AddonFile> _addonFiles = []; // the chosen files, and what each holds
+
+    private sealed record AddonFile(string Path, List<ArchivePack> Packs);
 
     /// <summary>A world's resource or behavior packs: the list (top loads first, ticked = enabled) and its buttons.</summary>
     private sealed class PackListUi
@@ -246,7 +248,7 @@ public sealed partial class MainForm
         ShowAddonWorld();
 
         foreach (var ui in new[] { _resourcePackUi, _behaviorPackUi }) FillPackList(ui, world);
-        _addonImportButton.Enabled = !_busy && world != null && _addonPacks is { Count: > 0 };
+        _addonImportButton.Enabled = !_busy && world != null && _addonFiles.Count > 0;
         _addonBrowseButton.Enabled = !_busy;
     }
 
@@ -374,46 +376,57 @@ public sealed partial class MainForm
     {
         using var dialog = new OpenFileDialog
         {
-            Title = T("Choose a resource or behavior pack"),
+            Title = T("Choose resource or behavior packs"),
             Filter = T("Minecraft add-ons (*.mcaddon;*.mcpack;*.zip)|*.mcaddon;*.mcpack;*.zip|All files (*.*)|*.*"),
-            Multiselect = false,
+            Multiselect = true, // several add-ons are imported in one go
             CheckFileExists = true,
         };
-        if (_addonFileBox.Text is { Length: > 0 } current && File.Exists(current))
+        if (_addonFiles.FirstOrDefault()?.Path is { } current && File.Exists(current))
             dialog.InitialDirectory = Path.GetDirectoryName(current);
         if (dialog.ShowDialog(this) != DialogResult.OK) return;
-        ChooseAddonFile(dialog.FileName);
+        ChooseAddonFiles(dialog.FileNames);
     }
 
-    /// <summary>Reads what the file holds and shows it, so it can be checked before importing.</summary>
-    private void ChooseAddonFile(string path)
+    private static string PackText(ArchivePack p) =>
+        $"{p.Manifest.KindText} \"{p.Manifest.Name}\" {p.Manifest.VersionText}" +
+        (p.Manifest.Subpacks.Count > 0 ? T($" ({p.Manifest.Subpacks.Count} subpacks)") : "");
+
+    /// <summary>Reads what the files hold and shows it, so it can be checked before importing.</summary>
+    private void ChooseAddonFiles(IReadOnlyList<string> paths)
     {
-        _addonFileBox.Text = path;
-        _addonPacks = null;
-        try
+        _addonFiles = [];
+        var lines = new List<string>();
+        var problems = new List<string>();
+        foreach (var path in paths)
         {
-            _addonPacks = AddonPacks.Inspect(path);
-            _addonPreview.ForeColor = Ore.Text;
-            _addonPreview.Text = T("Contains: ") +
-                                 string.Join("; ", _addonPacks.Select(p =>
-                $"{p.Manifest.KindText} \"{p.Manifest.Name}\" {p.Manifest.VersionText}" +
-                (p.Manifest.Subpacks.Count > 0 ? T($" ({p.Manifest.Subpacks.Count} subpacks)") : "")));
+            try
+            {
+                var packs = AddonPacks.Inspect(path);
+                _addonFiles.Add(new AddonFile(path, packs));
+                var contains = string.Join("; ", packs.Select(PackText));
+                lines.Add(paths.Count == 1 ? T("Contains: ") + contains : $"{Path.GetFileName(path)}: {contains}");
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+            {
+                problems.Add(paths.Count == 1 ? T($"This file can't be imported: {ex.Message}") : T($"{Path.GetFileName(path)} can't be imported: {ex.Message}"));
+            }
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
-        {
-            _addonPreview.ForeColor = Ore.Red;
-            _addonPreview.Text = T($"This file can't be imported: {ex.Message}");
-        }
+        _addonFileBox.Text = paths.Count == 1 ? paths[0] : T($"{paths.Count} files: {string.Join(", ", paths.Select(Path.GetFileName))}");
+        _addonPreview.ForeColor = problems.Count == 0 ? Ore.Text : lines.Count == 0 ? Ore.Red : Ore.Orange;
+        _addonPreview.Text = string.Join("\n", lines.Concat(problems));
         RefreshAddons();
     }
 
+    /// <summary>The name of what is imported, for titles and the log: the file, or how many files.</summary>
+    private static string FilesText(IReadOnlyList<AddonFile> files) =>
+        files.Count == 1 ? Path.GetFileName(files[0].Path) : T($"{files.Count} add-on files");
+
     private async Task ImportAddonAsync()
     {
-        if (_busy || _addonPacks is not { Count: > 0 } packs || ServerDirectory is not { } dir) return;
-        var file = _addonFileBox.Text;
-        if (!File.Exists(file))
+        if (_busy || _addonFiles is not { Count: > 0 } files || ServerDirectory is not { } dir) return;
+        if (files.FirstOrDefault(f => !File.Exists(f.Path)) is { } gone)
         {
-            Info(T("The add-on file is no longer there. Choose it again with Browse…."));
+            Info(T($"{Path.GetFileName(gone.Path)} is no longer there. Choose the files again with Browse…."));
             return;
         }
         if (ActiveWorldFolder() is not { } world || ActiveWorldName() is not { } worldName)
@@ -421,9 +434,18 @@ public sealed partial class MainForm
             Info(T("The active world doesn't exist yet. Start the server once to create it, then import the add-on."));
             return;
         }
+        var what = FilesText(files);
+
+        // Every pack of every file. A pack that is in more than one file (the same UUID) is imported once, at its highest version.
+        var all = files.SelectMany(f => f.Packs.Select(p => (File: f.Path, Pack: p))).ToList();
+        var once = all.GroupBy(i => i.Pack.Manifest.Uuid, StringComparer.OrdinalIgnoreCase)
+            .Select(g => g.Aggregate((a, b) => AddonPacks.CompareVersions(b.Pack.Manifest.Version, a.Pack.Manifest.Version) > 0 ? b : a))
+            .ToList();
+        var doubles = all.Except(once).ToList();
+        var packs = once.Select(i => i.Pack).ToList();
 
         // What each pack needs: a pack the world already has at this version (or newer) is skipped.
-        var plans = new Dictionary<ArchivePack, ImportPlan>();
+        var plans = new Dictionary<ArchivePack, ImportPlan>(ReferenceEqualityComparer.Instance);
         try
         {
             foreach (var pack in packs) plans[pack] = AddonPacks.PlanImport(world, pack.Manifest);
@@ -456,6 +478,11 @@ public sealed partial class MainForm
                 line += T($"\n   Needs Minecraft {engine} or newer; this server is {InstalledText}.");
             lines.Add(line);
         }
+        foreach (var (_, pack) in doubles)
+        {
+            var kept = once.First(o => o.Pack.Manifest.Uuid.Equals(pack.Manifest.Uuid, StringComparison.OrdinalIgnoreCase));
+            lines.Add($"• {pack.Manifest.KindText}: \"{pack.Manifest.Name}\" {pack.Manifest.VersionText}" + T($"  (in more than one file: imported once, from {Path.GetFileName(kept.File)})"));
+        }
         if (toImport.Count > 0)
         {
             var import = new TaskDialogButton(T("Import"));
@@ -473,8 +500,8 @@ public sealed partial class MainForm
         }
         else if (!skipped.Any(p => p.Manifest.Subpacks.Count > 1))
         {
-            Info(T($"Everything in {Path.GetFileName(file)} is already in \"{worldName}\", so nothing was imported.\n\n") + string.Join("\n", lines));
-            Log($"{Path.GetFileName(file)}: already in \"{worldName}\"; nothing imported.");
+            Info(T($"Everything in {what} is already in \"{worldName}\", so nothing was imported.\n\n") + string.Join("\n", lines));
+            Log($"{what}: already in \"{worldName}\"; nothing imported.");
             return;
         }
 
@@ -504,7 +531,7 @@ public sealed partial class MainForm
         if (picks.Count == 0)
         {
             RefreshAddons();
-            Info(T($"Everything in {Path.GetFileName(file)} is already in \"{worldName}\", so nothing was imported.") +
+            Info(T($"Everything in {what} is already in \"{worldName}\", so nothing was imported.") +
                  (subpackChanges.Count > 0
                      ? T("\n\nSubpack changed:\n") +
                        string.Join("\n", subpackChanges.Select(c => $"• \"{c.Manifest.Name}\": {SubpackName(c.Manifest, c.New)}")) +
@@ -513,19 +540,45 @@ public sealed partial class MainForm
             return;
         }
 
+        // The packs to import, file by file: each file is imported on its own, one after the other.
+        var byFile = once.Where(o => picks.Any(p => ReferenceEquals(p.Pack, o.Pack)))
+            .GroupBy(o => o.File)
+            .Select(g => (File: g.Key, Picks: g.Select(o => picks.First(p => ReferenceEquals(p.Pack, o.Pack))).ToList()))
+            .ToList();
+
         SetBusy(true, "Import add-on");
-        Log($"Importing {Path.GetFileName(file)}…");
-        List<ImportedPack>? imported = null;
+        Log($"Importing {what}…");
+        var imported = new List<ImportedPack>();
+        var doneFiles = new List<string>();
         Exception? failure = null;
+        string? failedFile = null;
         var cancelled = false;
         using var cancel = new CancellationTokenSource();
-        var window = ShowAddonProgress(T($"Importing {Path.GetFileName(file)}"), T("Reading the add-on…"),
+        var window = ShowAddonProgress(T($"Importing {what}"), T("Reading the add-on…"),
             T($"Into the world \"{worldName}\" and the server's pack folders. This can take a minute for a large add-on. " +
               $"Cancel stops it and removes what was copied so far."),
-            cancel.Cancel);
+            cancel.Cancel, canRunInBackground: true);
+        window.RanInBackground += () =>
+        {
+            Log($"Importing {what} goes on in the background. Click the notice at the top of the window to see it again.");
+            FollowImport(window, what);
+        };
         try
         {
-            imported = await Task.Run(() => AddonPacks.Import(file, picks, world, dir, DiscardFolder, window, cancel.Token));
+            // Progress over all files together, in bytes, so the bar runs once from start to end.
+            var sizes = await Task.Run(() => byFile.Select(f => AddonPacks.ImportSize(f.File, f.Picks)).ToList());
+            var total = Math.Max(1, sizes.Sum());
+            long before = 0;
+            for (var i = 0; i < byFile.Count; i++)
+            {
+                var (file, filePicks) = byFile[i];
+                failedFile = file;
+                var progress = new OffsetProgress(window, before, total);
+                imported.AddRange(await Task.Run(() => AddonPacks.Import(file, filePicks, world, dir, DiscardFolder, progress, cancel.Token)));
+                doneFiles.Add(file);
+                before += sizes[i];
+            }
+            failedFile = null;
         }
         catch (OperationCanceledException)
         {
@@ -537,26 +590,10 @@ public sealed partial class MainForm
         }
         finally
         {
+            FollowImport(null, what);
             window.Finish();
             window.Dispose();
             SetBusy(false);
-        }
-        if (cancelled)
-        {
-            Log($"Importing {Path.GetFileName(file)} cancelled. The partly copied files were removed from \"{worldName}\" and the server's pack folders; nothing was changed.");
-            RefreshAddons();
-            Info(T($"The import of {Path.GetFileName(file)} was cancelled.\n\n" +
-                   $"The files copied so far were removed from the world folder and the server's folder, so nothing has changed.") +
-                 (subpackChanges.Count > 0 ? T(" The subpack you changed for a pack that was already in the world is kept.") : ""));
-            return;
-        }
-        if (failure == null && cancel.IsCancellationRequested)
-            Log("Cancel was clicked as the import was finishing, so it was completed.");
-        if (failure != null || imported == null)
-        {
-            Log($"Importing {Path.GetFileName(file)} failed: {failure?.Message}");
-            Error(T($"{Path.GetFileName(file)} could not be imported.\n\n{failure?.Message}"));
-            return;
         }
 
         foreach (var p in imported)
@@ -568,11 +605,35 @@ public sealed partial class MainForm
                 $" into \"{worldName}\": {Path.Combine(world, kindFolder, p.FolderName)}, listed in {AddonPacks.ListFileName(p.Manifest.Kind)}, " +
                 $"copied to {Path.Combine(dir, kindFolder)}.");
         }
-        _addonPacks = null;
-        _addonFileBox.Text = "";
-        _addonPreview.ForeColor = Ore.Text;
-        _addonPreview.Text = T("Choose a .mcaddon, .mcpack or .zip file, then click Import.");
-        RefreshAddons();
+        // What was imported before a cancel or a failure in a later file stays imported.
+        var already = imported.Count > 0
+            ? T("\n\nThese files were imported before that, and stay in the world:\n") + string.Join("\n", doneFiles.Select(f => "• " + Path.GetFileName(f)))
+            : "";
+        if (cancelled)
+        {
+            var current = failedFile != null ? Path.GetFileName(failedFile) : what;
+            Log($"Importing {current} cancelled. The partly copied files were removed from \"{worldName}\" and the server's pack folders." +
+                (doneFiles.Count > 0 ? $" Imported before that: {string.Join(", ", doneFiles.Select(Path.GetFileName))}." : " Nothing was changed."));
+            ResetAddonChoice(imported.Count > 0);
+            Info((imported.Count == 0
+                    ? T($"The import of {current} was cancelled.\n\n" +
+                        $"The files copied so far were removed from the world folder and the server's folder, so nothing has changed.")
+                    : T($"The import of {current} was cancelled. Its files copied so far were removed from the world folder and the server's folder.")) +
+                 (subpackChanges.Count > 0 ? T(" The subpack you changed for a pack that was already in the world is kept.") : "") + already);
+            return;
+        }
+        if (failure == null && cancel.IsCancellationRequested)
+            Log("Cancel was clicked as the import was finishing, so it was completed.");
+        if (failure != null)
+        {
+            var current = failedFile != null ? Path.GetFileName(failedFile) : what;
+            Log($"Importing {current} failed: {failure.Message}");
+            ResetAddonChoice(imported.Count > 0);
+            Error(T($"{current} could not be imported.\n\n{failure.Message}") + already);
+            return;
+        }
+
+        ResetAddonChoice(true);
         Info(T($"Imported into \"{worldName}\":\n") +
              string.Join("\n", imported.Select(p => $"• {p.Manifest.KindText}: \"{p.Manifest.Name}\" {p.Manifest.VersionText}" +
                                                     (p.Replaced ? T(" (updated)") : ""))) +
@@ -583,6 +644,71 @@ public sealed partial class MainForm
                  : "") +
              T("\n\nNew packs are added at the bottom of their list. Use Move Up and Move Down to change the load order.") +
              (ServerIsRunning ? T("\n\nThe server is running: restart it to load the packs.") : ""));
+    }
+
+    /// <summary>After an import: the files are chosen again from scratch if anything was imported, and the lists show the new packs.</summary>
+    private void ResetAddonChoice(bool clear)
+    {
+        if (clear)
+        {
+            _addonFiles = [];
+            _addonFileBox.Text = "";
+            _addonPreview.ForeColor = Ore.Text;
+            _addonPreview.Text = T("Choose a .mcaddon, .mcpack or .zip file, then click Import.");
+        }
+        RefreshAddons();
+    }
+
+    /// <summary>The progress of one file, as part of all the files: what came before it is added.</summary>
+    private sealed class OffsetProgress(IProgress<BackupProgress> target, long before, long total) : IProgress<BackupProgress>
+    {
+        public void Report(BackupProgress value) => target.Report(new BackupProgress(value.Step, before + value.Done, total, value.File));
+    }
+
+    // ───────────────────────────── An import in the background ─────────────────────────────
+
+    private readonly BackupNotice _importNotice = new() { AccessibleDescription = T("Show the import") };
+    private readonly System.Windows.Forms.Timer _importTimer = new() { Interval = 150 };
+    private BackupProgressForm? _importWindow;
+    private string _importWhat = "";
+
+    /// <summary>
+    /// While an import runs in the background its notice is at the top of the window, where the one of the backups is,
+    /// with its progress. Clicking it shows the import again. Null: the import has ended.
+    /// </summary>
+    private void FollowImport(BackupProgressForm? window, string what)
+    {
+        if (_importNotice.Tag == null)
+        {
+            _importNotice.Tag = true;
+            _importNotice.Click += (_, _) =>
+            {
+                if (_importWindow is not { IsDisposed: false } shown) return;
+                _importTimer.Stop();
+                _importNotice.ShowWork(null, "", 0);
+                shown.Show(this);
+                shown.Activate();
+            };
+            _importTimer.Tick += (_, _) => ShowImportNotice();
+            Disposed += (_, _) => _importTimer.Dispose();
+        }
+        _importWindow = window;
+        _importWhat = what;
+        if (window == null)
+        {
+            _importTimer.Stop();
+            _importNotice.ShowWork(null, "", 0);
+            return;
+        }
+        ShowImportNotice();
+        _importTimer.Start();
+    }
+
+    private void ShowImportNotice()
+    {
+        if (_importWindow is not { IsDisposed: false } window || window.Visible) return;
+        var percent = window.Shown is { Total: > 0 } progress ? progress.Percent : 0;
+        _importNotice.ShowWork(HereColour, T($"Importing {_importWhat}"), percent);
     }
 
     /// <summary>
@@ -857,9 +983,9 @@ public sealed partial class MainForm
 
     /// <summary>The progress window for importing or removing packs, mirrored in the status bar. Close it with Finish.</summary>
     /// <param name="cancel">Called by the window's Cancel button; without it the window has no Cancel button.</param>
-    private BackupProgressForm ShowAddonProgress(string title, string firstStep, string note, Action? cancel = null)
+    private BackupProgressForm ShowAddonProgress(string title, string firstStep, string note, Action? cancel = null, bool canRunInBackground = false)
     {
-        var window = new BackupProgressForm(title, firstStep, note, _appIcon, cancel, instance: HereMark, picture: OreIcons.Worlds);
+        var window = new BackupProgressForm(title, firstStep, note, _appIcon, cancel, instance: HereMark, picture: OreIcons.Worlds, canRunInBackground: canRunInBackground);
         window.Show(this);
         return window;
     }

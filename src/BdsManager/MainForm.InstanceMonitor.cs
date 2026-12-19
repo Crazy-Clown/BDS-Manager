@@ -105,17 +105,42 @@ public sealed partial class MainForm
 
     // ───────────────────────────── Server Actions ─────────────────────────────
 
+    /// <summary>The point is on the window but outside what is inside it: its title bar (or its frame).</summary>
+    internal static bool OnTitleBar(Rectangle window, Rectangle client, Point at) => window.Contains(at) && !client.Contains(at);
+
     private void ShowServerActions()
     {
         var popup = new ServerActionsPopup(DeviceDpi);
         popup.StartClicked += i => For(RunOf(i), () => StartServer());
         popup.StopClicked += async i => await ForAsync(RunOf(i), () => StopServerAsync());
+        popup.RestartClicked += async i => await ForAsync(RunOf(i), RestartServerAsync);
         popup.StartAllClicked += async () => await StartAllAsync();
         popup.StopAllClicked += async () => await StopAllNowAsync();
+        popup.RestartAllClicked += async () => await RestartAllAsync();
         popup.AutoStartChanged += SetAutoStart;
         popup.WindowsStartChanged += on => _windowsStartBox.Checked = on;
+        // It stays under its button when the window is moved, instead of being left behind on the screen; minimised, it closes.
+        void Follow(object? sender, EventArgs e)
+        {
+            if (!popup.Visible) return;
+            if (WindowState == FormWindowState.Minimized) { popup.Close(); return; }
+            var at = _actionsButton.PointToScreen(new Point(0, _actionsButton.Height + 2));
+            if (popup.Location != at) popup.Location = at;
+        }
+        Move += Follow;
+        Resize += Follow;
+        // A click on the window's title bar, to drag the window, leaves it open: it then moves with the window. A click
+        // anywhere else closes it as before.
+        popup.Closing += (_, e) =>
+        {
+            if (e.CloseReason is ToolStripDropDownCloseReason.AppClicked or ToolStripDropDownCloseReason.AppFocusChange
+                && OnTitleBar(Bounds, RectangleToScreen(ClientRectangle), MousePosition) && WindowState != FormWindowState.Minimized)
+                e.Cancel = true;
+        };
         popup.Closed += (_, _) =>
         {
+            Move -= Follow;
+            Resize -= Follow;
             if (_actionsPopup == popup) _actionsPopup = null;
             BeginInvoke(popup.Dispose);
         };
@@ -123,6 +148,24 @@ public sealed partial class MainForm
         popup.Show(AllInfo, _windowsStartBox.Checked);
         _actionsPopup = popup;
         popup.Show(_actionsButton, new Point(0, _actionsButton.Height + 2));
+    }
+
+    /// <summary>
+    /// Restarts every server that runs, all at the same time. Players online on any of them are asked about once, with
+    /// their names, before any server is stopped.
+    /// </summary>
+    private async Task RestartAllAsync()
+    {
+        var runs = AllInfo.Where(i => i.Running && i.Process != null && i.CanRestart).Select(i => RunOf(i.Instance)).ToList();
+        if (runs.Count == 0) return;
+        if (!ConfirmDisconnecting(runs, T("Restarting the servers")))
+        {
+            Log("Restart All was cancelled, because players are online.");
+            return;
+        }
+        var warned = OnlineOn(runs).Select(p => p.Name).ToList();
+        Log($"Restart All: restarting {runs.Count} server(s): {InstanceNames(runs)}.");
+        await Task.WhenAll(runs.Select(run => ForAsync(run, () => RestartServerAsync(warned))));
     }
 
     /// <summary>Starts every server that is stopped, one after the other, so each can check its ports against those before it.</summary>
