@@ -71,7 +71,7 @@ To produce the single small `.exe` that is released (it needs the .NET 10 Deskto
 dotnet publish src/BdsManager -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o publish
 ```
 
-With `--self-contained` instead of `--self-contained false`, .NET is put inside the `.exe`: it then runs without the runtime, but is about 117 MB instead of under 2 MB.
+With `--self-contained` instead of `--self-contained false`, .NET is put inside the `.exe`: it then runs without the runtime, but is about 117 MB instead of about 4.5 MB.
 
 Run `BDS-Manager.exe --minimized` to start it in the tray. Add `--start-server` to start the server as well; the Windows start-up switch uses both.
 
