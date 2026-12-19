@@ -144,14 +144,19 @@ public sealed partial class MainForm
     private void UseServerFolder(string? folder, string? name = null)
     {
         // What goes on in the window goes on with the instance that is opened for it.
-        var (before, moveBusy) = (Open, AtHand.Value == null && Open.Busy && Open.Backup == null);
+        var (before, moveBusy) = (Open, AtHand.Value == null && (Open.Busy && Open.Backup == null || _besideBackup));
         For(null, () =>
         {
             LogDurationChange();
             Store.Open(_main, folder, name);
             foreach (var run in _runs.Values) run.Settings = null; // those of the one open before are in its file now
             if (InstanceColours.Assign(EveryInstance)) SaveSettings();
-            if (moveBusy && Open != before) (before.Busy, Open.Busy) = (false, true);
+            if (moveBusy && Open != before)
+            {
+                if (before.Backup == null) before.Busy = false; // one that is backed up stays busy with that
+                Open.Busy = true;
+                _besideBackup = false;
+            }
             ShowInstance();
             if (folder != null) Log($"Opened the instance \"{_main.CurrentInstance?.Name}\" in {folder}");
         });
@@ -279,7 +284,7 @@ public sealed partial class MainForm
             working.Activate();
             return true;
         }
-        if (_busy || _startChecking || !ConfirmPlayerChanges()) return false;
+        if (Occupied || _startChecking || !ConfirmPlayerChanges()) return false;
         _newInstanceWindow?.Close(); // one that is still there from the last time
         FindNewInstances();
         await ReadAdaptersNowAsync();
@@ -316,7 +321,7 @@ public sealed partial class MainForm
         var after = await window.ClosedAsync();
         if (_newInstanceWindow == window) _newInstanceWindow = null;
         if (_exiting || IsDisposed) return;
-        if (after == NewInstanceWindow.After.Back && !_busy)
+        if (after == NewInstanceWindow.After.Back && !Occupied)
         {
             window.ShowChoices();
             await ShowNewInstanceAsync(window);
@@ -373,7 +378,7 @@ public sealed partial class MainForm
     /// <param name="window">That window, which shows how far it is and how it ended, instead of messages.</param>
     private async Task<bool> SetUpInstanceAsync(string folder, string name, bool preview, NetworkAdapter? adapter, bool forImport = false, InstancePlan? plan = null, NewInstanceWindow? window = null)
     {
-        if (_busy || !ConfirmPlayerChanges())
+        if (Occupied || !ConfirmPlayerChanges())
         {
             window?.Fail(T("The set-up did not finish."), canGoBack: true);
             return false;

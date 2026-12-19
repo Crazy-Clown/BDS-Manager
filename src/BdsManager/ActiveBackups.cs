@@ -13,6 +13,8 @@ internal sealed class BackupActivity(string instance, Color colour, string world
     public string Type { get; } = type;
 
     public bool Cancelling { get; private set; }
+    /// <summary>As many backups as may run at once are running: this one starts when another has ended.</summary>
+    public bool Waiting { get; set; }
     /// <summary>What it ended with; null while it runs.</summary>
     public string? Result { get; private set; }
     public DateTime Ended { get; private set; }
@@ -60,7 +62,7 @@ internal sealed class BackupCard : Control
 
     private int U(int units) => LogicalToDeviceUnits(units);
 
-    private string Step => Backup.Result ?? (Backup.Cancelling ? T("Cancelling…") : Backup.Latest is { } progress ? progress.Step + "…" : T("Starting the backup…"));
+    private string Step => Backup.Result ?? (Backup.Cancelling ? T("Cancelling…") : Backup.Waiting ? T("Waiting for another backup to finish…") : Backup.Latest is { } progress ? progress.Step + "…" : T("Starting the backup…"));
 
     private string Counter => Backup.Result == null && Backup.Latest is { Total: > 0 } progress
         ? T($"{BackupProgressForm.FormatBytes(progress.Done)} of {BackupProgressForm.FormatBytes(progress.Total)}  ·  {progress.Percent}%") : "";

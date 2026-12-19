@@ -50,6 +50,12 @@ public sealed partial class MainForm
         Text = T("While world backups are off, nothing is backed up, and the saved backups below can't be restored, imported, exported or deleted. They are all kept, with your settings, for when you turn backups on again."),
     };
     private OreSection? _strategiesSection;
+    private readonly OreComboBox _backupsAtOnceBox = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 70, AccessibleName = T("Backups at the same time") };
+    private BackupQueue? _backupQueue;
+
+    /// <summary>Every world backup goes through it, so that no more run at once than was chosen on the Backups page.</summary>
+    private BackupQueue Queue => _backupQueue ??= new BackupQueue(() => _main.BackupsAtOnce);
+
     private readonly OreCheckBox _backupNetworkBox = KeepRunningSwitch(T("Include network settings (ports, public IP, network interface)"));
 
     /// <summary>What goes into a backup of the instance at hand, if the user wants that.</summary>
@@ -96,7 +102,21 @@ public sealed partial class MainForm
         grid.Controls.Add(strategyRow);
         grid.Controls.Add(_defaultStrategyNote);
         grid.Controls.Add(networkRow);
-        _backupSettingRows.AddRange([strategyRow, _defaultStrategyNote, networkRow]);
+        var atOnceNote = new Label { Text = T("The others wait their turn."), AutoSize = true, ForeColor = Ore.Muted, UseMnemonic = false, Anchor = AnchorStyles.Left, Margin = new Padding(6, 0, 3, 0) };
+        var atOnceRow = Row(NameLabel(T("Backups at the same time:")), _backupsAtOnceBox, atOnceNote);
+        grid.Controls.Add(atOnceRow);
+        _backupSettingRows.AddRange([strategyRow, _defaultStrategyNote, networkRow, atOnceRow]);
+        for (var n = 1; n <= BackupQueue.Most; n++) _backupsAtOnceBox.Items.Add(n.ToString(System.Globalization.CultureInfo.CurrentCulture));
+        _backupsAtOnceBox.SelectedIndex = Math.Clamp(_main.BackupsAtOnce, 1, BackupQueue.Most) - 1;
+        _backupsAtOnceBox.SelectedIndexChanged += (_, _) => For(null, () =>
+        {
+            var chosen = _backupsAtOnceBox.SelectedIndex + 1;
+            if (chosen < 1 || chosen == _main.BackupsAtOnce) return;
+            _main.BackupsAtOnce = chosen;
+            SaveSettings();
+            Log(chosen == 1 ? "World backups run one at a time. Others wait their turn." : $"Up to {chosen} world backups run at the same time. Others wait their turn.");
+            Queue.Recheck(); // more may run now: those that wait and fit start
+        });
         _backupNetworkBox.Checked = _main.BackupNetworkSettings;
         _backupNetworkBox.CheckedChanged += (_, _) => For(null, () =>
         {
@@ -313,6 +333,7 @@ public sealed partial class MainForm
     {
         // Scheduled backups only run while BDS Manager is running the server; otherwise the world isn't changing.
         if (scheduled && !_server.IsRunning) return;
+        if (_leaving) return; // BDS Manager closes once the backups that run have ended
         if (StrategyHere.Off)
         {
             var strategy = StrategyHere.Name;
@@ -393,10 +414,26 @@ public sealed partial class MainForm
         string? saved = null;
         var kind = (hasFull && incremental ? T("Incremental backup") : T("Full backup")) + (scheduled ? "  ·  " + T("scheduled") : "") + (running ? "  ·  " + T("while the server runs") : "");
         var progress = AddActiveBackup(world, kind, scheduled, cancel.Cancel);
-        SetBusy(true, scheduled ? "Scheduled world backup" : "World backup");
+        SetBusy(true, scheduled ? "Scheduled world backup" : "World backup", ofBackup: true);
         Log(running ? $"Backing up \"{world}\" live…" : $"Backing up \"{world}\"…");
+        var entered = false;
         try
         {
+            // Not more at once than was chosen: it waits its turn here, before the server is asked to pause saving.
+            await Queue.EnterAsync(first: !scheduled, cancel.Token, () =>
+            {
+                progress.Waiting = true;
+                Log($"The backup of \"{world}\" waits for its turn: as many backups as may run at the same time are running.");
+                FollowBackups();
+            });
+            entered = true;
+            if (progress.Waiting)
+            {
+                progress.Waiting = false;
+                FollowBackups();
+                running = isActive && _server.IsRunning; // the server may have gone down meanwhile
+                Log(running ? $"It is the turn of the backup of \"{world}\": backing it up live…" : $"It is the turn of the backup of \"{world}\"…");
+            }
             BackupResult result;
             if (running)
             {
@@ -453,6 +490,7 @@ public sealed partial class MainForm
         }
         finally
         {
+            if (entered) Queue.Leave(); // the next one that waits starts
             EndActiveBackup(progress, saved);
             SetBusy(false);
             RefreshBackupList();
@@ -946,10 +984,10 @@ public sealed partial class MainForm
     // ───────────────────────────── Deleting ─────────────────────────────
 
     /// <summary>Deletes the selected backups (Ctrl+click and Shift+click select several) after one confirmation.</summary>
-    private void DeleteSelectedBackups()
+    private async void DeleteSelectedBackups()
     {
         var chosen = SelectedBackups;
-        if (chosen.Count == 0 || chosen.Any(b => RunOf(b.Instance).Busy)) return;
+        if (_deletingBackups || chosen.Count == 0 || chosen.Any(b => RunOf(b.Instance).Busy)) return;
         var several = AllInstances.Count > 1;
         // The ones deleted along with them are in the same folders, so each is of the same instance.
         var instances = chosen.GroupBy(b => Path.GetDirectoryName(b.Info.Path)!, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First().Instance.Name, StringComparer.OrdinalIgnoreCase);
@@ -969,8 +1007,23 @@ public sealed partial class MainForm
         string List(IReadOnlyList<WorldBackupInfo> items, int max = 8) =>
             string.Join("\n", items.Take(max).Select(Line)) + (items.Count > max ? T($"\n    …and {items.Count - max} more") : "");
 
+        // Many backups: no list of every one and of every chain, which is long to read and slow to show.
+        const int named = 5;
+        var everything = all.Count > 1 && selected.Count == _backupList.Items.Count; // every backup in the list
         var text = new System.Text.StringBuilder();
-        if (selected.Count == 1)
+        if (everything)
+        {
+            // Only the warning: nothing is named.
+        }
+        else if (all.Count > named)
+        {
+            // The full backups first, then the newest incremental ones.
+            var first = all.OrderBy(b => b.Type == BackupType.Full ? 0 : 1).ThenByDescending(b => b.Created).Take(named).ToList();
+            text.Append(T($"These {all.Count} backups are deleted:") + "\n" + string.Join("\n", first.Select(Line)) + "\n    " + T("…and others") + "\n\n");
+            if (plan.AlsoDeleted.Count > 0 || plan.FullChains.Count > 0)
+                text.Append(T("Incremental backups can't be restored without the backups they are built on, so the ones built on these are deleted too.") + "\n\n");
+        }
+        else if (selected.Count == 1)
         {
             var only = selected[0];
             if (several) text.Append(T($"Instance: {chosen[0].Instance.Name}") + "\n");
@@ -983,7 +1036,8 @@ public sealed partial class MainForm
         }
 
         // Deleting a full backup purges its incremental backups: say so plainly, for each one.
-        foreach (var (full, incrementals) in plan.FullChains)
+        var detailed = !everything && all.Count <= named;
+        foreach (var (full, incrementals) in detailed ? plan.FullChains : [])
         {
             text.Append(T($"The full backup from {full.Created:g} (\"{full.World}\") is the locked master of its backup chain. " +
                           $"Its {incrementals.Count} incremental backup(s) are rebuilt from it and can't be restored without it, " +
@@ -992,7 +1046,7 @@ public sealed partial class MainForm
         var otherDependents = plan.AlsoDeleted
             .Where(d => !plan.FullChains.Any(c => c.Incrementals.Any(i => i.Path.Equals(d.Path, StringComparison.OrdinalIgnoreCase))))
             .ToList();
-        if (otherDependents.Count > 0)
+        if (detailed && otherDependents.Count > 0)
             text.Append(T($"Later incremental backups built on the selected ones can't be restored without them, so they will also be deleted:\n" +
                           $"{List(otherDependents)}\n\n"));
 
@@ -1007,7 +1061,7 @@ public sealed partial class MainForm
         var delete = new TaskDialogButton(all.Count == 1 ? T("Delete Backup") : T($"Delete {all.Count} Backups"));
         var page = new TaskDialogPage
         {
-            Heading = plan.FullChains.Count > 0
+            Heading = everything ? T($"Delete all {all.Count} backups in the list?") : plan.FullChains.Count > 0
                 ? (selected.Count == 1
                     ? T($"Delete this full backup and its {plan.FullChains[0].Incrementals.Count} incremental backup(s)?")
                     : T($"Delete {all.Count} backups, including the incremental backups of the full backups?"))
@@ -1021,24 +1075,70 @@ public sealed partial class MainForm
         if (Prompt.Show(this, page) != delete) return;
         var bin = forGood is { Checked: false };
 
-        // Incremental backups go first and full backups last, so stopping part-way never strands an incremental backup.
-        var deleted = 0;
+        // Not on the window's own thread, so the window stays alive while many or big backups go. Their instances are busy
+        // meanwhile, so that no backup is made of a world whose backups are being deleted.
+        var runs = chosen.Select(b => RunOf(b.Instance)).Distinct().ToList();
+        _deletingBackups = true;
+        foreach (var run in runs) For(run, () => SetBusy(true, "Delete world backups"));
+        var done = new List<WorldBackupInfo>();
+        Exception? failed = null;
+        var finished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var worker = new Thread(() =>
+        {
+            try
+            {
+                // Incremental backups go first and full backups last, so stopping part-way never strands an incremental backup.
+                foreach (var item in all)
+                {
+                    WorldBackup.Unlock(item.Path); // a full backup is read-only (the locked master)
+                    RecycleBin.Delete(item.Path, isFolder: false, forGood: !bin);
+                    done.Add(item);
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or OperationCanceledException) { failed = ex; }
+            finally { finished.SetResult(); }
+        }) { IsBackground = true, Name = "Delete backups" };
+        worker.SetApartmentState(ApartmentState.STA); // the Recycle Bin is the shell's
+        worker.Start();
+
+        // Quick work shows nothing. Longer work shows the dots, with a way to carry on meanwhile.
+        StoppingWindow? window = null;
+        void CloseWindow()
+        {
+            if (window is not { } open) return;
+            window = null;
+            open.Done();
+            open.Dispose();
+        }
         try
         {
-            foreach (var item in all)
+            if (await Task.WhenAny(finished.Task, Task.Delay(300)) != finished.Task && Visible && WindowState != FormWindowState.Minimized && !IsDisposed)
             {
-                WorldBackup.Unlock(item.Path); // a full backup is read-only (the locked master)
-                RecycleBin.Delete(item.Path, isFolder: false, forGood: !bin);
-                deleted++;
-                Log($"Deleted the {TypeText(item).ToLowerInvariant()} backup of \"{item.World}\" from {item.Created:g} " +
-                    $"({(bin ? "moved to the Recycle Bin" : "for good")}): {item.Path}");
+                window = new StoppingWindow(this, _appIcon, T("Deleting Backups"),
+                    all.Count == 1 ? T("Deleting the backup.") : T($"Deleting {all.Count} backups."),
+                    T("The list of backups is updated when this is done."), T("Run in Background"));
+                window.ButtonPressed += CloseWindow;
+                window.Open();
+            }
+            await finished.Task;
+        }
+        finally
+        {
+            CloseWindow();
+            _deletingBackups = false;
+            if (!IsDisposed)
+            {
+                foreach (var item in done)
+                    Log($"Deleted the {TypeText(item).ToLowerInvariant()} backup of \"{item.World}\" from {item.Created:g} " +
+                        $"({(bin ? "moved to the Recycle Bin" : "for good")}): {item.Path}");
+                foreach (var run in runs) For(run, () => SetBusy(false));
+                if (failed != null)
+                    Error((done.Count == 0 ? T("The backup could not be deleted.") : T($"{done.Count} of {all.Count} backups were deleted, then deleting stopped.")) +
+                          $"\n\n{failed.Message}");
+                RefreshBackupList();
             }
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or OperationCanceledException)
-        {
-            Error((deleted == 0 ? T("The backup could not be deleted.") : T($"{deleted} of {all.Count} backups were deleted, then deleting stopped.")) +
-                  $"\n\n{ex.Message}");
-        }
-        RefreshBackupList();
     }
+
+    private bool _deletingBackups;
 }

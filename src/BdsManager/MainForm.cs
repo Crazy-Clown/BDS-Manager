@@ -572,12 +572,7 @@ public sealed partial class MainForm : OreForm
 
     private async Task ExitAsync()
     {
-        if (AnyBusy)
-        {
-            ShowMainWindow();
-            Info(T("Please wait for the current download or install to finish before exiting."));
-            return;
-        }
+        if (!await SettleBackupsBeforeExitAsync(T("Please wait for the current download or install to finish before exiting."))) return;
 
         if (!ConfirmPlayerChanges() || !await ConfirmNetworkChangesAsync()) return;
 
@@ -597,6 +592,72 @@ public sealed partial class MainForm : OreForm
         Close();
     }
 
+    /// <summary>BDS Manager is closing once the backups that run have ended: no other backup is started.</summary>
+    private bool _leaving;
+
+    /// <summary>
+    /// Before BDS Manager closes. Other work has to end first. With a backup running it asks: let it finish and then exit,
+    /// cancel it and exit, or stay. It waits for the backups either way, so none is cut off half-written. False to stay.
+    /// </summary>
+    private async Task<bool> SettleBackupsBeforeExitAsync(string busyText)
+    {
+        if (AnyOccupied)
+        {
+            ShowMainWindow();
+            Info(busyText);
+            return false;
+        }
+        var backups = _activeBackups.Where(b => b.Result == null).ToList();
+        if (backups.Count == 0) return !AnyBusy;
+
+        ShowMainWindow();
+        var several = backups.Count > 1;
+        var finish = new TaskDialogButton(several ? T("Finish Backups, Then Exit") : T("Finish Backup, Then Exit"));
+        var cancel = new TaskDialogButton(several ? T("Cancel Backups and Exit") : T("Cancel Backup and Exit")) { Tag = ButtonKind.Caution };
+        var page = new TaskDialogPage
+        {
+            Caption = "BDS Manager",
+            Heading = several ? T("Backups are in progress") : T("A backup is in progress"),
+            Text = string.Join("\n", backups.Select(b => $"    {b.Instance}: {b.World}")) + "\n\n" +
+                   T("BDS Manager can close once the backup has finished, or cancel it and close now. A cancelled backup is not saved."),
+            Icon = TaskDialogIcon.Warning,
+            Buttons = { finish, cancel, TaskDialogButton.Cancel },
+            DefaultButton = finish,
+        };
+        var answer = Prompt.Show(this, page, general: true);
+        if (answer != finish && answer != cancel) return false;
+        if (answer == cancel)
+        {
+            Log("Exiting: the running backups are cancelled.");
+            foreach (var backup in backups) backup.Cancel();
+        }
+        else Log("Exiting once the running backups have finished.");
+
+        _leaving = true;
+        StoppingWindow? window = null;
+        try
+        {
+            if (AnyBusy && Visible && WindowState != FormWindowState.Minimized)
+            {
+                window = new StoppingWindow(this, _appIcon, answer == cancel ? T("Cancelling the Backup") : T("Finishing the Backup"),
+                    answer == cancel ? T("Cancelling the backup.") : T("Waiting for the backup to finish."), T("BDS Manager closes when this is done."));
+                window.Open();
+            }
+            while (AnyBusy)
+            {
+                await Task.Delay(200);
+                if (IsDisposed) return false;
+            }
+        }
+        finally
+        {
+            _leaving = false;
+            window?.Done();
+            window?.Dispose();
+        }
+        return true;
+    }
+
     /// <summary>Before quitting: asks about permission and allowlist changes that aren't applied yet. False to keep BDS Manager open.</summary>
     private bool ConfirmPlayerChanges()
     {
@@ -610,7 +671,7 @@ public sealed partial class MainForm : OreForm
     /// </summary>
     private async Task StopServerAndQuitAsync()
     {
-        if (AnyBusy)
+        if (AnyOccupied)
         {
             Info(T("Please wait for the current download or install to finish before quitting."));
             return;
@@ -621,6 +682,8 @@ public sealed partial class MainForm : OreForm
             Log("Stop Servers and Quit cancelled.");
             return;
         }
+        // A backup that runs: finish it or cancel it first, or stay.
+        if (!await SettleBackupsBeforeExitAsync(T("Please wait for the current download or install to finish before quitting."))) return;
         if (warned.Count > 0) Log($"Stop Servers and Quit: disconnecting {warned.Count} player(s) online ({string.Join(", ", warned)}).");
         // The players listed were accepted already; anyone who joined while the question was open is asked about.
         if (!await StopAllAsync(T("Stopping the server and quitting BDS Manager"), warned, quitting: true)) return;
@@ -925,7 +988,8 @@ public sealed partial class MainForm : OreForm
     /// <param name="needsServer">False when it is about a new instance, so none has to be open.</param>
     private async Task RunUpdateOperationAsync(string process, Func<Task> operation, bool needsServer = true)
     {
-        if (_busy) return;
+        if (needsServer ? _busy : Occupied) return; // a new instance can be set up while the open one is backed up
+        _besideBackup = !needsServer && Here.Backup != null;
         ShowMainWindow();
         if (needsServer && ServerDirectory == null)
         {
@@ -950,6 +1014,7 @@ public sealed partial class MainForm : OreForm
         }
         finally
         {
+            _besideBackup = false;
             SetBusy(false);
         }
     }
@@ -1160,7 +1225,7 @@ public sealed partial class MainForm : OreForm
             }
         }
         _worldValue.Text = text;
-        _newWorldButton.Enabled = !_busy && PropertiesPath is { } p && File.Exists(p);
+        _newWorldButton.Enabled = !Occupied && PropertiesPath is { } p && File.Exists(p);
         RefreshWorldList();
         RefreshBackupUi();
         RefreshPlayers();
@@ -1298,9 +1363,26 @@ public sealed partial class MainForm : OreForm
     private Task<bool> StopServerAsync(string? action = null, IReadOnlyCollection<string>? alreadyWarnedAbout = null) =>
         ForAsync(Here, () => StopThisServerAsync(action, alreadyWarnedAbout));
 
+    /// <summary>
+    /// A server whose world is being backed up is not stopped, whatever asks for it: the backup reads the world from the
+    /// running server, and would be cut off or left incomplete. True if it was refused, which is said once.
+    /// </summary>
+    private bool StopRefusedForBackup(InstanceRun run)
+    {
+        if (run.Backup is not { } backup || !run.Server.IsRunning) return false;
+        Log($"The server of \"{backup.Instance}\" was not stopped: its world \"{backup.World}\" is being backed up.");
+        Info(T($"The world \"{backup.World}\" of \"{backup.Instance}\" is being backed up, so its server can't be stopped now. It can be stopped when the backup has finished."));
+        return true;
+    }
+
     private async Task<bool> StopThisServerAsync(string? action, IReadOnlyCollection<string>? alreadyWarnedAbout)
     {
         if (!_server.IsRunning) return true;
+        if (StopRefusedForBackup(Here))
+        {
+            RefreshServerState();
+            return false;
+        }
         if (!ConfirmDisconnectingPlayers(action, alreadyWarnedAbout))
         {
             Log("Stopping the server was cancelled, because players are online.");
@@ -1476,7 +1558,7 @@ public sealed partial class MainForm : OreForm
         RefreshGameRules();
         RefreshAdvanced();
         _sendButton.Enabled = _commandBox.Enabled = _commandKindButton.Enabled = _commandColourButton.Enabled = _commandToButton.Enabled = running;
-        _newInstanceButton.Enabled = !_busy && !_startChecking;
+        _newInstanceButton.Enabled = !Occupied && !_startChecking; // also while a world of the open one is backed up
         _manageInstancesButton.Enabled = !OpenBlocked;
         _resetSettingsButton.Enabled = _restoreSettingsButton.Enabled = !_busy && ServerDirectory != null;
         RefreshExeStatus();
@@ -1484,8 +1566,11 @@ public sealed partial class MainForm : OreForm
     }
 
     /// <param name="process">What it is busy with, for the log of BDS Manager itself ("Update BDS"): no instance or world names.</param>
-    private void SetBusy(bool busy, string? process = null)
+    /// <param name="ofBackup">It is the backup itself that starts or has ended.</param>
+    private void SetBusy(bool busy, string? process = null, bool ofBackup = false)
     {
+        // A backup keeps its instance busy until it ends. Other work that goes on beside it neither takes that over nor ends it.
+        if (Here.Backup != null && !ofBackup) return;
         if (Here.AppProcess is { } running && (!busy || process != null))
         {
             _appLog.End(running);

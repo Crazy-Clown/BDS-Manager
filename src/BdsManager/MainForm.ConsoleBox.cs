@@ -196,7 +196,7 @@ public sealed partial class MainForm
             Log($"{option.Id}: {problem}");
             return;
         }
-        if (PropertiesPath is not { } path || !File.Exists(path) || _busy)
+        if (PropertiesPath is not { } path || !File.Exists(path) || Occupied)
         {
             Log("The setting can't be changed right now.");
             return;

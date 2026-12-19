@@ -33,6 +33,7 @@ public sealed class AppSettings
         public DateTime? LastPublicIpCheck;
         public bool ShowPortsAtStart = true;
         public bool BackupNetworkSettings;
+        public int BackupsAtOnce = 1;
         public bool BackupsOff;
         public bool DefaultNoneMadeDefault;
         public bool? SeveralAdapters;
@@ -282,6 +283,10 @@ public sealed class AppSettings
     /// <summary>World backups also have the network settings of their instance (see <see cref="InstanceNetwork"/>), and a restore offers to bring them back. Off by default.</summary>
     [AppWide]
     public bool BackupNetworkSettings { get => _wide.BackupNetworkSettings; set => _wide.BackupNetworkSettings = value; }
+
+    /// <summary>How many world backups run at the same time, for all instances together: 1 to 3. The others wait their turn (see <see cref="BackupQueue"/>).</summary>
+    [AppWide]
+    public int BackupsAtOnce { get => _wide.BackupsAtOnce; set => _wide.BackupsAtOnce = value; }
 
     /// <summary>World backups are on, for all instances: on by default. While they are off, no backup is made by itself.</summary>
     [AppWide]

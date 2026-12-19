@@ -183,6 +183,7 @@ public sealed partial class MainForm
     private async Task<bool> StopRunsAsync(IReadOnlyList<InstanceRun> running, string action, IReadOnlyCollection<string>? alreadyWarnedAbout = null, bool quitting = false)
     {
         if (running.Count == 0) return true;
+        if (running.FirstOrDefault(r => r.Backup != null) is { } backedUp && StopRefusedForBackup(backedUp)) return false; // before anything is asked
         if (!ConfirmDisconnecting(running, action, alreadyWarnedAbout))
         {
             Log("Stopping the servers was cancelled, because players are online.");
@@ -318,7 +319,7 @@ public sealed partial class MainForm
         BuildMetricSections();
         ShowActionsButton(all);
         _actionsPopup?.Show(all, _windowsStartBox.Checked);
-        _stopAndQuitButton.Enabled = !AnyBusy;
+        _stopAndQuitButton.Enabled = !AnyOccupied; // with a backup running it asks what to do about it
     }
 
     /// <summary>

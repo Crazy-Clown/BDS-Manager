@@ -44,18 +44,44 @@ public sealed partial class MainForm
         if (answer != DialogResult.OK || dialog.Chosen is not { } chosen || chosen == now) return;
         // The instance Single-Instance Mode is to show, if it isn't the open one.
         Instance? picked = null;
-        if (chosen == BdsMode.Single && RunningRuns is { Count: > 0 } running)
+        if (chosen == BdsMode.Single)
         {
-            if (AnyBusy)
+            var running = RunningRuns;
+            if (running.Count > 0 && AnyOccupied) // a backup goes on by itself
             {
                 Info(T("Please wait for the current download, install or backup to finish first."));
                 return;
             }
-            // One of the servers that run is carried over, and stays running; the others are stopped. With a single
-            // server running there is nothing to choose: it is the one.
-            if ((running.Count == 1 ? running[0] : AskWhichToCarryOver(running, _main.CurrentInstance)) is not { } kept) return;
-            if (!await StopRunsAsync([.. RunningRuns.Where(r => r != kept)], T("Switching the BDS mode"))) return;
-            picked = kept.Instance != _main.CurrentInstance ? kept.Instance : null;
+            // Every instance that can be loaded: the ones with a server, and any whose server runs.
+            var choices = AllInstances.Where(i => Instances.HasServer(i.Folder) || running.Any(r => r.Instance == i)).ToList();
+            var target = _main.CurrentInstance;
+            if (choices.Count > 1)
+            {
+                // Which instance Single-Instance Mode loads is asked. A server that runs on it stays running; the
+                // other servers that run are stopped, and the pop-up says so, with the players who are online on them.
+                if (AskWhichToLoad(choices, running) is not { } asked) return;
+                target = asked;
+            }
+            else if (choices.Count == 1) target = choices[0];
+            var toStop = running.Where(r => r.Instance != target).ToList();
+            Log($"Switching to Single-Instance Mode: \"{target?.Name}\" is loaded ({(running.Any(r => r.Instance == target) ? "its server runs and stays running" : "its server does not run")}). "
+                + (toStop.Count > 0 ? $"Stopped first: {string.Join(", ", toStop.Select(r => r.Instance!.Name))}." : "No server is stopped."));
+            // A server whose world is being backed up can't be stopped in the middle of that.
+            if (toStop.FirstOrDefault(r => r.Backup != null) is { Instance: { } backedUp })
+            {
+                Info(T($"A world of \"{backedUp.Name}\" is being backed up, so its server can't be stopped now. Wait for the backup to finish, or carry that instance over."));
+                return;
+            }
+            // A stopped instance is loaded while servers run: stopping those is asked about. With players online the
+            // question that names them asks (below); without any, this one does.
+            if (toStop.Count > 0 && !running.Any(r => r.Instance == target) && !toStop.Any(r => r.Players.OnlineNames.Any()) && !ConfirmStoppingForSingle(target, toStop))
+            {
+                Log("Switching the BDS mode was cancelled: the running servers are left as they are.");
+                return;
+            }
+            // Asks before players are disconnected, with their names.
+            if (!await StopRunsAsync(toStop, T("Switching the BDS mode"))) return;
+            picked = target != _main.CurrentInstance ? target : null;
         }
         if (picked != null)
         {
@@ -70,15 +96,42 @@ public sealed partial class MainForm
         ApplyMode();
     }
 
-    /// <summary>Asks which of the running servers stays running in Single-Instance Mode. Null if that was cancelled.</summary>
-    /// <param name="wanted">The instance that is selected at first, if its server runs.</param>
-    private InstanceRun? AskWhichToCarryOver(IReadOnlyList<InstanceRun> running, Instance? wanted)
+    /// <summary>Asks which instance Single-Instance Mode loads. Null if that was cancelled.</summary>
+    /// <param name="running">The servers that run: they are shown as running, with their players.</param>
+    private Instance? AskWhichToLoad(IReadOnlyList<Instance> choices, IReadOnlyList<InstanceRun> running)
     {
-        var servers = running.Select(run => For(run, () => new CarryOverServer(run.Instance!.Name, InstanceColours.Of(run.Instance),
-            _loadedWorld is { Length: > 0 } loaded ? loaded : KnownProperties().GetValueOrDefault(ServerProperties.LevelName, "—"), run.Players.OnlineNames))).ToList();
-        var first = Math.Max(0, running.ToList().FindIndex(r => r.Instance == wanted));
+        var servers = choices.Select(i => For(RunOf(i), () =>
+        {
+            var runs = running.Any(r => r.Instance == i);
+            return new CarryOverServer(i.Name, InstanceColours.Of(i),
+                runs && _loadedWorld is { Length: > 0 } loaded ? loaded : KnownProperties().GetValueOrDefault(ServerProperties.LevelName, "—"),
+                runs ? Here.Players.OnlineNames : [], runs);
+        })).ToList();
+        // The open instance at first if its server runs, or else the first one that runs, or else the open one.
+        var open = choices.ToList().IndexOf(_main.CurrentInstance!);
+        var first = open >= 0 && servers[open].Running ? open : servers.FindIndex(s => s.Running) is >= 0 and var runs1 ? runs1 : Math.Max(0, open);
         using var dialog = new CarryOverDialog(servers, first, _appIcon);
-        return dialog.ShowDialog(this) == DialogResult.OK && dialog.Chosen >= 0 ? running[dialog.Chosen] : null;
+        return dialog.ShowDialog(this) == DialogResult.OK && dialog.Chosen >= 0 ? choices[dialog.Chosen] : null;
+    }
+
+    /// <summary>Asks whether the servers that Single-Instance Mode can't keep may be stopped. No players are online on them.</summary>
+    private bool ConfirmStoppingForSingle(Instance? target, IReadOnlyList<InstanceRun> toStop)
+    {
+        var loaded = target?.Name ?? "";
+        var count = toStop.Count;
+        var name = toStop[0].Instance!.Name;
+        var go = new TaskDialogButton(T("Stop and Switch")) { Tag = ButtonKind.Caution };
+        var page = new TaskDialogPage
+        {
+            Caption = "BDS Manager",
+            Heading = count == 1 ? T($"The server of \"{name}\" will be stopped") : T($"{count} servers will be stopped"),
+            Text = T($"\"{loaded}\" is loaded in Single-Instance Mode, and only its server can run there.") + "\n\n"
+                + (count == 1 ? T($"The server of \"{name}\" is running. It is stopped safely first. No players are online on it.")
+                    : T("These servers are running. They are stopped safely first. No players are online on them:") + "\n" + string.Join("\n", toStop.Select(r => "    " + r.Instance!.Name))),
+            Icon = TaskDialogIcon.Warning,
+            Buttons = { go, TaskDialogButton.Cancel },
+        };
+        return Prompt.Show(this, page, general: true) == go;
     }
 
     /// <summary>After the mode changed: every page shows what belongs to it.</summary>

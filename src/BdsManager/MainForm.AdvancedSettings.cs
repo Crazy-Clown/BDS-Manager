@@ -264,7 +264,7 @@ public sealed partial class MainForm
             _ => o.Kind == (OptionKind)(kind - 4),
         });
         var found = GameRules.Search(options, _advancedSearch.Text, o => (o.Name, o.Id, o.Description)).Select(CardOf).ToList();
-        foreach (var card in found) card.ShowValue(now, !_busy, WaitsForRestart(card.Option, now));
+        foreach (var card in found) card.ShowValue(now, !Occupied, WaitsForRestart(card.Option, now)); // they only change server.properties, also while a world is backed up
         if (_advancedList.Show(found))
         {
             FitAdvanced();
@@ -273,7 +273,7 @@ public sealed partial class MainForm
         var count = found.Count;
         _advancedCount.Text = count == 0 ? T("No settings found") : count == 1 ? T("1 setting") : T($"{count} settings");
         _advancedRefresh.Enabled = all.Count > 0;
-        _advancedReset.Enabled = !_busy && all.Any(o => o.IsChanged(now));
+        _advancedReset.Enabled = !Occupied && all.Any(o => o.IsChanged(now));
         _advancedRestart.Visible = all.Any(o => WaitsForRestart(o, now));
         _advancedRestart.Enabled = !_busy && !_startChecking && _server is { IsRunning: true, IsStopping: false };
     }
@@ -359,7 +359,7 @@ public sealed partial class MainForm
     /// <summary>Writes settings to server.properties, after copying it. Null is the default: commented out if the server's own file has it like that.</summary>
     private void ChangeAdvanced(IReadOnlyList<(ServerOption Option, string? Value)> changes)
     {
-        if (PropertiesPath is not { } path || !File.Exists(path) || _busy)
+        if (PropertiesPath is not { } path || !File.Exists(path) || Occupied)
         {
             RefreshAdvanced(); // shows it as it was
             return;

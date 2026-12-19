@@ -211,7 +211,7 @@ public sealed partial class MainForm
 
     private async Task KeepRunningAsync()
     {
-        if (_busy || _startChecking || _exiting) return; // looked at again in a moment
+        if (_busy || _startChecking || _exiting || _leaving) return; // looked at again in a moment
         var now = DateTime.Now;
         if (_server.IsRunning && BackingUpHere && Here.NextBackup is { } backup && now >= backup)
         {

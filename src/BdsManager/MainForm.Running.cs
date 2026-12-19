@@ -84,6 +84,17 @@ public sealed partial class MainForm
 
     private bool AnyBusy => _none.Busy || _runs.Values.Any(r => r.Busy);
 
+    /// <summary>
+    /// Busy with something other than a backup of one of its worlds. A backup goes on by itself, so what has nothing to do
+    /// with the world being backed up (a new instance, the window of a new world, another BDS mode) need not wait for it.
+    /// </summary>
+    private bool Occupied => Here.Busy && Here.Backup == null;
+
+    private bool AnyOccupied => _none.Busy || _runs.Values.Any(r => r.Busy && r.Backup == null);
+
+    /// <summary>A new instance is being set up while the instance that was open is backed up: the new one is the busy one once it is opened.</summary>
+    private bool _besideBackup;
+
     /// <summary>Does something for one instance, whether it is open or not. Null: for the open one.</summary>
     private static void For(InstanceRun? run, Action action)
     {

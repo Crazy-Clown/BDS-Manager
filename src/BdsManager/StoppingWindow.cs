@@ -103,13 +103,20 @@ internal sealed class StoppingWindow : OreForm
     [DllImport("user32.dll")]
     private static extern bool EnableWindow(IntPtr window, bool enable);
 
+    /// <summary>The button was pressed, where there is one: the work goes on without this window.</summary>
+    public event Action? ButtonPressed;
+
     public StoppingWindow(Form over, int servers, Icon icon)
+        : this(over, icon, T("Stopping Servers"), T("Stopping all instances and running worlds."), T("BDS Manager closes when this is done.")) { }
+
+    /// <summary>The same window for other work that takes a while, with a button if the work can go on without it.</summary>
+    public StoppingWindow(Form over, Icon icon, string title, string heading, string note, string? button = null)
     {
         _over = over;
         SuspendLayout();
         AutoScaleDimensions = new SizeF(96F, 96F);
         AutoScaleMode = AutoScaleMode.Dpi;
-        Text = T("Stopping Servers");
+        Text = title;
         Icon = icon;
         FormBorderStyle = FormBorderStyle.FixedDialog;
         ControlBox = MaximizeBox = MinimizeBox = ShowInTaskbar = false;
@@ -120,15 +127,21 @@ internal sealed class StoppingWindow : OreForm
         var stack = new TableLayoutPanel { ColumnCount = 1, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(28, 22, 28, 22) };
         stack.Controls.Add(new Label
         {
-            Text = T("Stopping all instances and running worlds."),
+            Text = heading,
             AutoSize = true, Anchor = AnchorStyles.None, Font = Ore.Heading, UseMnemonic = false, Margin = new Padding(6, 0, 6, 6),
         });
-        stack.Controls.Add(new WaveDots { Anchor = AnchorStyles.None, Margin = new Padding(6, 4, 6, 4), AccessibleName = T("Stopping Servers") });
+        stack.Controls.Add(new WaveDots { Anchor = AnchorStyles.None, Margin = new Padding(6, 4, 6, 4), AccessibleName = title });
         stack.Controls.Add(new Label
         {
-            Text = T("BDS Manager closes when this is done."),
+            Text = note,
             AutoSize = true, Anchor = AnchorStyles.None, ForeColor = Ore.Muted, UseMnemonic = false, Margin = new Padding(6, 6, 6, 0),
         });
+        if (button != null)
+        {
+            var go = new OreButton { Text = button, AutoSize = true, Anchor = AnchorStyles.None, Margin = new Padding(6, 16, 6, 0) };
+            go.Click += (_, _) => ButtonPressed?.Invoke();
+            stack.Controls.Add(go);
+        }
         Controls.Add(stack);
         ResumeLayout(performLayout: true);
     }

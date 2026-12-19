@@ -169,7 +169,7 @@ BDS Manager works in one of two modes, which you choose when it first starts and
 - **Single-Instance Mode** runs one Bedrock server. The instance bar and the BDS Instance Manager are hidden, the big button in the sidebar is a plain **Start Server** / **Stop Server**, and the Network Settings page shows the settings of that one server only.
 - **Multi-Instance Mode** runs several servers side by side, with **Server Actions**, the instance bar and the advanced network settings.
 
-Switching stops running servers safely first, with the same checks as stopping or quitting. If you have several instances and switch to Single-Instance Mode, you choose which one to use; the others are kept on disk and come back in Multi-Instance Mode.
+If you have several instances and switch to Single-Instance Mode, you choose which one to load from a list that shows each instance's world, whether its server is running and how many players are online. A server that is running on the instance you choose stays running. Any other running server is stopped safely first: you are asked before that happens, and shown the players who would be disconnected. The other instances are kept on disk and come back in Multi-Instance Mode.
 
 ### Instances
 
@@ -456,6 +456,7 @@ Choose the strategy of each instance under **World Backup Strategies**, where yo
 
 **How backups run.**
 - Backups run in a separate process (`BDS-Manager.exe --backup-worker`), so the app stays responsive. Several worlds can be backed up at the same time, one for each instance.
+- **Backups at the same time** (Backup settings) is how many world backups run at once, for all instances together: 1, 2 or 3, and 1 to begin with. A backup that comes due while that many are running waits its turn and starts by itself when another has ended; it shows "Waiting for another backup to finish…" in Active Backups and can be cancelled there. A backup you start yourself goes before the scheduled ones that wait. While a backup waits, its server is not asked to pause saving yet.
 - **Active Backups** opens when you start a backup. It shows every backup that is running, in the colour of its instance, with the world, the type, the step, a progress bar, the current file and a **Cancel** button. **Run in Background** hides it. While backups run, also scheduled ones, a notice at the top left of BDS Manager shows how far they are; click it to open the window again. You can open other instances meanwhile.
 - **Live, while BDS Manager runs the server:** the backup uses the server's own `save hold` / `save query` / `save resume` commands, so players stay online. Saving is paused only while the files the server writes (the world database and `level.dat`) are copied; the rest of the world folder is read after saving resumes. The ZIP is compressed after the server has resumed, and the log shows how long saving was paused.
 - **While the server is stopped:** the world folder is read directly.

@@ -780,23 +780,30 @@ public static partial class WorldBackup
         return note.Length == 0 ? null : note;
     }
 
-    // Backups don't change once made, so each ZIP is opened for its note only once, not whenever the list is filled.
-    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (DateTime Written, string? Note)> Notes = new(StringComparer.OrdinalIgnoreCase);
+    // Backups don't change once made, so each ZIP is opened only once, not whenever the list is filled: for its note, and
+    // for the backups it is built on, which are asked for when backups are deleted.
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (DateTime Written, string? Note, IReadOnlyList<string> Needs)> Notes = new(StringComparer.OrdinalIgnoreCase);
 
-    private static string? ReadNote(string zipPath)
+    private static string? ReadNote(string zipPath) => ReadOnce(zipPath).Note;
+
+    /// <summary>The names of the backups that this one needs to be restored, itself included. None if it can't be read.</summary>
+    internal static IReadOnlyList<string> NeededBy(string zipPath) => ReadOnce(zipPath).Needs;
+
+    private static (string? Note, IReadOnlyList<string> Needs) ReadOnce(string zipPath)
     {
         try
         {
             var written = File.GetLastWriteTimeUtc(zipPath);
-            if (Notes.TryGetValue(zipPath, out var known) && known.Written == written) return known.Note;
+            if (Notes.TryGetValue(zipPath, out var known) && known.Written == written) return (known.Note, known.Needs);
             using var zip = ZipFile.OpenRead(zipPath);
             var note = CleanNote(zip.Comment);
-            Notes[zipPath] = (written, note);
-            return note;
+            IReadOnlyList<string> needs = TryReadManifest(zip)?.RequiredArchives ?? [];
+            Notes[zipPath] = (written, note, needs);
+            return (note, needs);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
         {
-            return null; // still listed, without its note
+            return (null, []); // still listed, without its note
         }
     }
 
@@ -872,7 +879,7 @@ public static partial class WorldBackup
         var name = Path.GetFileName(backup.Path);
         return ListBackups(Path.GetDirectoryName(backup.Path)!, backup.World)
             .Where(b => b.Path != backup.Path && b.Type == BackupType.Incremental)
-            .Where(b => TryReadManifest(b.Path)?.RequiredArchives.Contains(name, StringComparer.OrdinalIgnoreCase) == true)
+            .Where(b => NeededBy(b.Path).Contains(name, StringComparer.OrdinalIgnoreCase))
             .ToList();
     }
 
@@ -889,9 +896,21 @@ public static partial class WorldBackup
         var chains = new List<(WorldBackupInfo Full, IReadOnlyList<WorldBackupInfo> Incrementals)>();
         var alsoDeleted = new List<WorldBackupInfo>();
         var alsoPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        // Each folder is listed and each incremental backup opened once, however many are selected: with many backups,
+        // asking for the dependents of each one opened every ZIP again for every selected backup.
+        var folders = new Dictionary<string, List<(WorldBackupInfo Backup, IReadOnlyList<string> Needs)>>(StringComparer.OrdinalIgnoreCase);
+        List<WorldBackupInfo> Dependents(WorldBackupInfo backup)
+        {
+            var folder = Path.GetDirectoryName(backup.Path)!;
+            if (!folders.TryGetValue(folder, out var incrementals))
+                folders[folder] = incrementals = [.. ListBackups(folder, backup.World).Where(b => b.Type == BackupType.Incremental)
+                    .Select(b => (b, NeededBy(b.Path)))];
+            var name = Path.GetFileName(backup.Path);
+            return [.. incrementals.Where(i => i.Backup.Path != backup.Path && i.Needs.Contains(name, StringComparer.OrdinalIgnoreCase)).Select(i => i.Backup)];
+        }
         foreach (var backup in selected)
         {
-            var dependents = DependentsOf(backup);
+            var dependents = Dependents(backup);
             if (backup.Type == BackupType.Full && dependents.Count > 0) chains.Add((backup, dependents));
             foreach (var dependent in dependents)
                 if (!selectedPaths.Contains(dependent.Path) && alsoPaths.Add(dependent.Path))

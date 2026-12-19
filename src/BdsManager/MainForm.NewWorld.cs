@@ -10,7 +10,7 @@ public sealed partial class MainForm
     /// <param name="afterSetUp">Opened from the "server is installed" message: nothing has been played yet.</param>
     private void CreateNewWorld(bool afterSetUp = false)
     {
-        if (_busy || _startChecking) return;
+        if (Occupied || _startChecking) return; // the window can be filled in while a world is backed up
         if (ServerDirectory is not { } dir || PropertiesPath is not { } propertiesPath || !File.Exists(propertiesPath))
         {
             Info(T($"There is no {ServerProperties.FileName} in the server folder yet. Download and install the server first."));
@@ -66,6 +66,17 @@ public sealed partial class MainForm
     /// <summary>Does what was chosen in the New World window, which shows each step and what came of it.</summary>
     private async Task MakeWorldAsync(NewWorldPlan plan, NewWorldWindow window, NewWorldFacts facts)
     {
+        // A world of this instance is being backed up: the new world is made as soon as that has ended, as the server may
+        // have to be stopped for it.
+        if (Here is { Backup: { } backup } waiting)
+        {
+            window.Begin(NewWorldStage.List, T($"Waiting for the backup of \"{backup.World}\" to finish…"));
+            while (waiting.Backup != null)
+            {
+                await Task.Delay(250);
+                if (_exiting || IsDisposed || window.IsDisposed) return;
+            }
+        }
         if (_busy || _startChecking || ServerDirectory is not { } dir || PropertiesPath is not { } propertiesPath)
         {
             window.ShowChoices();
