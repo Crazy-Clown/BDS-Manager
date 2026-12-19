@@ -30,6 +30,28 @@ internal abstract class WizardWindow<TStage> : OreForm where TStage : struct, En
     /// <summary>It is being done, so the window can't be closed.</summary>
     public bool Working { get; private set; }
 
+    /// <summary>"Run in Background" is offered while it works: the window hides, and the work goes on.</summary>
+    protected bool CanRunInBackground { get; set; }
+
+    /// <summary>It was sent to the background at least once. While it is hidden, BDS Manager tells how it ends.</summary>
+    public bool InBackground { get; private set; }
+
+    /// <summary>"Run in Background" was clicked: the window has hidden itself.</summary>
+    public event Action? RanInBackground;
+
+    /// <summary>How far the work is, over all its steps.</summary>
+    public int Percent => _bar.Percent;
+
+    /// <summary>What it is doing, as its heading says: "Deleting "Survival Island"".</summary>
+    public string WorkHeading => Heading.Text;
+
+    /// <summary>It offers to start the server, now that it has ended.</summary>
+    public bool OffersStart => StartButton.Visible;
+
+    private bool _toBackground; // the dialog ends because it goes to the background, not because it was closed
+
+    private readonly OreButton _backgroundButton = new() { Text = T("Run in Background"), AutoSize = true, Visible = false };
+
     /// <summary>It ended, and well.</summary>
     public bool Succeeded { get; private set; }
 
@@ -78,11 +100,28 @@ internal abstract class WizardWindow<TStage> : OreForm where TStage : struct, En
             footer.SetColumnSpan(above[i], 2);
         }
         footer.Controls.Add(left, 0, above.Length);
-        footer.Controls.Add(Cancel, 1, above.Length);
+        // At the right: Run in Background (while it works, where it is offered), then Cancel or Close.
+        var right = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = false, Margin = Padding.Empty, Anchor = AnchorStyles.Right };
+        right.Controls.AddRange([_backgroundButton, Cancel]);
+        footer.Controls.Add(right, 1, above.Length);
         Controls.Add(_scroller);
         Controls.Add(footer);
         Intro.TextChanged += (_, _) => Intro.Visible = Intro.Text.Length > 0; // no empty line
         Cancel.Click += (_, _) => Close();
+        _backgroundButton.Click += (_, _) =>
+        {
+            if (!Working) return;
+            InBackground = true;
+            // Shown as a dialog, the dialog ends (the main window can be used again), but the window isn't disposed and
+            // the work goes on. Shown again from the notice, it is a window of its own, and only hides.
+            if (Modal)
+            {
+                _toBackground = true;
+                DialogResult = DialogResult.Cancel;
+            }
+            else Hide();
+            RanInBackground?.Invoke();
+        };
         StartButton.Click += (_, _) =>
         {
             StartWanted = true;
@@ -195,6 +234,7 @@ internal abstract class WizardWindow<TStage> : OreForm where TStage : struct, En
         _bar.Visible = true;
         ResumeLayout(performLayout: true);
         (Cancel.Text, Cancel.Enabled) = (T("Close"), false);
+        _backgroundButton.Visible = CanRunInBackground;
         _bar.Start(_steps.Count);
         _scroller.AutoScrollPosition = Point.Empty;
         FitHeight();
@@ -271,6 +311,7 @@ internal abstract class WizardWindow<TStage> : OreForm where TStage : struct, En
         Intro.Text = string.Join("\n\n", _noted.Prepend(text));
         _bar.Finish(succeeded);
         StartButton.Visible = canStart;
+        _backgroundButton.Visible = false;
         Cancel.Enabled = true;
         FitHeight();
         (canStart ? StartButton : Cancel).Focus();
@@ -286,7 +327,8 @@ internal abstract class WizardWindow<TStage> : OreForm where TStage : struct, En
 
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
-        if (Working && e.CloseReason is CloseReason.UserClosing or CloseReason.None) e.Cancel = Working;
+        if (_toBackground) _toBackground = false; // leaves the dialog; the work goes on
+        else if (Working && e.CloseReason is CloseReason.UserClosing or CloseReason.None) e.Cancel = Working;
         base.OnFormClosing(e);
     }
 

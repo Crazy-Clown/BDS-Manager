@@ -11,7 +11,17 @@ namespace BdsManager;
 /// <param name="Clash">Says which other server that runs now uses the same ports, or null.</param>
 internal sealed record NewWorldFacts(string Instance, Color Colour, string WorldsDirectory, IReadOnlyCollection<string> Taken, IReadOnlyDictionary<string, string> Values, bool Remembered,
     bool Running, bool OwnPlayers, IReadOnlyList<string> Listed, int Permitted,
-    string? Clash);
+    string? Clash)
+{
+    /// <summary>The world it is a copy of, or null for a new world.</summary>
+    public WorldCopySource? Copy { get; init; }
+}
+
+/// <summary>The world that Copy World copies.</summary>
+/// <param name="Folder">Its folder, which is copied.</param>
+/// <param name="Seed">Its seed: the copy has the same terrain, so it can't be changed.</param>
+/// <param name="InUse">The server has it open now, so it is stopped before copying, for a clean copy.</param>
+internal sealed record WorldCopySource(string Name, string Folder, string Seed, bool InUse);
 
 /// <summary>What happens with the world after it is in the list.</summary>
 internal enum NewWorldUse { ListOnly, Start }
@@ -62,10 +72,16 @@ internal sealed class NewWorldWindow : WizardWindow<NewWorldStage>
     // Load and start
     private readonly OreRadioButton _start, _listOnly = Option(T("Add the world to the list, start it later"));
 
+    private readonly SetupStep _stopStep = new(T("Stop the server"), OreIcons.Server, choices: false); // only to copy a world the server has open
     private readonly SetupStep _worldStep = new(T("World"), OreIcons.Worlds, choices: true), _playersStep = new(T("Players"), OreIcons.Players, choices: true),
         _useStep = new(T("Load and start"), OreIcons.KeepRunning, choices: true);
     private readonly OreButton _create = new() { Text = T("Create World"), OtherTexts = [T("Continue")], AutoSize = true, Kind = ButtonKind.Primary };
     private bool _building = true;
+
+    /// <summary>Copy World: the same window, filled in from the world that is copied.</summary>
+    private WorldCopySource? Copy => _facts.Copy;
+    private bool StopFirst => _facts.Copy is { InUse: true };
+    private string GoText => Copy != null ? T("Copy World") : T("Create World");
 
     /// <summary>Does what was chosen and tells this window how it goes.</summary>
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
@@ -85,13 +101,14 @@ internal sealed class NewWorldWindow : WizardWindow<NewWorldStage>
         BuildPlayers();
         BuildUse();
 
-        var where = new DeleteStatus(facts.Instance, facts.Colour, T("The world is created in this instance")) { Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, 10) };
+        _create.Text = GoText;
+        var where = new DeleteStatus(facts.Instance, facts.Colour, facts.Copy != null ? T("The copy is made in this instance") : T("The world is created in this instance")) { Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, 10) };
         where.Show([(T("Folder:"), facts.WorldsDirectory, Ore.Muted)]);
-        Build(T("New World"), icon, [_worldStep, _playersStep, _useStep], new Dictionary<NewWorldStage, SetupStep>
+        Build(facts.Copy != null ? T("Copy World") : T("New World"), icon, StopFirst ? [_stopStep, _worldStep, _playersStep, _useStep] : [_worldStep, _playersStep, _useStep], new Dictionary<NewWorldStage, SetupStep>
         {
             [NewWorldStage.List] = _worldStep,
             [NewWorldStage.Players] = _playersStep,
-            [NewWorldStage.Stop] = _useStep,
+            [NewWorldStage.Stop] = StopFirst ? _stopStep : _useStep,
             [NewWorldStage.Load] = _useStep,
             [NewWorldStage.Start] = _useStep,
         }, where, [], _create);
@@ -122,7 +139,12 @@ internal sealed class NewWorldWindow : WizardWindow<NewWorldStage>
 
     private void BuildWorld()
     {
-        _name.Text = WorldImport.FreeName(T("New World"), n => NameProblem(n) != null);
+        _name.Text = Copy is { } copy ? WorldCopies.FreeName(copy.Name, n => NameProblem(n) != null) : WorldImport.FreeName(T("New World"), n => NameProblem(n) != null);
+        if (Copy != null)
+        {
+            _seed.Text = Copy.Seed;
+            _seed.ReadOnly = true; // the copy has the terrain of the original
+        }
         _forceGameMode.Checked = On(NewWorldDialog.ForceGameMode);
         _cheats.Checked = On(NewWorldDialog.AllowCheats);
         _forcePacks.Checked = On(NewWorldDialog.ForceTexturePacks);
@@ -130,9 +152,10 @@ internal sealed class NewWorldWindow : WizardWindow<NewWorldStage>
         Choose(_difficulty, NewWorldDialog.Difficulty, "easy");
         Number(_viewDistance, NewWorldDialog.ViewDistance, 32);
         Number(_tickDistance, NewWorldDialog.TickDistance, 4);
-        if (_facts.Remembered) _worldStep.Body.Controls.Add(Note(T("The game settings start with the values of your last new world.")));
+        if (Copy != null) _worldStep.Body.Controls.Add(Note(T($"Filled in from \"{Copy.Name}\". The copy has the same terrain and seed, so the seed can't be changed.")));
+        else if (_facts.Remembered) _worldStep.Body.Controls.Add(Note(T("The game settings start with the values of your last new world.")));
         Add(_worldStep, T("World name"), _name);
-        Add(_worldStep, T("Seed"), _seed, T("Decides how the terrain is generated: a number or any text."));
+        Add(_worldStep, T("Seed"), _seed, Copy != null ? null : T("Decides how the terrain is generated: a number or any text."));
         Add(_worldStep, T("Game mode"), _gameMode);
         _worldStep.Body.Controls.Add(_forceGameMode);
         Add(_worldStep, T("Difficulty"), _difficulty);
@@ -184,7 +207,7 @@ internal sealed class NewWorldWindow : WizardWindow<NewWorldStage>
     private void BuildUse()
     {
         var body = _useStep.Body.Controls;
-        (_facts.Running || _facts.Clash != null ? _listOnly : _start).Checked = true; // a server that runs goes on, unless the user wants otherwise
+        (Copy != null || _facts.Running || _facts.Clash != null ? _listOnly : _start).Checked = true; // a copy, and a server that runs, go on as they are unless the user wants otherwise
         body.AddRange([_start, _listOnly, Note(T("Nothing changes for the server until you load the world on the Worlds page. The server creates its files the first time it starts with it."))]);
         if (_facts.Clash != null) body.Add(Note(_facts.Clash, Ore.Orange));
         foreach (var option in new[] { _start, _listOnly }) option.CheckedChanged += (_, _) => Check();
@@ -219,7 +242,10 @@ internal sealed class NewWorldWindow : WizardWindow<NewWorldStage>
     private string? NameProblem(string name)
     {
         if (WorldNames.Validate(name) is { } problem) return problem;
-        // A folder with only the pack lists of a new world that hasn't been started yet can be used again.
+        // A folder with only the pack lists of a new world that hasn't been started yet can be used again, but not to copy a world into.
+        var folder = Path.Combine(_facts.WorldsDirectory, name);
+        if (Copy != null && (Directory.Exists(folder) || File.Exists(folder)))
+            return T($"A world named \"{name}\" already exists. Choose a different name for the copy.");
         return LevelDat.IsCreated(Path.Combine(_facts.WorldsDirectory, name)) || _facts.Taken.Contains(name, StringComparer.OrdinalIgnoreCase)
             ? T($"A world named \"{name}\" already exists. Choose a different name to create a new world.") : null;
     }
@@ -241,7 +267,11 @@ internal sealed class NewWorldWindow : WizardWindow<NewWorldStage>
         if (names.Count > 0 && (_allowList.Checked || _players.Players.Count > 0)) summary += Dot + PlayerLists.NameList(names, 3);
         Tell(_playersStep, null, summary, _allowList.Checked && names.Count == 0 ? T("The allowlist is on but empty, so nobody can join yet. Add players to it.") : null);
 
-        if (Use == NewWorldUse.ListOnly) _useStep.Show(SetupState.Ready, _listOnly.Text);
+        if (StopFirst)
+            _stopStep.Show(SetupState.Warning, T($"\"{Copy!.Name}\" is open on the server, so the server is stopped before copying, for a clean copy. Players online are disconnected. The server stays stopped afterwards: start it again yourself."));
+        if (StopFirst && Use == NewWorldUse.ListOnly) _useStep.Show(SetupState.Ready, T("The copy is added to the list. The server stays stopped: start it again yourself after the copy."));
+        else if (StopFirst) _useStep.Show(SetupState.Ready, T("The copy is loaded and the server is started with it."));
+        else if (Use == NewWorldUse.ListOnly) _useStep.Show(SetupState.Ready, _listOnly.Text);
         else if (_facts.Running) _useStep.Show(SetupState.Warning, T("The world will be prepared and started. A server is currently running and players will be disconnected."));
         else _useStep.Show(_facts.Clash != null ? SetupState.Warning : SetupState.Ready, _facts.Clash ?? T("The world will be prepared and started."));
 
@@ -251,7 +281,7 @@ internal sealed class NewWorldWindow : WizardWindow<NewWorldStage>
     /// <summary>While a step is being edited the button is Continue: back to the list of all steps. Create World is there.</summary>
     private void ShowButton()
     {
-        var text = OpenStep != null ? T("Continue") : T("Create World");
+        var text = OpenStep != null ? T("Continue") : GoText;
         if (_create.Text != text) _create.Text = text;
         _create.Enabled = OpenStep != null || _worldStep.State != SetupState.Problem;
     }
@@ -274,7 +304,8 @@ internal sealed class NewWorldWindow : WizardWindow<NewWorldStage>
     {
         _building = false;
         Heading.Visible = false; // the strip on top says it
-        Intro.Text = T("Everything is filled in already. Edit what you like, then click Create World. Nothing is changed before that.");
+        Intro.Text = Copy != null ? T($"Everything is filled in from \"{Copy.Name}\". Edit what you like, then click Copy World. Nothing is changed before that.")
+            : T("Everything is filled in already. Edit what you like, then click Create World. Nothing is changed before that.");
         (_create.Visible, StartButton.Visible) = (true, false);
         Check();
         ShowSteps();
@@ -297,9 +328,10 @@ internal sealed class NewWorldWindow : WizardWindow<NewWorldStage>
     /// <summary>The steps it takes to do this.</summary>
     private IEnumerable<NewWorldStage> StagesOf(NewWorldPlan plan)
     {
+        if (StopFirst) yield return NewWorldStage.Stop; // before copying
         yield return NewWorldStage.List;
         yield return NewWorldStage.Players;
-        if (plan.Use != NewWorldUse.ListOnly && _facts.Running) yield return NewWorldStage.Stop;
+        if (!StopFirst && plan.Use != NewWorldUse.ListOnly && _facts.Running) yield return NewWorldStage.Stop;
         yield return NewWorldStage.Load; // or only to have it in the list
         if (plan.Use == NewWorldUse.Start) yield return NewWorldStage.Start;
     }
@@ -318,7 +350,8 @@ internal sealed class NewWorldWindow : WizardWindow<NewWorldStage>
         _create.Visible = false;
         Heading.Visible = true;
         var name = plan.Name;
-        ShowProgress(StagesOf(plan), T($"Creating \"{name}\""), plan.Use == NewWorldUse.ListOnly ? "" : T("This can take a minute, because the server has to run to create the world."));
+        if (Copy != null) ShowProgress(StagesOf(plan), T($"Copying \"{Copy.Name}\" to \"{name}\""), T("This can take a while for a large world."));
+        else ShowProgress(StagesOf(plan), T($"Creating \"{name}\""), plan.Use == NewWorldUse.ListOnly ? "" : T("This can take a minute, because the server has to run to create the world."));
         await Run(plan);
         if (Working) Fail(T($"\"{name}\" is not ready"), T("Something went wrong. The Console page has the details."));
     }

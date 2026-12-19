@@ -142,6 +142,7 @@ public sealed partial class MainForm
     private readonly ToolStripMenuItem _menuEditWorld = new(T("Edit World…"));
     private readonly ToolStripMenuItem _menuBackUpWorld = new(T("Backup World"));
     private readonly ToolStripMenuItem _menuDeleteWorld = new(T("Delete World…"));
+    private readonly ToolStripMenuItem _menuCopyWorld = new(T("Copy World…"));
     private readonly ToolStripMenuItem _menuImportWorld = new(T("Import World…"));
     private readonly ToolStripMenuItem _menuImportLocal = new(T("Import Local World…"));
     private readonly ToolStripMenuItem _menuImportLocalHere = new(T("Import Local World…"));
@@ -151,7 +152,7 @@ public sealed partial class MainForm
 
     private void BuildWorldMenus()
     {
-        _worldMenu.Items.AddRange([_menuStartWorld, _menuStopWorld, _menuLoadWorld, _menuOpenFolder, new ToolStripSeparator(), _menuEditWorld, _menuBackUpWorld, new ToolStripSeparator(),
+        _worldMenu.Items.AddRange([_menuStartWorld, _menuStopWorld, _menuLoadWorld, _menuOpenFolder, new ToolStripSeparator(), _menuEditWorld, _menuCopyWorld, _menuBackUpWorld, new ToolStripSeparator(),
             _menuImportHere, _menuImportLocalHere, _menuExportWorld, new ToolStripSeparator(), _menuDeleteWorld]);
         _worldListMenu.Items.AddRange([_menuNewWorld, _menuImportLocal, _menuImportWorld]);
         _menuStartWorld.Click += async (_, _) => await StartSelectedWorldAsync();
@@ -161,6 +162,7 @@ public sealed partial class MainForm
         _menuEditWorld.Click += async (_, _) => await EditActiveWorldAsync();
         _menuBackUpWorld.Click += async (_, _) => await BackUpSelectedWorldAsync();
         _menuDeleteWorld.Click += (_, _) => DeleteSelectedWorlds();
+        _menuCopyWorld.Click += (_, _) => CopySelectedWorld();
         _menuExportWorld.Click += async (_, _) => await ExportWorldAsync();
         _menuImportLocal.Click += async (_, _) => await ImportLocalWorldAsync();
         _menuImportLocalHere.Click += async (_, _) => await ImportLocalWorldAsync();
@@ -183,6 +185,8 @@ public sealed partial class MainForm
             // Edit World changes server.properties, which holds the active world's settings.
             _menuEditWorld.Enabled = !_busy && world is { Active: true };
             _menuEditWorld.ToolTipText = world is null or { Active: true } ? null : T("Only the active world can be edited. Load this world first.");
+            _menuCopyWorld.Enabled = !_busy && !Occupied && !_startChecking && world is { Exists: true };
+            _menuCopyWorld.ToolTipText = world is { Exists: false } ? T("The server hasn't created this world yet, so there is nothing to copy.") : null;
             _menuBackUpWorld.Enabled = !_busy && BackingUpHere && world is { Exists: true };
             _menuBackUpWorld.ToolTipText = world is { Exists: true } ? WhyNoBackups(null) : null;
             _menuExportWorld.Enabled = _exportWorldButton.Enabled;

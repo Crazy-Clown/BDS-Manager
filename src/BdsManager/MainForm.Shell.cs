@@ -59,6 +59,11 @@ public sealed partial class MainForm
         _header.Layout += (_, _) => _importNotice.Location = new Point(
             _backupNotice.Visible ? _backupNotice.Right + LogicalToDeviceUnits(10) : _backupNotice.Left,
             (_header.Height - LogicalToDeviceUnits(6) - _importNotice.Height) / 2);
+        // Worlds being deleted in the background: after those.
+        _header.Controls.Add(_deleteNotice);
+        _header.Layout += (_, _) => _deleteNotice.Location = new Point(
+            _importNotice.Visible ? _importNotice.Right + LogicalToDeviceUnits(10) : _backupNotice.Visible ? _backupNotice.Right + LogicalToDeviceUnits(10) : _backupNotice.Left,
+            (_header.Height - LogicalToDeviceUnits(6) - _deleteNotice.Height) / 2);
 
         // The language is at the right of the header. The notice about a new BDS Manager is in the top left corner, clear of the page's title.
         _header.Controls.Add(_languageButton);

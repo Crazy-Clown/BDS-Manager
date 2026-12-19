@@ -53,12 +53,37 @@ internal sealed class DeleteWorldWindow : WizardWindow<DeleteWorldStage>
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
     public Action<string, string>? Done { private get; init; }
 
+    /// <summary>The work has ended, done or not. While the window is hidden in the background, BDS Manager takes it from there.</summary>
+    public event Action? Ended;
+
+    /// <summary>What <see cref="Done"/> is told when everything was deleted.</summary>
+    public (string Heading, string Text) DoneText()
+    {
+        var (count, name, made) = (_facts.Worlds.Count, _facts.Worlds[0].Name, BackedUp);
+        if (count == 1)
+            return (T("World Deleted"), made > 0 ? T($"World {name} has been backed up and successfully deleted. The backup is on the Backups page.")
+                : T($"World {name} has been successfully deleted."));
+        var text = T($"{count} worlds have been successfully deleted.");
+        if (made == 1) text += " " + T("A backup was made first. It is on the Backups page.");
+        else if (made > 1) text += " " + T($"{made} backups were made first. They are on the Backups page.");
+        return (T("Worlds Deleted"), text);
+    }
+
+    /// <summary>What it is doing now, when that isn't what its heading says: the backups before deleting. Null: the heading says it.</summary>
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public string? Doing { get; set; }
+
+    /// <summary>How many backups were made before deleting, for the message at the end.</summary>
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public int BackedUp { get; set; }
+
     private bool AnyCreated => _facts.Worlds.Any(w => w.Exists);
     private int BackupCount => _facts.Worlds.Sum(w => w.Backups);
 
     public DeleteWorldWindow(DeleteWorldFacts facts, Icon icon)
     {
         _facts = facts;
+        CanRunInBackground = true; // large worlds take a while
         var count = facts.Worlds.Count;
         _delete.Text = count == 1 ? T("Delete World") : T($"Delete {count} Worlds");
         _status = new DeleteStatus(facts.Instance, facts.Colour, T("Pending")) { Dock = DockStyle.Fill, Margin = new Padding(4, 0, 4, 10) };
@@ -175,9 +200,11 @@ internal sealed class DeleteWorldWindow : WizardWindow<DeleteWorldStage>
         ShowProgress(stages, count == 1 ? T($"Deleting \"{name}\"") : T($"Deleting {count} worlds"), T("This can take a moment if the server has large worlds."));
         await Run(plan);
         if (Working) Fail(T("Not everything was deleted"), T("Something went wrong. The Console page has the details."));
-        if (!Succeeded || Done == null || IsDisposed) return;
-        if (count == 1) Done(T("World Deleted"), T($"World {name} has been successfully deleted."));
-        else Done(T("Worlds Deleted"), T($"{count} worlds have been successfully deleted."));
+        Ended?.Invoke();
+        if (!Visible || IsDisposed) return; // in the background: BDS Manager tells the user
+        if (!Succeeded || Done == null) return;
+        var (heading, text) = DoneText();
+        Done(heading, text);
         if (!StartButton.Visible) Close();
     }
 }

@@ -258,22 +258,108 @@ public sealed partial class MainForm
         var facts = new DeleteWorldFacts(HereName, run.Instance is { } instance ? InstanceColours.Of(instance) : Ore.Green,
             [.. chosen.Select(w => new DoomedWorld(w.Name, w.Exists, BackupsHere.Count(b => b.World.Equals(w.Name, StringComparison.OrdinalIgnoreCase))))],
             active?.Name, successors, mustStop, mustStop ? [.. _players.OnlineNames] : [], HasRecycleBin(dir), HasRecycleBin(BackupLocation)) { BackupsOff = !_main.BackupsOn, NoNewBackup = StrategyHere.Off };
-        DeleteWorldWindow window = null!;
-        using (window = TitleStrip.OnTopOf(new DeleteWorldWindow(facts, _appIcon) {
-            Run = plan => ForAsync(run, () => DeleteWorldsAsync(facts, plan, window, worlds, dir)),
-            Done = (heading, text) => Prompt.Show(window, new TaskDialogPage
+        TaskDialogButton? Tell(Form owner, string heading, string text, TaskDialogButton? start = null)
+        {
+            var page = new TaskDialogPage
             {
                 Caption = facts.Worlds.Count == 1 ? T("Delete World") : T("Delete Worlds"),
                 Heading = heading,
                 Text = text,
                 Icon = TaskDialogIcon.Information,
-                Buttons = { TaskDialogButton.Close },
-            }, about: (facts.Instance, facts.Colour), bold: facts.Worlds.Count == 1 ? facts.Worlds[0].Name : null),
-        }, OreIcons.Worlds))
-        {
-            window.ShowDialog(this);
-            if (window.StartWanted) StartServer(askFirewall: false);
+            };
+            if (start != null) page.Buttons.Add(start);
+            page.Buttons.Add(TaskDialogButton.Close);
+            return Prompt.Show(owner, page, about: (facts.Instance, facts.Colour), bold: facts.Worlds.Count == 1 ? facts.Worlds[0].Name : null);
         }
+        DeleteWorldWindow window = null!;
+        window = TitleStrip.OnTopOf(new DeleteWorldWindow(facts, _appIcon)
+        {
+            Run = plan => ForAsync(run, () => DeleteWorldsAsync(facts, plan, window, worlds, dir)),
+            Done = (heading, text) => Tell(window, heading, text),
+        }, OreIcons.Worlds);
+
+        // Run in Background: the window hides, and its notice is at the top of the main window until it has ended.
+        window.RanInBackground += () =>
+        {
+            Log($"{window.WorkHeading} goes on in the background. Click the notice at the top of the window to see it again.");
+            FollowDeletion(window, facts.Colour);
+        };
+        window.Ended += () =>
+        {
+            FollowDeletion(null, facts.Colour);
+            if (!window.InBackground || window.Visible) return; // the window tells it itself
+            if (window.Succeeded)
+            {
+                // Done while hidden: said over the main window, which is shown for it. The window isn't needed any more.
+                ShowMainWindow();
+                var (heading, text) = window.DoneText();
+                var start = window.OffersStart ? new TaskDialogButton(T("Start Server")) : null;
+                var answer = Tell(this, heading, text, start);
+                window.Dispose();
+                if (start != null && answer == start) StartServer(askFirewall: false);
+            }
+            else
+            {
+                ShowMainWindow();
+                window.Show(this); // what went wrong is in it; closing it ends it
+            }
+        };
+        // Shown again from the notice, it is a window of its own: closing it ends it, also when Start Server was chosen there.
+        window.FormClosed += (_, _) =>
+        {
+            if (!window.InBackground || window.Working) return; // the dialog only went to the background
+            if (window.StartWanted) StartServer(askFirewall: false);
+            BeginInvoke(window.Dispose);
+        };
+
+        window.ShowDialog(this);
+        if (window.InBackground) return; // it goes on: the notice follows it, and it ends itself
+        if (window.StartWanted) StartServer(askFirewall: false);
+        window.Dispose();
+    }
+
+    // ───────────────────────────── A deletion in the background ─────────────────────────────
+
+    private readonly BackupNotice _deleteNotice = new() { AccessibleDescription = T("Show the deletion") };
+    private readonly System.Windows.Forms.Timer _deleteTimer = new() { Interval = 150 };
+    private DeleteWorldWindow? _deleteWindow;
+    private Color _deleteColour;
+
+    /// <summary>
+    /// While worlds are deleted in the background, a notice at the top of the window shows it, where the one of the
+    /// backups is, with its progress. Clicking it shows the window again. Null: it has ended.
+    /// </summary>
+    private void FollowDeletion(DeleteWorldWindow? window, Color colour)
+    {
+        if (_deleteNotice.Tag == null)
+        {
+            _deleteNotice.Tag = true;
+            _deleteNotice.Click += (_, _) =>
+            {
+                if (_deleteWindow is not { IsDisposed: false } shown) return;
+                _deleteTimer.Stop();
+                _deleteNotice.ShowWork(null, "", 0);
+                shown.Show(this);
+                shown.Activate();
+            };
+            _deleteTimer.Tick += (_, _) => ShowDeleteNotice();
+            Disposed += (_, _) => _deleteTimer.Dispose();
+        }
+        (_deleteWindow, _deleteColour) = (window, colour);
+        if (window == null)
+        {
+            _deleteTimer.Stop();
+            _deleteNotice.ShowWork(null, "", 0);
+            return;
+        }
+        ShowDeleteNotice();
+        _deleteTimer.Start();
+    }
+
+    private void ShowDeleteNotice()
+    {
+        if (_deleteWindow is not { IsDisposed: false } window || window.Visible || !window.Working) return;
+        _deleteNotice.ShowWork(_deleteColour, window.Doing ?? window.WorkHeading, window.Percent);
     }
 
     /// <summary>Does what was chosen in the Delete World window. A world that can't be backed up isn't deleted, and keeps its earlier backups.</summary>
@@ -312,8 +398,9 @@ public sealed partial class MainForm
                 var toBackUp = facts.Worlds.Where(w => w.Exists).ToList();
                 foreach (var world in toBackUp)
                 {
-                    var (text, done) = (world.Name, toBackUp.IndexOf(world));
-                    window.Status(text);
+                    var (text, done) = (T($"Backing up \"{world.Name}\""), toBackUp.IndexOf(world));
+                    window.Doing = text; // the notice says so too, while it runs in the background
+                    window.Status(text, done * 100 / toBackUp.Count);
                     try
                     {
                         if (BackupRoot is not { } root) throw new IOException(T("Create or open an instance first (on the Server page)."));
@@ -322,6 +409,7 @@ public sealed partial class MainForm
                         var backup = await Task.Run(() => WorldBackup.BackupStoppedServer(worlds, world.Name, root, keep: int.MaxValue, progress: progress));
                         Log($"Backed up \"{world.Name}\" to {backup.ArchivePath} before deleting it.");
                         backedUp++;
+                        window.BackedUp = backedUp;
                     }
                     catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or OperationCanceledException)
                     {
@@ -332,6 +420,7 @@ public sealed partial class MainForm
                 }
                 if (problems.Count > 0) window.End(DeleteWorldStage.BackUp, T("Not all could be backed up"), SetupState.Warning);
                 else window.End(DeleteWorldStage.BackUp, NewBackups(backedUp));
+                window.Doing = null; // from here, deleting: what the heading says
             }
 
             window.Begin(DeleteWorldStage.Files);
