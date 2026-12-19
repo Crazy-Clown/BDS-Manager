@@ -11,7 +11,7 @@ namespace BdsManager;
 /// <param name="UpToDate">It is known to have the latest version.</param>
 internal sealed record InstanceInfo(Instance Instance, string Name, Color Colour, string Tags, string World, InstancePorts Ports, string State, Color StateColour,
     bool Running, bool CanStart, bool CanStop, int? Process, string? Players, bool IsOpen, string? Version,
-    string? Update = null, bool UpToDate = false, bool CanUpdate = false, bool AutoStart = false, bool CanRestart = false, bool Restarting = false)
+    string? Update = null, bool UpToDate = false, bool CanUpdate = false, bool AutoStart = false, bool CanRestart = false, bool Restarting = false, bool Starting = false)
 {
     public string Tcp => $"{Ports.Tcp}";
     public string Udp => Ports.Udp is not { } udp ? "—" : Ports.Local is { } local && local != udp ? $"{udp} → {local}" : $"{udp}";
@@ -36,6 +36,19 @@ internal sealed class InstanceCards : Panel
 
     public event Action<Instance>? StartClicked, StopClicked, RestartClicked, OpenClicked, ColourClicked, UpdateClicked, RenameClicked;
 
+    /// <summary>An instance is to go to another place in the list: with the arrows of its card, or dragged there.</summary>
+    public event Action<Instance, int>? MoveRequested;
+
+    /// <summary>How long the mouse button is held on a card before it can be dragged, so a click doesn't move it by accident.</summary>
+    internal const int HoldMilliseconds = 20;
+
+    private readonly DropLine _line = new();
+    private readonly System.Windows.Forms.Timer _hold = new() { Interval = HoldMilliseconds };
+    private InstanceCard? _held;   // the card the mouse button is down on
+    private Point _heldAt;         // where, on the screen
+    private bool _armed, _dragging;
+    private int _slot = -1;        // before which card the dragged one goes; the number of cards for after the last
+
     public InstanceCards()
     {
         DoubleBuffered = true;
@@ -44,6 +57,18 @@ internal sealed class InstanceCards : Panel
         Dock = DockStyle.Fill;
         Margin = new Padding(4);
         AccessibleName = T("Instances");
+        Controls.Add(_line);
+        _hold.Tick += (_, _) =>
+        {
+            _hold.Stop();
+            _armed = _held != null;
+        };
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) _hold.Dispose();
+        base.Dispose(disposing);
     }
 
     public void Show(IReadOnlyList<InstanceInfo> instances)
@@ -61,12 +86,14 @@ internal sealed class InstanceCards : Panel
             _cards.Clear();
             _cards.AddRange(ordered);
             for (var i = 0; i < _cards.Count; i++) _cards[i].TabIndex = i;
-            ResumeLayout(performLayout: true);
+            ResumeLayout(performLayout: false);
+            PerformLayout();   // a new order alone adds or removes nothing, so no layout is waiting
             Parent?.PerformLayout(this, nameof(PreferredSize));
         }
         for (var i = 0; i < _cards.Count; i++)
         {
             _cards[i].Alone = _cards.Count == 1;
+            (_cards[i].Sort.CanUp, _cards[i].Sort.CanDown) = (i > 0, i < _cards.Count - 1);
             _cards[i].Show(instances[i]);
         }
     }
@@ -78,13 +105,98 @@ internal sealed class InstanceCards : Panel
         card.Stop.Click += (_, _) => StopClicked?.Invoke(instance);
         card.Restart.Click += (_, _) => RestartClicked?.Invoke(instance);
         card.PageChosen += page => PageClicked?.Invoke(instance, page);
-        card.Click += (_, _) => { if (!card.IsOpen) OpenClicked?.Invoke(instance); };
+        card.Click += (_, _) => { if (!card.IsOpen && !_dragging) OpenClicked?.Invoke(instance); };
+        card.Sort.Up += () => MoveRequested?.Invoke(instance, _cards.IndexOf(card) - 1);
+        card.Sort.Down += () => MoveRequested?.Invoke(instance, _cards.IndexOf(card) + 1);
+        card.MouseDown += (_, e) => { if (e.Button == MouseButtons.Left) Hold(card, card.PointToScreen(e.Location)); };
+        card.MouseMove += (_, e) => { if (e.Button == MouseButtons.Left) DragTo(card, card.PointToScreen(e.Location)); };
+        card.MouseUp += (_, e) => { if (e.Button == MouseButtons.Left) Drop(card); };
+        card.MouseCaptureChanged += (_, _) => { if (!card.Capture && _held == card && !_dragging) Release(); };
         card.Swatch.Click += (_, _) => ColourClicked?.Invoke(instance);
         card.UpdateButton.Click += (_, _) => UpdateClicked?.Invoke(instance);
         card.RenameButton.Click += (_, _) => RenameClicked?.Invoke(instance);
         Controls.Add(card);
         return card;
     }
+
+    // ───────────────────────────── Dragging a card to another place ─────────────────────────────
+
+    /// <summary>The mouse button went down on a card: once it is held for a moment, the card can be dragged.</summary>
+    private void Hold(InstanceCard card, Point onScreen)
+    {
+        Release();
+        if (_cards.Count < 2) return;
+        (_held, _heldAt) = (card, onScreen);
+        _hold.Start();
+    }
+
+    /// <summary>The mouse moves with the button down: the line shows where the card would go.</summary>
+    internal void DragTo(InstanceCard card, Point onScreen)
+    {
+        if (_held != card || !_armed) return;
+        if (!_dragging)
+        {
+            // Not before the mouse really moves: holding it still is a click.
+            var moved = SystemInformation.DragSize;
+            if (Math.Abs(onScreen.X - _heldAt.X) < moved.Width && Math.Abs(onScreen.Y - _heldAt.Y) < moved.Height) return;
+            _dragging = true;
+            card.Cursor = Cursors.SizeAll;
+        }
+        ShowSlot(SlotAt(PointToClient(onScreen).Y));
+    }
+
+    /// <summary>Before which card a place at this height is: the cards whose middle is above it come first.</summary>
+    private int SlotAt(int y) => _cards.Count(c => c.Top + c.Height / 2 < y);
+
+    private void ShowSlot(int slot)
+    {
+        _slot = slot;
+        var from = _held == null ? -1 : _cards.IndexOf(_held);
+        // Right before or after itself is where it is already: no line.
+        if (slot < 0 || slot == from || slot == from + 1)
+        {
+            _line.Visible = false;
+            return;
+        }
+        var (thick, gap) = (LogicalToDeviceUnits(10), LogicalToDeviceUnits(Gap));
+        var y = slot == 0 ? 0 : slot >= _cards.Count ? _cards[^1].Bottom - thick : _cards[slot].Top - gap / 2 - thick / 2;
+        _line.SetBounds(0, y, ClientSize.Width, thick);
+        _line.Visible = true;
+        _line.BringToFront();
+    }
+
+    /// <summary>The mouse button is let go: the card goes where the line is.</summary>
+    private void Drop(InstanceCard card)
+    {
+        var (dragged, slot, from) = (_dragging && _held == card, _slot, _cards.IndexOf(card));
+        // The click that ends a drag opens nothing: Click comes before this, while it is still being dragged.
+        Release();
+        if (!dragged || slot < 0 || slot == from || slot == from + 1) return;
+        MoveRequested?.Invoke(card.Instance, slot > from ? slot - 1 : slot);
+    }
+
+    internal void DropNow(InstanceCard card) => Drop(card);
+
+    /// <summary>For a test: the card is held long enough to be dragged.</summary>
+    internal void HoldNow(InstanceCard card, Point onScreen)
+    {
+        Hold(card, onScreen);
+        _hold.Stop();
+        _armed = _held != null;
+    }
+
+    /// <summary>The line is where a card would go, or not shown.</summary>
+    internal (bool Shown, int Slot) LineNow => (_line.Visible, _slot);
+
+    private void Release()
+    {
+        _hold.Stop();
+        if (_held is { IsDisposed: false } card) card.Cursor = card.IsOpen ? Cursors.Default : Cursors.Hand;
+        (_held, _armed, _dragging, _slot) = (null, false, false, -1);
+        _line.Visible = false;
+    }
+
+    internal IReadOnlyList<InstanceCard> Cards => _cards;
 
     /// <summary>The square of an instance, to open the colours under.</summary>
     public Control? SwatchOf(Instance instance) => _cards.Find(c => c.Instance == instance)?.Swatch;
@@ -121,7 +233,7 @@ internal sealed partial class InstanceCard : Control
 
     /// <summary>It is the only card: there is no other instance to tell it from, so it doesn't say that it is the selected one.</summary>
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
-    public bool Alone { get; set { if (field == value) return; field = value; PerformLayout(); Invalidate(); } }
+    public bool Alone { get; set { if (field == value) return; field = value; Sort.Visible = !value; PerformLayout(); Invalidate(); } } = true;
     public ColourSwatch Swatch { get; } = new();
     public OreButton Start { get; } = new() { Text = T("Start"), AutoSize = true, Kind = ButtonKind.Primary };
     public OreButton Stop { get; } = new() { Text = T("Stop"), AutoSize = true, Kind = ButtonKind.Destructive, Visible = false };
@@ -165,13 +277,16 @@ internal sealed partial class InstanceCard : Control
     /// <summary>A pencil before the name, after the colour. It has no text, so it is as narrow in every language and takes no room from the buttons.</summary>
     public OreButton RenameButton { get; } = new() { Picture = OreIcons.Pencil, Size = new Size(28, 28) };
 
+    /// <summary>Moves it up or down in the list. Not there while it is the only card.</summary>
+    public SortButtons Sort { get; } = new() { Visible = false };
+
     public InstanceCard(Instance instance)
     {
         Instance = instance;
         SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw | ControlStyles.ContainerControl, true);
         SetStyle(ControlStyles.Selectable, false);
         AccessibleRole = AccessibleRole.Grouping;
-        Controls.AddRange([Swatch, RenameButton, UpdateButton, .. PageButtons.Select(p => p.Button), ToolsButton, Restart, Start, Stop]);
+        Controls.AddRange([Sort, Swatch, RenameButton, UpdateButton, .. PageButtons.Select(p => p.Button), ToolsButton, Restart, Start, Stop]);
         ToolsButton.Click += (_, _) => FoldPages(!Folded);
         foreach (Control control in Controls)
         {
@@ -203,12 +318,16 @@ internal sealed partial class InstanceCard : Control
         }
         ShowTools();
         RenameButton.AccessibleName = T($"Rename {name}");
+        Sort.AccessibleName = T($"Move {name} up or down");
+        _buttonTip.SetToolTip(Sort, T("Move up or down. A card can also be dragged to its place."));
         _buttonTip.SetToolTip(RenameButton, T("Rename…"));
         _buttonTip.SetToolTip(Swatch, Swatch.AccessibleName);
         _buttonTip.SetToolTip(Restart, T("Restart"));
-        Start.Visible = !info.Running;
-        Stop.Visible = info.Running;
-        Start.Enabled = info.CanStart;
+        // While it starts, Start stays where it is: grey, with the moving dots. Stop comes once the server is up.
+        Start.Visible = !info.Running || info.Starting;
+        Stop.Visible = info.Running && !info.Starting;
+        Start.Busy = info.Starting;
+        Start.Enabled = info.CanStart || info.Starting;
         Stop.Enabled = info.CanStop;
         Restart.Visible = (info.Running && info.Process != null && info.CanRestart) || info.Restarting;
         Restart.Enabled = info.CanRestart;
@@ -229,7 +348,8 @@ internal sealed partial class InstanceCard : Control
     protected override void OnLayout(LayoutEventArgs e)
     {
         base.OnLayout(e);
-        Swatch.SetBounds(U(12), U(14), U(20), U(20));
+        Sort.SetBounds(U(8), U(10), U(22), U(28));
+        Swatch.SetBounds(U(12) + SortRoom, U(14), U(20), U(20));
         // Start or Stop at the end of the first line, with the notice about an update before it.
         var start = Math.Max(Start.PreferredSize.Width, Stop.PreferredSize.Width);
         Start.SetBounds(Width - U(12) - start, U(9), start, U(32));
@@ -247,7 +367,7 @@ internal sealed partial class InstanceCard : Control
         UpdateButton.SetBounds(GroupLeft - U(10) - update, U(9), update, U(32));
         if (_info == null) return;
         // The pencil follows the colour, before the name.
-        RenameButton.SetBounds(U(38), U(10), U(28), U(28));
+        RenameButton.SetBounds(U(38) + SortRoom, U(10), U(28), U(28));
     }
 
     /// <summary>The server runs and can be started again: its button stands before Stop.</summary>
@@ -268,7 +388,10 @@ internal sealed partial class InstanceCard : Control
     }
 
     /// <summary>Where the name begins: after the colour and the pencil.</summary>
-    private int NameLeft => U(38 + 28 + 6);
+    private int NameLeft => U(38 + 28 + 6) + SortRoom;
+
+    /// <summary>The room the arrows take at the start of the first line, while there are several cards.</summary>
+    private int SortRoom => Alone ? 0 : U(22 + 6);
 
     /// <summary>The text, name and tip of Tools, for whether the page buttons are folded in.</summary>
     private void ShowTools()
@@ -505,21 +628,21 @@ internal sealed class ColourSwatch : Button
     protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); Invalidate(); }
 }
 
-/// <summary>The 16 colours in two rows, like the palette of the old Paint. It opens under a square and closes with a click.</summary>
+/// <summary>The 16 colours in two rows. It opens under a square and closes with a click.</summary>
 internal sealed class ColourPalette : ToolStripDropDown
 {
     public ColourPalette(int chosen, Action<int> choose, int dpi)
     {
         int U(int units) => units * dpi / 96;
         var panel = new Panel { BackColor = Ore.Panel, Size = new Size(U(8 * 30 + 12), U(2 * 30 + 12)), AccessibleName = T("Colours") };
-        for (var i = 0; i < InstanceColours.All.Length; i++)
+        for (var i = 0; i < InstanceColours.Shown.Length; i++)
         {
-            var colour = i;
+            var colour = InstanceColours.Shown[i];
             var swatch = new ColourSwatch
             {
-                Colour = InstanceColours.All[i],
-                Chosen = i == chosen,
-                AccessibleName = InstanceColours.NameOf(i),
+                Colour = InstanceColours.All[colour],
+                Chosen = colour == chosen,
+                AccessibleName = InstanceColours.NameOf(colour),
                 Bounds = new Rectangle(U(6 + i % 8 * 30 + 2), U(6 + i / 8 * 30 + 2), U(26), U(26)),
                 TabIndex = i,
             };

@@ -66,10 +66,11 @@ public sealed class NewInstanceWindowTests : IDisposable
     });
 
     [Fact]
-    public void The_colour_can_be_chosen_and_starts_with_one_that_is_free() => OreTests.OnUiThread(() =>
+    public void The_colour_can_be_chosen_and_the_first_instance_starts_white() => OreTests.OnUiThread(() =>
     {
         using var window = TitleStrip.OnTopOf(Window(), OreIcons.Instances);
-        Assert.Equal(InstanceColours.Next([]), window.Plan().Colour);
+        Assert.Equal(InstanceColours.Default, window.Plan().Colour);
+        Assert.Equal("White", InstanceColours.NameOf(InstanceColours.Default));
         window.Opacity = 0;
         window.Show();
         Step(window, "Instance").Edit.PerformClick();

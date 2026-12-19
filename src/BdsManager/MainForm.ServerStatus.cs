@@ -5,11 +5,49 @@ namespace BdsManager;
 public sealed partial class MainForm
 {
     private readonly Label _exeDot = new() { Text = "■", AutoSize = true, Margin = new Padding(0, 1, 0, 0) };
+    /// <summary>A bar in the colour of the open instance, under the light: beside its world and its state.</summary>
+    private readonly Panel _exeBar = new() { Width = 9, Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left, Margin = new Padding(5, 4, 0, 2), Visible = false, AccessibleRole = AccessibleRole.Graphic };
     private readonly Label _exeState = new() { AutoSize = true, Font = Ore.BodyBold, AutoEllipsis = true, UseMnemonic = false, MaximumSize = new Size(210, 19), Margin = Padding.Empty };
     private readonly Label _exeWorld = new() { AutoSize = true, AutoEllipsis = true, UseMnemonic = false, MaximumSize = new Size(210, 19), Margin = new Padding(0, 1, 0, 0) };
     private readonly Label _exePlayers = new() { AutoSize = true, ForeColor = Ore.Muted, Margin = new Padding(0, 1, 0, 0) };
     private readonly ToolTip _exePlayersTip = Ore.NewToolTip();
     private readonly System.Windows.Forms.Timer _exeStatusTimer = new() { Interval = 2000 };
+
+    private (Size, Font)? _exeBarFor;
+
+    /// <summary>
+    /// Puts the bar exactly under the light and makes it exactly as wide. The light is a character, and where its square begins
+    /// and ends inside the label depends on the font and the scaling: so it is measured on a picture of the label.
+    /// </summary>
+    private void AlignExeBar()
+    {
+        if (!_exeDot.IsHandleCreated || _exeDot.Width < 2 || _exeDot.Height < 2 || _exeBarFor == (_exeDot.Size, _exeDot.Font)) return;
+        using var picture = new Bitmap(_exeDot.Width, _exeDot.Height);
+        _exeDot.DrawToBitmap(picture, new Rectangle(Point.Empty, _exeDot.Size));
+        if (InkOf(picture, _exeDot.ForeColor) is not { } ink) return;
+        _exeBarFor = (_exeDot.Size, _exeDot.Font);
+        var margin = new Padding(_exeDot.Margin.Left + ink.Left, _exeBar.Margin.Top, 0, _exeBar.Margin.Bottom);
+        if (_exeBar.Margin != margin) _exeBar.Margin = margin;
+        if (_exeBar.Width != ink.Width) _exeBar.Width = ink.Width;
+    }
+
+    /// <summary>The columns of a picture that are drawn in a colour: the first, and how many. Null if there are none.</summary>
+    internal static (int Left, int Width)? InkOf(Bitmap picture, Color colour)
+    {
+        var paper = picture.GetPixel(0, 0);
+        static int Apart(Color a, Color b) => Math.Abs(a.R - b.R) + Math.Abs(a.G - b.G) + Math.Abs(a.B - b.B);
+        int first = -1, last = -1;
+        for (var x = 0; x < picture.Width; x++)
+            for (var y = 0; y < picture.Height; y++)
+            {
+                var pixel = picture.GetPixel(x, y);
+                if (Apart(pixel, paper) < 48) continue; // paper. The coloured fringes of smoothed text are part of the square: the eye sees it that wide
+                if (first < 0) first = x;
+                last = x;
+                break;
+            }
+        return first < 0 ? null : (first, last - first + 1);
+    }
 
     /// <summary>The state and the number of players, for the sidebar.</summary>
     private Control BuildServerState()
@@ -20,6 +58,10 @@ public sealed partial class MainForm
         for (var i = 0; i < 3; i++) state.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         state.Controls.Add(_exeDot, 0, 0);
         state.Controls.Add(_exeState, 1, 0);
+        state.Controls.Add(_exeBar, 0, 1);
+        state.SetRowSpan(_exeBar, 2);
+        _exeDot.SizeChanged += (_, _) => AlignExeBar();
+        _exeDot.FontChanged += (_, _) => AlignExeBar();
         state.Controls.Add(_exeWorld, 1, 1);
         state.Controls.Add(_exePlayers, 1, 2);
         // Refreshed every few seconds while the window is shown, so a server started or stopped outside BDS Manager shows up.

@@ -504,6 +504,15 @@ public sealed partial class MainForm : OreForm
             T("It stays in the notification area. Right-click the icon for options, or choose Exit to close it."), ToolTipIcon.Info);
     }
 
+    /// <summary>How long a server gets to save and stop when Windows shuts down or the exit is forced.</summary>
+    private static readonly TimeSpan ShutdownStopTimeout = TimeSpan.FromSeconds(30);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    private static extern bool ShutdownBlockReasonCreate(IntPtr window, string reason);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool ShutdownBlockReasonDestroy(IntPtr window);
+
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
         if (!_exiting && e.CloseReason == CloseReason.UserClosing)
@@ -515,14 +524,34 @@ public sealed partial class MainForm : OreForm
 
         // Windows is shutting down (or exit was forced): give the servers a chance to save.
         _appLog.Info(e.CloseReason == CloseReason.WindowsShutDown ? "Windows is shutting down: stopping the servers" : "Shutting down: stopping the servers");
-        var stopping = RunningRuns.Select(r => (r.Server, Stopped: r.Server.StopAsync(TimeSpan.FromSeconds(15)))).ToList();
-        foreach (var (server, stopped) in stopping)
-            if (!stopped.GetAwaiter().GetResult()) server.Kill();
+        var running = RunningRuns;
+        // Tells Windows why it has to wait: otherwise it ends programs that take more than a few seconds, and a world would not be saved.
+        var waiting = running.Count > 0 && e.CloseReason == CloseReason.WindowsShutDown && IsHandleCreated
+                      && ShutdownBlockReasonCreate(Handle, T("Stopping the Minecraft servers and saving their worlds…"));
+        try
+        {
+            var stopping = running.Select(r => (r.Server, r.Instance, Stopped: r.Server.StopAsync(ShutdownStopTimeout))).ToList();
+            foreach (var (server, instance, stopped) in stopping)
+            {
+                if (stopped.GetAwaiter().GetResult())
+                {
+                    if (server.QuitCorrectly) _appLog.Info($"Server stopped, world saved and closed, quit correctly: {instance?.Name}");
+                    else _appLog.Warning($"Server stopped without reporting \"Quit correctly\": {instance?.Name}");
+                    continue;
+                }
+                server.Kill();
+                _appLog.Warning($"Server was force-closed while shutting down, it did not stop within {ShutdownStopTimeout.TotalSeconds:N0} seconds: {instance?.Name}");
+            }
+        }
+        finally { if (waiting) ShutdownBlockReasonDestroy(Handle); }
         base.OnFormClosing(e);
     }
 
     protected override void OnFormClosed(FormClosedEventArgs e)
     {
+        // Off the screen first: what follows can take a moment, and nothing should stand still while it does.
+        _stoppingWindow?.Hide();
+        Hide();
         _tray.Visible = false;
         _tray.Dispose();
         _checkTimer.Dispose();
@@ -562,9 +591,10 @@ public sealed partial class MainForm : OreForm
                         "Choose No to keep BDS Manager (and the server) running.")
                     : T($"{count} servers are running under BDS Manager: {names}.\n\nStop them safely and exit? Choose No to keep BDS Manager and the servers running.")) != DialogResult.Yes)
                 return;
-            if (!await StopAllAsync(T("Exiting BDS Manager"))) return;
+            if (!await StopAllAsync(T("Exiting BDS Manager"), quitting: true)) return;
         }
 
+        await SendLastDiscordAsync();
         _exiting = true;
         Close();
     }
@@ -595,9 +625,10 @@ public sealed partial class MainForm : OreForm
         }
         if (warned.Count > 0) Log($"Stop Servers and Quit: disconnecting {warned.Count} player(s) online ({string.Join(", ", warned)}).");
         // The players listed were accepted already; anyone who joined while the question was open is asked about.
-        if (!await StopAllAsync(T("Stopping the server and quitting BDS Manager"), warned)) return;
+        if (!await StopAllAsync(T("Stopping the server and quitting BDS Manager"), warned, quitting: true)) return;
 
         Log("Quitting BDS Manager.");
+        await SendLastDiscordAsync();
         _exiting = true;
         Close();
     }
@@ -1283,7 +1314,17 @@ public sealed partial class MainForm : OreForm
         RefreshServerState(); // it is stopping
         if (await stopped)
         {
-            _appLog.Info("Server stopped");
+            if (_server.QuitCorrectly)
+            {
+                Log("The server saved and closed its world, and quit correctly.");
+                _appLog.Info("Server stopped: world saved and closed, quit correctly");
+            }
+            else
+            {
+                // It has exited, so there is nothing left to wait for: but it is said, so that it can be looked into.
+                Log("The server stopped, but it did not report \"Quit correctly\". Check its log before relying on the last minutes of the world.");
+                _appLog.Warning("Server stopped without reporting \"Quit correctly\"");
+            }
             return true;
         }
 

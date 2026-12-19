@@ -22,28 +22,32 @@ public sealed partial class MainForm
     }
 
     /// <summary>
-    /// The window with the two modes: at the first start, before anything else is asked, and behind the BDS Mode button. Before
-    /// the mode changes, every server is stopped, with the same questions as when BDS Manager exits.
+    /// The window with the two modes: at the first start, before anything else is asked, and behind the BDS Mode button.
+    /// Multi-Instance Mode shows every instance, so on the way there nothing is stopped. Single-Instance Mode has one
+    /// server: if servers run, the one that is chosen is carried over, keeps running and is the instance shown, and the
+    /// others are stopped, with the same question about players online as when BDS Manager exits.
     /// </summary>
     private async Task ChooseModeAsync(bool atStart)
     {
         var now = _main.Mode;
         // Someone who has instances already sees the mode that fits them highlighted.
         var first = now ?? (EveryInstance.Count > 1 ? BdsMode.Multi : EveryInstance.Count == 1 ? BdsMode.Single : (BdsMode?)null);
-        var all = EveryInstance.ToList();
-        using var dialog = new ModeDialog(first, switching: !atStart, [.. all.Select(i => (i.Name, InstanceColours.Of(i)))], _main.CurrentInstance is { } open ? all.IndexOf(open) : 0, _appIcon);
-        if (dialog.ShowDialog(this) != DialogResult.OK || dialog.Chosen is not { } chosen) return;
-        // The instance Single-Instance Mode is to show, if another one than the open one was chosen.
-        var picked = chosen == BdsMode.Single && dialog.Instance >= 0 && all[dialog.Instance] != _main.CurrentInstance ? all[dialog.Instance] : null;
-        if (chosen == now && picked == null) return;
-        if (!atStart || chosen == BdsMode.Single && EveryInstance.Count > 1)
+        using var dialog = new ModeDialog(first, switching: !atStart, _appIcon);
+        if (dialog.ShowDialog(this) != DialogResult.OK || dialog.Chosen is not { } chosen || chosen == now) return;
+        // The instance Single-Instance Mode is to show, if it isn't the open one.
+        Instance? picked = null;
+        if (chosen == BdsMode.Single && RunningRuns is { Count: > 0 } running)
         {
             if (AnyBusy)
             {
                 Info(T("Please wait for the current download, install or backup to finish first."));
                 return;
             }
-            if (RunningRuns.Count > 0 && !await StopAllAsync(T("Switching the BDS mode"))) return;
+            // One of the servers that run is carried over, and stays running; the others are stopped. With a single
+            // server running there is nothing to choose: it is the one.
+            if ((running.Count == 1 ? running[0] : AskWhichToCarryOver(running, _main.CurrentInstance)) is not { } kept) return;
+            if (!await StopRunsAsync([.. RunningRuns.Where(r => r != kept)], T("Switching the BDS mode"))) return;
+            picked = kept.Instance != _main.CurrentInstance ? kept.Instance : null;
         }
         if (picked != null)
         {
@@ -56,6 +60,17 @@ public sealed partial class MainForm
         // Single-Instance Mode needs an instance to show, if there is one.
         if (SingleMode && _main.CurrentInstance == null && EveryInstance.Find(i => Instances.HasServer(i.Folder)) is { } other) await ShowInstanceAsync(other);
         ApplyMode();
+    }
+
+    /// <summary>Asks which of the running servers stays running in Single-Instance Mode. Null if that was cancelled.</summary>
+    /// <param name="wanted">The instance that is selected at first, if its server runs.</param>
+    private InstanceRun? AskWhichToCarryOver(IReadOnlyList<InstanceRun> running, Instance? wanted)
+    {
+        var servers = running.Select(run => For(run, () => new CarryOverServer(run.Instance!.Name, InstanceColours.Of(run.Instance),
+            _loadedWorld is { Length: > 0 } loaded ? loaded : KnownProperties().GetValueOrDefault(ServerProperties.LevelName, "—"), run.Players.OnlineNames))).ToList();
+        var first = Math.Max(0, running.ToList().FindIndex(r => r.Instance == wanted));
+        using var dialog = new CarryOverDialog(servers, first, _appIcon);
+        return dialog.ShowDialog(this) == DialogResult.OK && dialog.Chosen >= 0 ? running[dialog.Chosen] : null;
     }
 
     /// <summary>After the mode changed: every page shows what belongs to it.</summary>

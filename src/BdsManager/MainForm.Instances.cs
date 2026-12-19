@@ -522,10 +522,25 @@ public sealed partial class MainForm
     /// <summary>Shown at once when the window opens again, until they are measured again.</summary>
     private readonly Dictionary<string, long> _instanceSizes = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>The instances for the windows: the open one first, then the ones opened last.</summary>
-    private List<InstanceRow> DescribeAll() =>
-        [.. AllInstances.OrderByDescending(i => i == _main.CurrentInstance).ThenByDescending(i => i.LastOpened ?? DateTime.MinValue)
-            .ThenBy(i => i.Name, StringComparer.CurrentCultureIgnoreCase).Select(Describe)];
+    /// <summary>The instances for the windows, in the order of the list: the one the user gave them.</summary>
+    private List<InstanceRow> DescribeAll() => [.. AllInstances.Select(Describe)];
+
+    /// <summary>
+    /// Puts an instance at another place in the list. That order is the one everywhere: in Instance Management, in Manage
+    /// Instances, in the sidebar and in the menu of the icon in the notification area.
+    /// </summary>
+    private void MoveInstance(Instance instance, int place)
+    {
+        var all = EveryInstance;
+        var from = all.IndexOf(instance);
+        place = Math.Clamp(place, 0, all.Count - 1);
+        if (from < 0 || from == place) return;
+        all.RemoveAt(from);
+        all.Insert(place, instance);
+        SaveSettings();
+        _networkShown = []; // the sections of the instances are put together again, in the new order
+        ShowInstanceList();
+    }
 
     private InstancesDialog InstancesWindow(bool manage, string? select)
     {
@@ -537,6 +552,7 @@ public sealed partial class MainForm
             SetColour = (row, colour) => { if (Instances.Find(AllInstances, row.Folder) is { } instance) SetInstanceColour(instance, colour); },
             SetTags = (row, tags) => { if (Instances.Find(AllInstances, row.Folder) is { } instance) SetInstanceTags(instance, tags); },
             StartServer = async row => { if (Instances.Find(AllInstances, row.Folder) is { } instance) await ForAsync(RunOf(instance), StartChosenWorldAsync); },
+            MoveRow = (row, by) => { if (Instances.Find(EveryInstance, row.Folder) is { } instance) MoveInstance(instance, EveryInstance.IndexOf(instance) + by); },
             StopServer = async row => { if (Instances.Find(AllInstances, row.Folder) is { } instance) await ForAsync(RunOf(instance), () => StopServerAsync()); },
         }, OreIcons.Instances);
     }

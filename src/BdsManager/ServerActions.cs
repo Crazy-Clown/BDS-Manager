@@ -40,10 +40,11 @@ internal sealed class ServerActionRow : Control
         Start.AccessibleName = T($"Start {name}");
         Stop.AccessibleName = T($"Stop {name}");
         AutoStart.AccessibleName = T($"Start {name} automatically");
-        Start.Enabled = info.CanStart;
+        Start.Busy = info.Starting;
+        Start.Enabled = info.CanStart || info.Starting;
         Stop.Enabled = info.CanStop;
         // The focus stays on the button when Start becomes Stop.
-        var (shown, hidden) = info.Running ? (Stop, Start) : (Start, Stop);
+        var (shown, hidden) = info.Running && !info.Starting ? (Stop, Start) : (Start, Stop); // Start stays, with the dots, while it starts
         var focused = hidden.Focused;
         shown.Visible = true;
         if (focused) shown.Focus();

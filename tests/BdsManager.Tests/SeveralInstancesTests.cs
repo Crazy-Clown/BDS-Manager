@@ -88,6 +88,21 @@ public sealed class SeveralInstancesTests : IDisposable
     }
 
     [Fact]
+    public void New_instances_get_the_colours_in_the_order_shown_white_first()
+    {
+        var all = new List<Instance>();
+        var names = new List<string>();
+        for (var n = 0; n < 17; n++)
+        {
+            all.Add(new Instance { Name = $"{n}", Colour = InstanceColours.Next(all) });
+            names.Add(InstanceColours.NameOf(all[^1].Colour!.Value));
+        }
+        Assert.Equal(["White", "Light gray", "Gray", "Black", "Brown", "Red", "Orange", "Yellow", "Lime", "Green", "Cyan", "Light blue", "Blue", "Purple", "Magenta", "Pink", "White"], names);
+        Assert.Equal(System.Drawing.Color.FromArgb(0xF9, 0xFF, 0xFE), InstanceColours.All[InstanceColours.Default]);
+        Assert.Equal(System.Drawing.Color.FromArgb(0xF3, 0x8B, 0xAA), InstanceColours.All[all[15].Colour!.Value]);
+    }
+
+    [Fact]
     public void Instances_get_different_colours_until_all_sixteen_are_used()
     {
         var all = Enumerable.Range(1, 16).Select(n => new Instance { Name = $"{n}" }).ToList();

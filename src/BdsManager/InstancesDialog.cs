@@ -30,7 +30,7 @@ internal sealed class InstancesDialog : OreForm
 {
     public enum Choice { None, Open, New, Locate, Rename, Duplicate, Delete, Network, Worlds }
 
-    private readonly OreListView _list = new() { MultiSelect = false, MinimumSize = new Size(0, 140), ColourOf = item => ((InstanceRow)item.Tag!).Colour };
+    private readonly OreListView _list = new() { MultiSelect = false, ShortenLast = true, MinimumSize = new Size(0, 140), ColourOf = item => ((InstanceRow)item.Tag!).Colour };
     private readonly OreComboBox _search;
     private readonly System.Windows.Forms.Timer _refresh = new() { Interval = 1500 };
     private readonly OreButton _labels = new() { Text = T("Labels…"), AutoSize = true, AccessibleDescription = T("Change the labels of the selected instance") };
@@ -44,6 +44,8 @@ internal sealed class InstancesDialog : OreForm
     private readonly OreButton _rename = new() { Text = T("Rename…"), AutoSize = true, AccessibleDescription = T("Give the selected instance another name") };
     private readonly OreButton _duplicate = new() { Text = T("Duplicate…"), AutoSize = true, AccessibleDescription = T("Make a copy of the selected instance with its worlds and settings") };
     private readonly ContextMenuStrip _menu = new();
+    private readonly SortButtons _sort = new() { Anchor = AnchorStyles.Left, Margin = new Padding(4, 0, 3, 0) };
+    private readonly ToolTip _sortTip = Ore.NewToolTip();
     private readonly CancellationTokenSource _closed = new();
     private readonly IDictionary<string, long> _sizes;
     private int _sizeColumn;
@@ -63,6 +65,9 @@ internal sealed class InstancesDialog : OreForm
     public Action<InstanceRow>? StartServer { private get; init; }
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
     public Action<InstanceRow>? StopServer { private get; init; }
+    /// <summary>Moves an instance up (-1) or down (1) in the list, which is the order everywhere.</summary>
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public Action<InstanceRow, int>? MoveRow { private get; init; }
 
     /// <summary>What to do with <see cref="ChosenFolder"/>.</summary>
     public Choice Action { get; private set; }
@@ -91,7 +96,7 @@ internal sealed class InstancesDialog : OreForm
         MaximizeBox = MinimizeBox = ShowInTaskbar = false;
         StartPosition = FormStartPosition.Manual; // see OnLoad
         ClientSize = new Size(1260, 520);
-        MinimumSize = new Size(1220, 420);
+        MinimumSize = new Size(900, 420);
 
         _search = new OreComboBox
         {
@@ -127,7 +132,7 @@ internal sealed class InstancesDialog : OreForm
         _list.Columns.Add(T("Server version"), 160);
         _sizeColumn = _list.Columns.Add(T("Size"), 100).Index;
         if (!manage) _list.Columns.Add(T("Created"), 150);
-        _list.Columns.Add(manage ? T("Running Process Location") : T("Folder"), 340);
+        _list.Columns.Add(manage ? T("Process Location") : T("Folder"), 340);
         _list.ColourClicked += (item, at) =>
         {
             if (item.Tag is InstanceRow row) ColourPalette.Open(_list, row.ColourNumber, colour => { SetColour?.Invoke(row, colour); Reload(); }, at);
@@ -212,7 +217,12 @@ internal sealed class InstancesDialog : OreForm
         };
         all.Controls.Add(intro);
         var searchLabel = new Label { Text = T("Search:"), AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(4, 3, 6, 3) };
-        var searchRow = Flow(FlowDirection.LeftToRight, searchLabel, _search, _found);
+        var orderLabel = new Label { Text = T("Order:"), AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(16, 3, 2, 3) };
+        _sort.AccessibleName = T("Move the selected instance up or down");
+        _sortTip.SetToolTip(_sort, _sort.AccessibleName);
+        _sort.Up += () => MoveSelected(-1);
+        _sort.Down += () => MoveSelected(1);
+        var searchRow = Flow(FlowDirection.LeftToRight, searchLabel, _search, orderLabel, _sort, _found);
         searchRow.Margin = new Padding(0, 0, 0, 6);
         all.Controls.Add(searchRow);
         all.Controls.Add(new OreFrame(_list));
@@ -342,8 +352,20 @@ internal sealed class InstancesDialog : OreForm
         }
     }
 
+    /// <summary>Moves the selected instance a place up or down. The list keeps that order, here and everywhere else.</summary>
+    private void MoveSelected(int by)
+    {
+        if (Selected is not { } row || MoveRow == null || Refreshed == null) return;
+        MoveRow(row, by);
+        _rows = Refreshed();
+        Fill(row.Folder);
+    }
+
     private void UpdateButtons()
     {
+        // The arrows move the selected instance in the whole list, so not while a search shows only some of it.
+        var place = Selected is { } chosen && _search.Text.Length == 0 ? _rows.ToList().FindIndex(r => Instances.Same(r.Folder, chosen.Folder)) : -1;
+        (_sort.CanUp, _sort.CanDown) = (place > 0, place >= 0 && place < _rows.Count - 1);
         // Without any instances, New Instance takes the place of Open Instance.
         _open.Visible = _rows.Count > 0;
         _open.Enabled = Selected is { Loaded: false };
@@ -531,6 +553,9 @@ internal sealed class InstancesDialog : OreForm
     protected override void OnLoad(EventArgs e)
     {
         base.OnLoad(e);
+        // Never wider than the main window it opens over: the folder column gives way, and shows the whole folder as a tip.
+        if ((Owner ?? Application.OpenForms.OfType<MainForm>().FirstOrDefault()) is { Visible: true, WindowState: FormWindowState.Normal } main && Width > main.Width)
+            Width = Math.Max(MinimumSize.Width, main.Width);
         WindowPlacement.Center(this);
         MeasureSizes();
         if (Refreshed != null) _refresh.Start();

@@ -235,14 +235,14 @@ internal sealed class NewInstanceWindow : OreForm
         other.Click += (_, _) => ChoosePlace();
         Add(_instanceStep, T("Instance name"), _name);
         _colour = InstanceColours.Next(_here.All);
-        for (var i = 0; i < InstanceColours.All.Length; i++)
+        foreach (var i in InstanceColours.Shown)
         {
             var colour = i;
             var swatch = new ColourSwatch { Colour = InstanceColours.All[i], Chosen = i == _colour, AccessibleName = InstanceColours.NameOf(i), Size = new Size(28, 28), Margin = new Padding(2) };
             swatch.Click += (_, _) => ChooseColour(colour);
             _colours.Controls.Add(swatch);
         }
-        Add(_instanceStep, T("Colour"), _colours, T("Marks this instance everywhere in BDS Manager. A colour no other instance has is chosen first."));
+        Add(_instanceStep, T("Colour"), _colours, T("Marks this instance everywhere in BDS Manager. The first instance is white; each one after it gets the next colour in the list that is still free."));
         Add(_instanceStep, T("Version"), _release);
         _instanceStep.Body.Controls.Add(_preview);
         _instanceStep.Body.Controls.Add(_sourceNote);

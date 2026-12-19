@@ -356,6 +356,13 @@ internal sealed class ServerOptionList : Panel
         Controls.Add(top);
     }
 
+    /// <summary>
+    /// It is never less high than this, however few cards the search leaves: as high as the page, so that the section stays
+    /// at the top of the page and nothing moves while the list gets shorter and longer.
+    /// </summary>
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public int MinHeight { get; set; }
+
     private int Gap => LogicalToDeviceUnits(8);
     private int Columns(int width) => width >= LogicalToDeviceUnits(1240) ? 2 : 1;
 
@@ -418,7 +425,7 @@ internal sealed class ServerOptionList : Panel
     {
         var width = proposedSize.Width > 0 ? proposedSize.Width : Width;
         if (_measured.Width != width) _measured = (width, Place(width, null));
-        return new(LogicalToDeviceUnits(400), _measured.Height);
+        return new(LogicalToDeviceUnits(400), Math.Max(_measured.Height, MinHeight));
     }
 
     protected override void OnDpiChangedAfterParent(EventArgs e)

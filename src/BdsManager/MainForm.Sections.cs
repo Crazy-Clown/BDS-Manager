@@ -36,6 +36,22 @@ public sealed partial class MainForm
     }
 
     /// <summary>Scrolls just far enough to show a section that was folded out, with its title bar at the top if it is taller than the page.</summary>
+    private static OrePage? PageOf(Control control)
+    {
+        Control? parent = control.Parent;
+        while (parent is not null and not OrePage) parent = parent.Parent;
+        return parent as OrePage;
+    }
+
+    /// <summary>Scrolls the page so that a section begins at the top of it. How far it got from there afterwards, in pixels: 0 if it is there.</summary>
+    internal static int ShowAtTop(OreSection section)
+    {
+        if (section.IsDisposed || PageOf(section) is not { } page) return 0;
+        int Off() => page.PointToClient(section.PointToScreen(Point.Empty)).Y - page.Padding.Top;
+        if (Off() is var off && off != 0) page.AutoScrollPosition = new Point(0, -page.AutoScrollPosition.Y + off);
+        return Off();
+    }
+
     private static void ShowWhole(OreSection section)
     {
         Control? parent = section.Parent;

@@ -1,27 +1,33 @@
 namespace BdsManager;
 
-/// <summary>The colours that tell instances apart: the 16 of the old Paint. An instance has the number of one.</summary>
+/// <summary>The colours that tell instances apart: the 16 dye colours. An instance has the number of one.</summary>
 internal static class InstanceColours
 {
-    /// <summary>In the order of Paint's palette: the dark ones in the first row, the light ones below them.</summary>
+    /// <summary>By number. The numbers are the ones instances were saved with under the earlier palette, each now the dye colour nearest to it.</summary>
     public static readonly Color[] All =
     [
-        Color.FromArgb(0x00, 0x00, 0x00), Color.FromArgb(0x80, 0x80, 0x80), Color.FromArgb(0x80, 0x00, 0x00), Color.FromArgb(0x80, 0x80, 0x00),
-        Color.FromArgb(0x00, 0x80, 0x00), Color.FromArgb(0x00, 0x80, 0x80), Color.FromArgb(0x00, 0x00, 0x80), Color.FromArgb(0x80, 0x00, 0x80),
-        Color.FromArgb(0xFF, 0xFF, 0xFF), Color.FromArgb(0xC0, 0xC0, 0xC0), Color.FromArgb(0xFF, 0x00, 0x00), Color.FromArgb(0xFF, 0xFF, 0x00),
-        Color.FromArgb(0x00, 0xFF, 0x00), Color.FromArgb(0x00, 0xFF, 0xFF), Color.FromArgb(0x00, 0x00, 0xFF), Color.FromArgb(0xFF, 0x00, 0xFF),
+        Color.FromArgb(0x1D, 0x1D, 0x21), Color.FromArgb(0x47, 0x4F, 0x52), Color.FromArgb(0x83, 0x54, 0x32), Color.FromArgb(0xF9, 0x80, 0x1D),
+        Color.FromArgb(0x5E, 0x7C, 0x16), Color.FromArgb(0x16, 0x9C, 0x9C), Color.FromArgb(0xF3, 0x8B, 0xAA), Color.FromArgb(0x89, 0x32, 0xB8),
+        Color.FromArgb(0xF9, 0xFF, 0xFE), Color.FromArgb(0x9D, 0x9D, 0x97), Color.FromArgb(0xB0, 0x2E, 0x26), Color.FromArgb(0xFE, 0xD8, 0x3D),
+        Color.FromArgb(0x80, 0xC7, 0x1F), Color.FromArgb(0x3A, 0xB3, 0xDA), Color.FromArgb(0x3C, 0x44, 0xAA), Color.FromArgb(0xC7, 0x4E, 0xBD),
     ];
 
-    /// <summary>For new instances: the ones easiest to tell apart on the dark window first.</summary>
-    private static readonly int[] Order = [13, 11, 15, 12, 10, 14, 5, 3, 7, 8, 4, 2, 9, 1, 6, 0];
+    /// <summary>White: what the first instance gets.</summary>
+    public const int Default = 8;
+
+    /// <summary>The numbers in the order they are shown to choose from: white to black, then brown through the rainbow to pink.</summary>
+    public static readonly int[] Shown = [8, 9, 1, 0, 2, 10, 3, 11, 12, 4, 5, 13, 14, 7, 15, 6];
+
+    /// <summary>New instances get them in the order shown: the first white, the next light gray, and so on down the list.</summary>
+    private static int[] Order => Shown;
 
     public static string NameOf(int colour) => colour switch
     {
-        0 => T("Black"), 1 => T("Gray"), 2 => T("Maroon"), 3 => T("Olive"), 4 => T("Dark green"), 5 => T("Teal"), 6 => T("Navy"), 7 => T("Purple"),
-        8 => T("White"), 9 => T("Silver"), 10 => T("Red"), 11 => T("Yellow"), 12 => T("Lime"), 13 => T("Aqua"), 14 => T("Blue"), _ => T("Pink"),
+        0 => T("Black"), 1 => T("Gray"), 2 => T("Brown"), 3 => T("Orange"), 4 => T("Green"), 5 => T("Cyan"), 6 => T("Pink"), 7 => T("Purple"),
+        8 => T("White"), 9 => T("Light gray"), 10 => T("Red"), 11 => T("Yellow"), 12 => T("Lime"), 13 => T("Light blue"), 14 => T("Blue"), _ => T("Magenta"),
     };
 
-    public static Color Of(Instance instance) => All[instance.Colour is >= 0 and < 16 and var colour ? colour : Order[0]];
+    public static Color Of(Instance instance) => All[instance.Colour is >= 0 and < 16 and var colour ? colour : Default];
 
     /// <summary>Gives every instance without a colour the next one that isn't used yet. True if there were any.</summary>
     public static bool Assign(IReadOnlyCollection<Instance> all)

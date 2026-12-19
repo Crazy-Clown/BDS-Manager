@@ -234,6 +234,59 @@ public sealed class InstanceActionsTests : IDisposable
     });
 
     [Fact]
+    public void The_arrows_move_the_selected_instance_and_dim_at_the_ends() => OreTests.OnUiThread(() =>
+    {
+        var rows = new[] { "A", "B", "C" }.Select(n => new InstanceRow(n, Server(n), false, "1.0", DateTime.Now)).ToList();
+        using var window = new InstancesDialog(rows, true, _root, SystemIcons.Application, rows[0].Folder, new Dictionary<string, long>())
+        {
+            Refreshed = () => [.. rows],
+            MoveRow = (row, by) => { var at = rows.IndexOf(row); rows.RemoveAt(at); rows.Insert(at + by, row); },
+        };
+        window.Opacity = 0;
+        window.Show();
+        var list = All(window).OfType<ListView>().Single();
+        var sort = All(window).OfType<SortButtons>().Single();
+        Assert.Equal("A", list.SelectedItems[0].Text);
+        Assert.Equal((false, true), (sort.CanUp, sort.CanDown));
+
+        sort.Press(-1); // dimmed: nothing
+        Assert.Equal(["A", "B", "C"], rows.Select(r => r.Name));
+        sort.Press(1);
+        sort.Press(1);
+        Assert.Equal(["B", "C", "A"], rows.Select(r => r.Name));
+        Assert.Equal(["B", "C", "A"], list.Items.Cast<ListViewItem>().Select(i => i.Text));
+        Assert.Equal("A", list.SelectedItems[0].Text); // still selected, to go on moving it
+        Assert.Equal((true, false), (sort.CanUp, sort.CanDown));
+    });
+
+    [Fact]
+    public void A_long_folder_is_cut_off_with_a_tip_and_makes_no_scroll_bar() => OreTests.OnUiThread(() =>
+    {
+        using var window = new Form { Opacity = 0, ClientSize = new Size(600, 300) };
+        var list = new OreListView { ShortenLast = true, Dock = DockStyle.Fill };
+        list.Columns.Add("Name", 100);
+        list.Columns.Add("Process Location", 100);
+        var folder = @"C:\" + string.Join(@"\", Enumerable.Repeat("a long folder name", 12));
+        list.Items.Add(new ListViewItem(["A", folder]));
+        window.Controls.Add(list);
+        window.Show();
+        list.FitColumns();
+
+        Assert.Equal(list.ClientSize.Width, list.Columns.Cast<ColumnHeader>().Sum(c => c.Width)); // exactly as wide as the list
+        Assert.Equal(folder, list.CutOffText(list.Items[0], 1)); // the tip has all of it
+        Assert.Equal("", list.CutOffText(list.Items[0], 0));     // nothing for a text that fits
+
+        // Under the mouse: the tip for the cut-off folder, none for the name that fits.
+        var row = list.Items[0].Bounds;
+        Assert.Equal(folder, list.TipAt(new Point(list.ClientSize.Width - 30, row.Top + row.Height / 2)));
+        Assert.Equal("", list.TipAt(new Point(list.Columns[0].Width / 2, row.Top + row.Height / 2)));
+        Assert.Equal("", list.TipAt(new Point(list.ClientSize.Width - 30, row.Bottom + 40))); // below the rows
+
+        window.ClientSize = new Size(400, 300); // narrower: the folder gives way again
+        Assert.Equal(list.ClientSize.Width, list.Columns.Cast<ColumnHeader>().Sum(c => c.Width));
+    });
+
+    [Fact]
     public void A_right_click_on_the_empty_area_only_offers_to_get_another_instance() => OreTests.OnUiThread(() =>
     {
         using var window = new InstancesDialog([], true, _root, SystemIcons.Application, null, new Dictionary<string, long>());

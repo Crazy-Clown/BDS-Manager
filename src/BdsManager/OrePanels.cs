@@ -229,6 +229,13 @@ internal sealed class OreListView : ListView
 {
     private HeaderWindow? _header;
     private bool _fitted;
+    private ToolTip? _cellTip;
+    private (int Row, int Column) _tipFor = (-1, -1);
+    private string _tipText = "";
+
+    /// <summary>The last column takes the width that is left even when its texts are longer: they end in "…", and the whole text shows as a tip under the mouse. So the list never needs a scroll bar sideways for it.</summary>
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public bool ShortenLast { get; set; }
     private ImageList? _rowHeight; // an empty picture as tall as a row: how Windows is told the height of rows
 
     public OreListView()
@@ -268,6 +275,7 @@ internal sealed class OreListView : ListView
     protected override void OnMouseMove(MouseEventArgs e)
     {
         base.OnMouseMove(e);
+        if (ShortenLast) TipAt(e.Location);
         if (ColourClicked != null) Cursor = SquareAt(e.Location) != null ? Cursors.Hand : Cursors.Default;
     }
 
@@ -297,11 +305,57 @@ internal sealed class OreListView : ListView
 
     private int _lastWidth;
 
+    /// <summary>Shows the whole text of a cut-off cell under the mouse.</summary>
+    internal string TipAt(Point at)
+    {
+        var hit = HitTest(at);
+        var column = hit.Item == null || hit.SubItem == null ? -1 : hit.Item.SubItems.IndexOf(hit.SubItem);
+        var now = column >= 0 ? (hit.Item!.Index, column) : (-1, -1);
+        if (now == _tipFor) return _tipText;
+        _tipFor = now;
+        if (_cellTip == null) (_cellTip = Ore.NewToolTip()).ShowAlways = true;
+        var text = now.Item1 < 0 ? "" : CutOffText(hit.Item!, column);
+        // Shown by hand: a tip that is only set does not come up while the mouse stays inside the list.
+        _cellTip.Hide(this);
+        if (text.Length > 0) _cellTip.Show(text, this, at.X + U(14), at.Y + U(22), 20_000);
+        return _tipText = text;
+    }
+
+    protected override void OnMouseLeave(EventArgs e)
+    {
+        base.OnMouseLeave(e);
+        if (_tipFor == (-1, -1)) return;
+        (_tipFor, _tipText) = ((-1, -1), "");
+        _cellTip?.Hide(this);
+    }
+
+    /// <summary>The text of a cell when it does not fit in its column, otherwise nothing.</summary>
+    internal string CutOffText(ListViewItem item, int column)
+    {
+        var text = item.SubItems[column].Text;
+        var room = Columns[column].Width - (column == 0 && ColourOf != null ? U(24) : 0) - (column == 0 && CheckBoxes ? U(18) : 0);
+        return TextRenderer.MeasureText(text, item.Font).Width + U(12) > room ? text : "";
+    }
+
     private void FillWidth()
     {
         var last = Columns[^1];
-        _lastWidth = last.Width;
         var rest = ClientSize.Width - Columns.Cast<ColumnHeader>().Sum(c => c.Width) + last.Width;
+        if (ShortenLast)
+        {
+            // Long names in the first column give way too, until the heading of the last one fits.
+            var heading = TextRenderer.MeasureText(last.Text, Ore.Label).Width + U(16);
+            if (rest < heading && Columns.Count > 1 && Columns[0].Width > U(230))
+            {
+                var given = Math.Min(heading - rest, Columns[0].Width - U(230));
+                Columns[0].Width -= given;
+                rest += given;
+            }
+            _lastWidth = Math.Min(last.Width, U(110));
+            last.Width = Math.Max(_lastWidth, rest);
+            return;
+        }
+        _lastWidth = last.Width;
         if (rest > last.Width) last.Width = rest;
     }
 
@@ -414,6 +468,7 @@ internal sealed class OreListView : ListView
         if (!disposing) return;
         _header?.ReleaseHandle();
         _rowHeight?.Dispose();
+        _cellTip?.Dispose();
     }
 
     /// <summary>Paints the heading row to the right of the last column, which Windows draws in its own colours.</summary>

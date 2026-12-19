@@ -489,6 +489,16 @@ public sealed partial class MainForm
     }
 
     /// <summary>BDS Manager is closing: posts what is still to be said, for a few seconds at most.</summary>
+    /// <summary>
+    /// Before quitting, while the window can still move: says on Discord that the servers are offline and waits, off the
+    /// window's own thread, until that is sent. Left to <see cref="FinishDiscord"/>, the window stood still for as long.
+    /// </summary>
+    private async Task SendLastDiscordAsync()
+    {
+        foreach (var run in _runs.Values) For(run, DiscordServerStopped);
+        await Task.Run(() => _discord.Finish(DiscordExitWait));
+    }
+
     private void FinishDiscord()
     {
         foreach (var run in _runs.Values) For(run, DiscordServerStopped); // if the window closes before the end of the server was noticed

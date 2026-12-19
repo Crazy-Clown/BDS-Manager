@@ -1,24 +1,32 @@
 # BDS Manager
 
-A Windows tray app for running Minecraft Bedrock Dedicated Servers (BDS), one or several at the same time. It keeps them up to date without losing your worlds or settings, and manages worlds, add-ons, backups, players and the firewall.
+**The Ultimate Windows Minecraft Bedrock Dedicated Server Management Utility.**
 
-<img src="docs/screenshots/server.png" alt="BDS Manager: Server" width="700">
+<img src="docs/screenshots/server.png" alt="BDS Manager: three servers running in Multi-Instance Mode" width="700">
 
 **[Read the full guide](docs/guide.md)** for everything BDS Manager does, page by page.
 
 ## Features
 
-- **Several servers at once.** Each server is an *instance* with its own folder, worlds, settings, players, ports and backups. A wizard downloads and sets up new ones, the official release or the Preview. ([Instances](docs/guide.md#instances))
-- **Safe updates.** It checks minecraft.net for new server versions and installs them when you ask, or by itself once nobody is online. Your settings, worlds and allowlist are kept, and every replaced file is backed up first. ([What it does](docs/guide.md#what-it-does))
-- **Worlds.** Create, load, start, edit, import, export and delete worlds, each in a window that shows every step. ([Worlds](docs/guide.md#worlds), [New worlds](docs/guide.md#new-worlds))
-- **Backups.** Back up worlds by hand or on a schedule, even while the server runs, with incremental backups and named strategies, including one that makes no backups. ([Backups](docs/guide.md#backups))
-- **Players.** Allowlist, operators, members and visitors, even before they first join, and kicking. ([Permissions](docs/guide.md#permissions-allowlist-players-and-kicking))
-- **Game rules and add-ons.** Change game rules while the server runs, and import, order and switch resource and behavior packs. ([Game rules](docs/guide.md#game-rules), [Add-ons](docs/guide.md#add-ons))
-- **Internet access.** Public IP, ports, a network adapter per instance and Windows Firewall rules, with the steps for your router. ([Network Settings](docs/guide.md#network-settings))
-- **Keeps running.** Starts with Windows, starts servers again after a crash, restarts on a schedule, and posts to Discord. ([Keeping the server running](docs/guide.md#keeping-the-server-running), [Discord](docs/guide.md#discord-webhook-integration))
-- **Logs.** Player history, searchable log files, server metrics, and a log of BDS Manager itself. ([Logs](docs/guide.md#logs-player-history-and-log-files))
-- **In English, German, French and Spanish,** switched with the globe at the top right. ([Language](docs/guide.md#language))
-- **Updates itself** from the GitHub releases, after asking.
+- **Single or Multi-Instance modes** to run multiple servers at once.
+- **Instance manager** to manage instances, with an easy-to-use switcher.
+- Create and manage **multiple worlds** per instance.
+- **Start, stop and restart** worlds with a simple-to-use UI.
+- Each instance and world gets its own **server settings, permissions and game rules**.
+- **Functional console** that shows server and player events, sends announcements, issues game rule and server commands with autofill, and sends coloured messages in game and to Discord channels when configured.
+- **Automatic updates** for Minecraft Bedrock Dedicated Server.
+- **Automatic updates for BDS Manager** from its published GitHub releases.
+- Configurable **install times and scheduled restarts** of worlds per instance.
+- Adjust **in-game rules** for each running world.
+- **Real-time player permissions:** modify permissions, allowlists and memberships while the server runs.
+- **Network configuration:** DHCP or static IP mapping, port configuration and firewall rules per instance.
+- **Windows Firewall rule integration,** which can be switched off if you use third-party firewall software.
+- **Advanced network configuration (experimental)** to assign different network adapters to different instances.
+- **Automated or manual backups** of your worlds using backup strategies, customizable for each instance.
+- **Discord webhook integration** to post server events to your public and private Discord channels, such as players joining and disconnecting, or a server starting, stopping or crashing.
+- **Server metrics** that show which instances take up the most resources.
+- **Detailed log management** to see when players log in and out, plus BDS Manager logs of the actions performed in the utility.
+- **External BDS Manager logs** for the process itself, outside of the app.
 
 ## Installing
 
@@ -32,18 +40,20 @@ You need 64-bit Windows and the **.NET 10 Desktop Runtime**, which is free from 
 
 ## Screenshots
 
-Shown with a made-up server, players and addresses. More, with a description of each page, are in [the guide](docs/guide.md#the-pages).
+Shown with made-up servers, players and addresses. More, with a description of each page, are in [the guide](docs/guide.md#the-pages).
 
 | | |
 | --- | --- |
-| <img src="docs/screenshots/worlds.png" alt="Worlds" width="400"> | <img src="docs/screenshots/backups.png" alt="Backups" width="400"> |
-| **Worlds** | **Backups** |
+| <img src="docs/screenshots/mode.png" alt="BDS Mode" width="400"> | <img src="docs/screenshots/console.png" alt="Console" width="400"> |
+| **Single or Multi-Instance Mode** | **Console** |
+| <img src="docs/screenshots/worlds.png" alt="Worlds" width="400"> | <img src="docs/screenshots/game-rules.png" alt="Game Rules" width="400"> |
+| **Worlds** | **Game Rules** |
 | <img src="docs/screenshots/permissions.png" alt="Permissions" width="400"> | <img src="docs/screenshots/public-access.png" alt="Network Settings" width="400"> |
 | **Permissions** | **Network Settings** |
-| <img src="docs/screenshots/new-instance.png" alt="New Instance" width="400"> | <img src="docs/screenshots/logs.png" alt="Logs" width="400"> |
-| **New Instance** | **Logs** |
+| <img src="docs/screenshots/backups.png" alt="Backups" width="400"> | <img src="docs/screenshots/logs.png" alt="Logs" width="400"> |
+| **Backups** | **Logs** |
 
-The look is inspired by Ore UI, the style of Minecraft's own menus. Everything in it is drawn by BDS Manager itself, and no Minecraft artwork is included.
+BDS Manager comes in English, German, French, Spanish, Arabic, Chinese (Simplified) and Chinese (Traditional), with six themes. The look is inspired by Ore UI, the style of Minecraft's own menus. Everything in it is drawn by BDS Manager itself, and no Minecraft artwork is included.
 
 ## Building
 

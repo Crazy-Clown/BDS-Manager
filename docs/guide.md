@@ -114,7 +114,7 @@ An overview of BDS Manager, the server, the loaded world, the network and the PC
 
 **Language**
 
-BDS Manager in English, German, French or Spanish, switched straight away with the globe at the top right. Here in German.
+BDS Manager in English, German, French, Spanish, Arabic, Chinese (Simplified) or Chinese (Traditional), switched straight away with the globe at the top right. Here in German.
 
 <img src="screenshots/language.png" alt="BDS Manager in German" width="700">
 

@@ -15,28 +15,18 @@ internal sealed class ModeDialog : OreForm
     private readonly OreButton _confirm = new() { Text = T("Confirm"), AutoSize = true, Kind = ButtonKind.Secondary, Enabled = false, MinimumSize = new Size(180, 40) };
     private readonly OreSection _about = new() { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Dock = DockStyle.Fill };
     private readonly Label _points = new() { AutoSize = true, UseMnemonic = false, MinimumSize = new Size(640, 0), MaximumSize = new Size(640, 0), Margin = new Padding(6, 4, 6, 4) };
-    private readonly OreComboBox _instanceBox;
-    private readonly Label _instanceLabel = new() { AutoSize = true, UseMnemonic = false, MaximumSize = new Size(640, 0), Margin = new Padding(6, 4, 6, 2) };
-
-    /// <summary>Which of the instances Single-Instance Mode is to show; -1 if there was nothing to choose.</summary>
-    public int Instance => _instanceBox.Items.Count > 1 ? _instanceBox.SelectedIndex : -1;
     private BdsMode? _pointedAt;
+    /// <summary>The mode in use, behind the BDS Mode button: Confirm is there only once the other one is clicked.</summary>
+    private readonly BdsMode? _inUse;
 
     /// <summary>The mode that is highlighted; null until one was clicked.</summary>
     public BdsMode? Chosen { get; private set; }
 
     /// <param name="chosen">The mode that is highlighted at first; null for none.</param>
     /// <param name="switching">True behind the BDS Mode button: there is a mode already, and Cancel keeps it.</param>
-    /// <param name="instances">The instances there are, with their colours. With several, the one to use in Single-Instance Mode is chosen here.</param>
-    /// <param name="open">Which of them is open now.</param>
-    public ModeDialog(BdsMode? chosen, bool switching, IReadOnlyList<(string Name, Color Colour)> instances, int open, Icon icon)
+    public ModeDialog(BdsMode? chosen, bool switching, Icon icon)
     {
-        _instanceBox = new OreComboBox
-        {
-            DropDownStyle = ComboBoxStyle.DropDownList, Width = 320, Anchor = AnchorStyles.Left, Margin = new Padding(6, 2, 6, 6),
-            AccessibleName = T("Instance to use in Single-Instance Mode"),
-            ColourOf = i => i >= 0 && i < instances.Count ? instances[i].Colour : null, // its square before the name
-        };
+        _inUse = switching ? chosen : null;
         SuspendLayout();
         AutoScaleDimensions = new SizeF(96F, 96F);
         AutoScaleMode = AutoScaleMode.Dpi;
@@ -56,27 +46,20 @@ internal sealed class ModeDialog : OreForm
             card.AccessibleDescription = string.Join(". ", PointsOf(card.Mode));
             card.Click += (_, _) => Choose(card.Mode);
             card.MouseEnter += (_, _) => PointAt(card.Mode);
-            card.MouseLeave += (_, _) => PointAt(null);
-            card.GotFocus += (_, _) => PointAt(card.Mode);
+            // Only when this tile is still the one pointed at: moving straight onto the other tile, its "entered" can come before this "left".
+            card.MouseLeave += (_, _) => { if (_pointedAt == card.Mode) PointAt(null); };
+            // Not on keyboard focus: the window opens with the focus on the first tile, which would describe the wrong mode.
             cards.Controls.Add(card, column, 0);
             cards.Controls.Add(new Label { Text = TitleOf(card.Mode), AutoSize = true, Anchor = AnchorStyles.None, UseMnemonic = false, Font = Ore.Heading, Margin = new Padding(3, 4, 3, 0) }, column, 1);
             cards.Controls.Add(new Label
             {
-                Text = card.Mode == BdsMode.Single ? T("Simple: one Bedrock server") : T("Run multiple Bedrock servers"),
+                Text = card.Mode == BdsMode.Single ? T("One Bedrock Server") : T("Multiple Bedrock Servers"),
                 AutoSize = true, Anchor = AnchorStyles.None, UseMnemonic = false, ForeColor = Ore.Muted, Margin = new Padding(3, 2, 3, 8),
             }, column++, 2);
         }
 
         var inside = new TableLayoutPanel { ColumnCount = 1, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Dock = DockStyle.Fill };
         inside.Controls.Add(_points);
-        if (instances.Count > 1)
-        {
-            _instanceLabel.Text = T("Instance to use in Single-Instance Mode. The others are kept, and come back in Multi-Instance Mode:");
-            _instanceBox.Items.AddRange([.. instances.Select(i => i.Name)]);
-            _instanceBox.SelectedIndex = Math.Clamp(open, 0, instances.Count - 1);
-            inside.Controls.Add(_instanceLabel);
-            inside.Controls.Add(_instanceBox);
-        }
         _about.Controls.Add(inside);
 
         _confirm.Click += (_, _) => { if (Chosen != null) DialogResult = DialogResult.OK; };
@@ -93,7 +76,7 @@ internal sealed class ModeDialog : OreForm
         stack.Controls.Add(new Label
         {
             Text = switching
-                ? T("Choose the mode to use. Servers that are running are stopped safely before the mode changes.")
+                ? T("Choose the mode to use. Servers that are running keep running: on the way to Single-Instance Mode you choose which one to carry over.")
                 : T("Choose how you want to use BDS Manager. You can change this at any time with the BDS Mode button."),
             AutoSize = true, MaximumSize = new Size(660, 0), ForeColor = Ore.Muted, Margin = new Padding(6, 0, 3, 10),
         });
@@ -113,21 +96,21 @@ internal sealed class ModeDialog : OreForm
     private static string[] PointsOf(BdsMode mode) => mode == BdsMode.Single
         ?
         [
-            T("Easy to manage"), T("Run a single Bedrock server"), T("Multiple worlds available"), T("Add-on support"),
-            T("Easier to set up and manage"), T("Less complex settings to adjust"),
+            T("Run and manage a single Bedrock server"), T("Manage multiple worlds"), T("Add-on support"),
         ]
         :
         [
-            T("Easy to manage"), T("Run multiple Bedrock servers"), T("Multiple worlds available"), T("Add-on support"),
-            T("More advanced configurations"), T("Multi-NIC networking configurations"),
+            T("Run and manage multiple Bedrock Servers"), T("Manage multiple worlds per instance"), T("Add-on support"),
         ];
 
     private void Choose(BdsMode mode)
     {
         Chosen = mode;
+        _pointedAt = mode; // the box shows what was just chosen, whatever was pointed at before
         _single.Chosen = mode == BdsMode.Single;
         _multi.Chosen = mode == BdsMode.Multi;
         _confirm.Enabled = true;
+        _confirm.Visible = mode != _inUse; // nothing to confirm while the mode in use is the one selected
         _confirm.Kind = ButtonKind.Primary; // green once there is something to confirm
         ShowAbout();
     }
@@ -141,8 +124,6 @@ internal sealed class ModeDialog : OreForm
     /// <summary>The box below is shared: it is about the mode pointed at, otherwise about the one that is chosen.</summary>
     private void ShowAbout()
     {
-        // The instance is chosen for Single-Instance Mode only: with the other mode in the box, it isn't there.
-        _instanceBox.Visible = _instanceLabel.Visible = (_pointedAt ?? Chosen) == BdsMode.Single;
         if ((_pointedAt ?? Chosen) is not { } mode)
         {
             _about.Text = T("What each mode offers");
@@ -158,6 +139,7 @@ internal sealed class ModeDialog : OreForm
     protected override void OnLoad(EventArgs e)
     {
         base.OnLoad(e);
+        if (Chosen is { } chosen) ActiveControl = chosen == BdsMode.Single ? _single : _multi; // the keyboard starts on the mode in use
         WindowPlacement.Center(this);
     }
 

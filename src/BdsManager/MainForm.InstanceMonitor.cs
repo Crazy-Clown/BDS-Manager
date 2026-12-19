@@ -19,6 +19,7 @@ public sealed partial class MainForm
         _instanceCards.StopClicked += async i => await ForAsync(RunOf(i), () => StopServerAsync());
         _instanceCards.RestartClicked += async i => await ForAsync(RunOf(i), RestartServerAsync);
         _instanceCards.OpenClicked += async i => await ShowInstanceAsync(i);
+        _instanceCards.MoveRequested += MoveInstance;
         _instanceCards.PageClicked += async (i, page) => await ShowPageOfAsync(i, page);
         _instanceCards.UpdateClicked += async i => await UpdateInstanceAsync(i);
         _instanceCards.RenameClicked += async i => await ForAsync(null, () => RenameInstanceAsync(i));
@@ -192,16 +193,44 @@ public sealed partial class MainForm
     private static string InstanceNames(IEnumerable<InstanceRun> runs) => string.Join(", ", runs.Select(r => $"\"{r.Instance!.Name}\""));
 
     /// <summary>Stops every server at the same time, after asking about the players online. False if one still runs.</summary>
-    private async Task<bool> StopAllAsync(string action, IReadOnlyCollection<string>? alreadyWarnedAbout = null)
+    private Task<bool> StopAllAsync(string action, IReadOnlyCollection<string>? alreadyWarnedAbout = null, bool quitting = false) => StopRunsAsync(RunningRuns, action, alreadyWarnedAbout, quitting);
+
+    private StoppingWindow? _stoppingWindow;
+
+    /// <summary>How long stopping the servers may take before the pop-up with the dots is shown: no time at all, it comes up at once.</summary>
+    internal static TimeSpan StoppingShownAfter { get; set; } = TimeSpan.Zero;
+
+    /// <summary>The window with the dots, while the servers are stopped to quit. Only over a window that is on the screen.</summary>
+    internal bool StoppingShown => _stoppingWindow is { IsDisposed: false, Visible: true };
+
+    /// <summary>The same for some of the servers: the others go on running.</summary>
+    /// <param name="quitting">BDS Manager closes afterwards: the window is blurred behind a pop-up with moving dots until the servers have stopped, if that takes more than a moment.</param>
+    private async Task<bool> StopRunsAsync(IReadOnlyList<InstanceRun> running, string action, IReadOnlyCollection<string>? alreadyWarnedAbout = null, bool quitting = false)
     {
-        var running = RunningRuns;
+        if (running.Count == 0) return true;
         if (!ConfirmDisconnecting(running, action, alreadyWarnedAbout))
         {
             Log("Stopping the servers was cancelled, because players are online.");
             return false;
         }
-        var stopped = await Task.WhenAll(running.Select(run => ForAsync(run, () => StopServerAsync(action, [.. run.Players.OnlineNames]))));
-        return stopped.All(s => s);
+        var stopping = Task.WhenAll(running.Select(run => ForAsync(run, () => StopServerAsync(action, [.. run.Players.OnlineNames]))));
+        // The pop-up comes up at once, so it is clear right away that the click was taken and the servers are being stopped.
+        if (quitting && await Task.WhenAny(stopping, Task.Delay(StoppingShownAfter)) != stopping
+            && Visible && WindowState != FormWindowState.Minimized && !IsDisposed)
+        {
+            _stoppingWindow = new StoppingWindow(this, running.Count, _appIcon);
+            _stoppingWindow.Open();
+        }
+        var stopped = await stopping;
+        var all = stopped.All(s => s);
+        // Stopped: it stays until the program closes. Not stopped: BDS Manager stays open, and can be used again.
+        if (!all && _stoppingWindow is { } window)
+        {
+            _stoppingWindow = null;
+            window.Done();
+            window.Dispose();
+        }
+        return all;
     }
 
     // ───────────────────────────── What is shown ─────────────────────────────
@@ -243,7 +272,9 @@ public sealed partial class MainForm
             Players: up ? $"{_players.OnlineCount}" + (MaxPlayers() is { } max ? $"/{max}" : "") : null,
             IsOpen: instance == _main.CurrentInstance, Version: InstalledText,
             Update: newer, UpToDate: known && newer == null, CanUpdate: !_busy && !_startChecking, AutoStart: _settings.RestartAfterCrash,
-            CanRestart: canRestart, Restarting: Here.Restarting);
+            CanRestart: canRestart, Restarting: Here.Restarting,
+            // From the click, through the checks before it, until the server says that it has started.
+            Starting: _external == null && !Here.Restarting && (_startChecking || (running && !_server.HasStarted && !_server.IsStopping)));
     });
 
     private List<InstanceInfo> AllInfo => [.. AllInstances.Select(InfoOf)];
@@ -285,6 +316,9 @@ public sealed partial class MainForm
         var info = all.FirstOrDefault(i => i.IsOpen);
         var run = RunOf(info?.Instance);
         _exeDot.ForeColor = info?.StateColour ?? Ore.Muted;
+        if (info != null && _exeBar.BackColor != info.Colour) _exeBar.BackColor = info.Colour;
+        if (_exeBar.Visible != (info != null)) _exeBar.Visible = info != null;
+        AlignExeBar();
         _exeState.Text = info == null ? T("No instance is open") : info.Name;
         _exeWorld.Text = info?.World;
         _exeWorld.Visible = info?.World is { Length: > 1 };
@@ -322,18 +356,20 @@ public sealed partial class MainForm
         var only = SingleMode && !none ? all.FirstOrDefault(i => i.IsOpen) : null;
         var (text, name, kind) =
             none ? (T("CREATE INSTANCE"), T("Create Instance"), ButtonKind.Primary)
-            : only is { Running: true } ? (T("STOP SERVER"), T("Stop Server"), ButtonKind.Destructive)
+            : only is { Running: true, Starting: false } ? (T("STOP SERVER"), T("Stop Server"), ButtonKind.Destructive)
             : only != null ? (T("START SERVER"), T("Start Server"), ButtonKind.Primary)
             : (T("SERVER ACTIONS"), T("Server Actions"), ButtonKind.Caution);
         if (_actionsButton.Text != text) (_actionsButton.Text, _actionsButton.AccessibleName) = (text, name);
         if (_actionsButton.Kind != kind) _actionsButton.Kind = kind;
-        _actionsButton.Enabled = none || (only != null ? only.Running ? only.CanStop : only.CanStart : all.Count > 0);
+        _actionsButton.Busy = only is { Starting: true };
+        _actionsButton.Enabled = none || (only != null ? only.Starting || (only.Running ? only.CanStop : only.CanStart) : all.Count > 0);
     }
 
     private async Task ActionsClickedAsync()
     {
         if (_main.CurrentInstance is not { } open) await NewInstanceAsync();
         else if (!SingleMode) ShowServerActions();
+        else if (InfoOf(open) is { Starting: true }) return; // already on its way
         else if (InfoOf(open).Running) await ForAsync(RunOf(open), () => StopServerAsync());
         else For(RunOf(open), () => StartServer());
     }

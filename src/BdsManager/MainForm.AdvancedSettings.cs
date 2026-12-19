@@ -63,7 +63,7 @@ public sealed partial class MainForm
             if (!_main.AdvancedOn) ForgetAdvancedCards(); // nothing is kept while it is off
             ApplyAdvancedOn();
             RefreshAdvanced();
-            if (_main.AdvancedOn) BeginInvoke(() => ShowWhole(_advancedSection)); // the cards are long: the section moves to the top of the page
+            if (_main.AdvancedOn) AdvancedToTop(); // the cards are long: the section moves to the top of the page
         };
         ApplyAdvancedOn();
 
@@ -84,8 +84,9 @@ public sealed partial class MainForm
         _advancedSection.Collapsed = true; // always at first, and again when the page is left: it is long
         _advancedSection.CollapsedChanged += (_, _) =>
         {
+            FillPageWithAdvanced();
             RefreshAdvanced();
-            if (!_advancedSection.Collapsed) BeginInvoke(() => ShowWhole(_advancedSection));
+            if (!_advancedSection.Collapsed) AdvancedToTop();
         };
         _tabs.SelectedIndexChanged += (_, _) =>
         {
@@ -106,6 +107,7 @@ public sealed partial class MainForm
         _advancedTop.SetShown(_advancedAbout, !on);
         _advancedTop.SetShown(_advancedAboutRow, on);
         _advancedTop.SetShown(_advancedTools, on);
+        FillPageWithAdvanced();
         FitAdvanced();
     }
 
@@ -198,6 +200,40 @@ public sealed partial class MainForm
         FitAdvanced();
     }
 
+    /// <summary>
+    /// While it is folded out, the section is at least as high as the page. So it can always be at the top of the page,
+    /// with the search in the same place, whether the search leaves forty settings or none.
+    /// </summary>
+    private void FillPageWithAdvanced()
+    {
+        if (_advancedSection == null || PageOf(_advancedSection) is not { } page) return;
+        if (!_advancedPageWatched)
+        {
+            _advancedPageWatched = true;
+            page.ClientSizeChanged += (_, _) => FillPageWithAdvanced();
+        }
+        var height = _advancedSection.Collapsed || !_main.AdvancedOn ? 0 : page.ClientSize.Height;
+        if (_advancedList.MinHeight == height) return;
+        _advancedList.MinHeight = height;
+        FitAdvanced();
+    }
+
+    private bool _advancedPageWatched, _advancedToTopQueued;
+
+    /// <summary>Moves the section to the top of the page, once the page has been laid out for what changed.</summary>
+    private void AdvancedToTop()
+    {
+        if (_advancedToTopQueued || !IsHandleCreated) return;
+        _advancedToTopQueued = true;
+        BeginInvoke(() =>
+        {
+            _advancedToTopQueued = false;
+            if (_advancedSection.Collapsed || Elsewhere) return;
+            FillPageWithAdvanced();
+            ShowAtTop(_advancedSection);
+        });
+    }
+
     private void FitAdvanced() => _advancedSection?.Parent?.PerformLayout(_advancedSection, nameof(Height));
 
     /// <summary>The known settings and any others this file has.</summary>
@@ -229,7 +265,11 @@ public sealed partial class MainForm
         });
         var found = GameRules.Search(options, _advancedSearch.Text, o => (o.Name, o.Id, o.Description)).Select(CardOf).ToList();
         foreach (var card in found) card.ShowValue(now, !_busy, WaitsForRestart(card.Option, now));
-        if (_advancedList.Show(found)) FitAdvanced();
+        if (_advancedList.Show(found))
+        {
+            FitAdvanced();
+            if (!prepare) AdvancedToTop(); // other results: it stays where it is, at the top
+        }
         var count = found.Count;
         _advancedCount.Text = count == 0 ? T("No settings found") : count == 1 ? T("1 setting") : T($"{count} settings");
         _advancedRefresh.Enabled = all.Count > 0;

@@ -28,6 +28,9 @@ public sealed class ServerController : IServerConsole, IDisposable
     /// <summary>True once the running server has printed "Server started"; false while it is still starting up.</summary>
     public bool HasStarted { get; private set; }
 
+    /// <summary>True once the server has printed "Quit correctly": the last thing it says after saving and closing its world. False again when it is started.</summary>
+    public bool QuitCorrectly { get; private set; }
+
     /// <summary>True after "stop" was sent (also when typed in the console) or the server was force-closed, until it is started again.</summary>
     public bool IsStopping => _run.Stopping;
 
@@ -75,6 +78,7 @@ public sealed class ServerController : IServerConsole, IDisposable
         };
 
         HasStarted = false;
+        QuitCorrectly = false;
         _run = run;
         process.Start();
         process.BeginOutputReadLine();
@@ -86,6 +90,7 @@ public sealed class ServerController : IServerConsole, IDisposable
     private void OnLine(string line)
     {
         if (!HasStarted && line.Contains("Server started", StringComparison.OrdinalIgnoreCase)) HasStarted = true;
+        if (line.Contains("Quit correctly", StringComparison.OrdinalIgnoreCase)) QuitCorrectly = true;
         OutputReceived?.Invoke(line);
     }
 

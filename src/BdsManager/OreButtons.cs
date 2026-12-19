@@ -89,6 +89,8 @@ internal sealed class OreButton : Button
         {
             if (_watched != null) { _watched.MouseMove -= ParentMouseMove; _watched.MouseLeave -= ParentMouseLeave; }
             _whyTip?.Dispose();
+            _busyTimer?.Dispose();
+            _busyTip?.Dispose();
         }
         base.Dispose(disposing);
     }
@@ -121,6 +123,55 @@ internal sealed class OreButton : Button
         set { field = value; Invalidate(); }
     }
 
+    private System.Windows.Forms.Timer? _busyTimer;
+    private ToolTip? _busyTip;
+
+    /// <summary>The tip while it is busy.</summary>
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public string BusyText { get; set; } = T("Starting…");
+
+    /// <summary>The tip that is shown now because it is busy, or nothing.</summary>
+    internal string BusyTipNow => _busyTip?.GetToolTip(this) ?? "";
+    private static readonly System.Diagnostics.Stopwatch BusyClock = System.Diagnostics.Stopwatch.StartNew();
+
+    /// <summary>
+    /// What the button stands for is under way: it keeps its size and place, but is grey, without its text, and has the
+    /// moving dots on it. A click does nothing until it is over.
+    /// </summary>
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public bool Busy
+    {
+        get;
+        set
+        {
+            if (field == value) return;
+            field = value;
+            Cursor = value ? Cursors.Default : Cursors.Hand;
+            if (value)
+            {
+                _busyTimer ??= NewBusyTimer();
+                _busyTimer.Start();
+            }
+            else _busyTimer?.Stop();
+            // What it is busy with, as a tip under the mouse: the button itself has no text meanwhile.
+            if (value) (_busyTip ??= Ore.NewToolTip()).SetToolTip(this, BusyText);
+            else if (_busyTip != null) { _busyTip.SetToolTip(this, ""); _busyTip.Hide(this); } // gone at once, also when it is showing
+            Invalidate();
+        }
+    }
+
+    private System.Windows.Forms.Timer NewBusyTimer()
+    {
+        var timer = new System.Windows.Forms.Timer { Interval = 30 };
+        timer.Tick += (_, _) => { if (Visible && IsHandleCreated) Invalidate(); };
+        return timer;
+    }
+
+    protected override void OnClick(EventArgs e)
+    {
+        if (!Busy) base.OnClick(e);
+    }
+
     private int U(int units) => LogicalToDeviceUnits(units);
 
     private Font TextFont => Text.Any(char.IsDigit) ? Ore.Number : Font; // version numbers stay easy to read
@@ -140,6 +191,16 @@ internal sealed class OreButton : Button
     {
         var g = e.Graphics;
         g.Clear(Parent?.BackColor ?? Ore.Panel);
+        if (Busy)
+        {
+            // Grey and still, whatever it is otherwise: only the dots move.
+            var area = Ore.Box(g, ClientRectangle, Ore.GreySkin, U(2), U(4));
+            if (Focused && KeyboardFocus.Shown) Ore.Frame(g, Ore.Focus, ClientRectangle, U(2));
+            var dot = Math.Max(U(5), Math.Min(U(8), area.Height / 3));
+            var (resting, up) = WaveDots.ColoursOn(Ore.GreySkin.Face, Ore.GreySkin.Ink); // seen in every theme
+            WaveDots.Paint(g, area, dot, resting, up, BusyClock.Elapsed.TotalSeconds);
+            return;
+        }
         var pressed = Enabled && ((_mouseDown && _hover) || _keyDown);
         var lit = _hover || pressed;
         var skin = !Enabled ? Ore.OffSkin : Kind switch
