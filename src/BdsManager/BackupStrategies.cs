@@ -71,26 +71,48 @@ public static class BackupStrategies
         all.Insert(0, strategy);
     }
 
-    /// <summary>What a new BDS Manager begins with. The first backup of a world is always a full one.</summary>
-    public static BackupStrategy First() => new() { Name = T("Default"), Automatic = true, Minutes = 15, Keep = 24, Incremental = true };
+    /// <summary>
+    /// What a new BDS Manager begins with: a default that makes no backups, so nothing is backed up until the user chooses to,
+    /// and one that backs up every 15 minutes, ready to be chosen.
+    /// </summary>
+    public static List<BackupStrategy> ForNew()
+    {
+        var automatic = First();
+        automatic.Name = T("Normal");
+        return [DefaultNone(), automatic];
+    }
 
-    /// <summary>The strategy for instances that are never backed up.</summary>
-    public static BackupStrategy None() => new() { Name = T("No Backups"), Off = true, Automatic = false };
+    /// <summary>The strategy a new instance begins with: no backups until the user chooses a strategy that makes them.</summary>
+    public static BackupStrategy DefaultNone() => new() { Name = T("Default (No backup)"), Off = true, Automatic = false };
 
     /// <summary>
-    /// Adds a No Backups strategy to the end of the list, unless there is one already. True if it was added.
-    /// It is done once (AppSettings.NoBackupsOffered), so one the user deleted doesn't come back.
+    /// For a BDS Manager from before: makes "Default (No backup)" the default strategy, as it is in a new one. The instances
+    /// that followed the default until now get that strategy as their own, so they go on being backed up exactly as before.
+    /// True if the list changed. It is done once (AppSettings.DefaultNoneMadeDefault).
     /// </summary>
-    public static bool OfferNone(List<BackupStrategy> all)
+    public static bool MakeDefaultNoneTheDefault(List<BackupStrategy> all, IEnumerable<Instance> instances)
     {
-        if (all.Any(s => s.Off)) return false;
-        var none = None();
-        for (var n = 2; Named(all, none.Name) != null; n++) none.Name = T("No Backups") + $" {n}";
-        all.Add(none);
+        if (all.Count == 0) return false;
+        if (ForNewInstance(all) is var at && at == 0 && all[0].Off && SaysDefault(all[0].Name)) return false; // it is already
+        var before = all[0];
+        if (at == 0) all.Add(DefaultNone()); // the user deleted it
+        var none = all[at == 0 ? ^1 : at];
+        foreach (var instance in instances.Where(i => i.Strategy == null || Named(all, i.Strategy) == null)) instance.Strategy = before.Name;
+        MakeDefault(all, none);
         return true;
     }
 
-    /// <summary>The choices an instance had on the Backups page before there were strategies.</summary>
-    public static BackupStrategy From(AppSettings settings, string name) =>
-        new() { Name = name, Automatic = settings.AutoBackupEnabled, Minutes = settings.AutoBackupMinutes, Keep = settings.BackupsToKeep, Incremental = settings.IncrementalBackups };
+    /// <summary>Where in the list the strategy is that a new instance begins with: "Default (No backup)", or the default if that one has gone.</summary>
+    public static int ForNewInstance(IReadOnlyList<BackupStrategy> all)
+    {
+        for (var i = 0; i < all.Count; i++)
+            if (all[i].Off && all[i].Name.Equals(T("Default (No backup)"), StringComparison.CurrentCultureIgnoreCase)) return i;
+        return 0;
+    }
+
+    /// <summary>True for a default strategy whose name says that it is the default already, so "default" isn't written beside it again.</summary>
+    public static bool SaysDefault(string name) => name == T("Default") || name == T("Default (No backup)");
+
+    /// <summary>A strategy that backs up by itself, as a start for one of the user's own. The first backup of a world is always a full one.</summary>
+    public static BackupStrategy First() => new() { Name = T("Default"), Automatic = true, Minutes = 15, Keep = 24, Incremental = true };
 }

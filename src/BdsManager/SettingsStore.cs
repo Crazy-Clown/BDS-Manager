@@ -16,7 +16,6 @@ public sealed class SettingsStore(string dataDirectory)
 {
     public const string InstancesFolder = "instances";
     private const string FileName = "settings.json";
-    public const string BeforeInstances = "settings-before-instances.json";
 
     private static readonly PropertyInfo[] Properties = [.. typeof(AppSettings).GetProperties(BindingFlags.Public | BindingFlags.Instance).Where(p => p is { CanRead: true, CanWrite: true })];
     private static readonly JsonSerializerOptions AppWideOnly = Only(appWide: true);
@@ -48,7 +47,7 @@ public sealed class SettingsStore(string dataDirectory)
 
     private string FileOf(Instance instance) => Path.Combine(FolderOf(instance), FileName);
 
-    /// <summary>Reads the settings, with those of the loaded instance. Ones from before there were instances are all in one file.</summary>
+    /// <summary>Reads the settings, with those of the loaded instance.</summary>
     public AppSettings Load()
     {
         var settings = Read(AppFile, null) ?? new AppSettings();
@@ -143,7 +142,7 @@ public sealed class SettingsStore(string dataDirectory)
 
     /// <summary>Backups of an earlier instance with this name are never mixed with those of a new one.</summary>
     private bool BackupsTaken(string name) =>
-        new[] { WorldBackup.FolderName, WorldBackup.PreviewFolderName }.Any(f => Directory.Exists(Path.Combine(dataDirectory, f, name)));
+        Directory.Exists(Path.Combine(dataDirectory, WorldBackup.FolderName, name));
 
     /// <summary>Settings left by an instance of this name that was taken off the list: used again if it is the same folder, put aside otherwise.</summary>
     private void MakeRoom(Instance instance)
@@ -197,8 +196,7 @@ public sealed class SettingsStore(string dataDirectory)
         own.Discord = new();
         own.Firewall = null; // its rules are for the other program
         copy.Strategy = source.Strategy;
-        (own.LastBackup, own.LastPreviewBackup) = (null, null);
-        if (own.BackupLocation is { } place && (Instances.Same(place, from) || Instances.Inside(place, from))) own.BackupLocation = null;
+        own.LastBackup = null;
         SaveInstance(copy, own);
         var hashes = FileHashStore.PathFor(FolderOf(source), from);
         if (File.Exists(hashes))
@@ -299,15 +297,9 @@ public sealed class SettingsStore(string dataDirectory)
         string Moved(string path) => SettingsStore.Moved(path, from, to);
 
         var current = settings.CurrentInstance;
-        foreach (var each in settings.Instances!)
-        {
-            var own = each == current ? settings : ReadInstance(each);
-            // Any instance may keep its backups in the folder that was moved.
-            var backups = own.BackupLocation is { } place && Moved(place) is var now && now != place && !Directory.Exists(place) && Directory.Exists(now);
-            if (backups) own.BackupLocation = Moved(own.BackupLocation!);
-            if (each == instance) RekeyWorlds(own, Moved);
-            if (each != current && (backups || each == instance)) SaveInstance(each, own);
-        }
+        var own = instance == current ? settings : ReadInstance(instance);
+        RekeyWorlds(own, Moved);
+        if (instance != current) SaveInstance(instance, own);
 
         var (oldHashes, newHashes) = (FileHashStore.PathFor(FolderOf(instance), from), FileHashStore.PathFor(FolderOf(instance), to));
         if (File.Exists(oldHashes)) File.Move(oldHashes, newHashes, overwrite: true);
@@ -323,146 +315,21 @@ public sealed class SettingsStore(string dataDirectory)
         Save(settings);
     }
 
-    // ───────────────────────────── From before several instances could run ─────────────────────────────
-
-    public const string BeforeSeveral = "settings-before-4.0";
+    // ───────────────────────────── At start-up ─────────────────────────────
 
     /// <summary>
-    /// The first time version 4 runs: the backup settings of the instances become strategies, the backups get one folder for
-    /// all instances, and each instance a colour. The settings files are copied first, so an earlier version can have them back.
-    /// Returns messages for the log.
+    /// Before the settings are used: a new BDS Manager gets its list of instances, empty, and the backup strategies it begins
+    /// with; every instance has a colour.
     /// </summary>
-    public IReadOnlyList<string> UpgradeToSeveral(AppSettings settings)
+    public void Prepare(AppSettings settings)
     {
-        var log = new List<string>();
+        var changed = settings.Instances == null;
         var all = settings.Instances ??= [];
-        if (settings.BackupStrategies is not { Count: > 0 } strategies)
+        if (settings.BackupStrategies is not { Count: > 0 })
         {
-            if (File.Exists(AppFile) && KeepSettingsFiles() is { } kept) log.Add($"The settings from before version 4 are kept in {kept}.");
-            settings.BackupStrategies = strategies = [BackupStrategies.From(settings, T("Normal"))];
-            foreach (var instance in all.Where(i => i != settings.CurrentInstance && File.Exists(FileOf(i))))
-            {
-                var plan = BackupStrategies.From(ReadInstance(instance), instance.Name);
-                if (strategies.Find(s => s.SameAs(plan)) is not { } same)
-                {
-                    if (BackupStrategies.Named(strategies, plan.Name) != null) plan.Name += " (2)";
-                    strategies.Add(same = plan);
-                }
-                if (same != strategies[0]) instance.Strategy = same.Name;
-            }
-            // One in a server folder was made by a very old version: it isn't a place for the backups of all instances.
-            if (settings.BackupLocation is { } place && !all.Any(i => Instances.Same(place, i.Folder) || Instances.Inside(place, i.Folder))) settings.BackupsFolder = place;
-            InstanceColours.Assign(all);
-            Save(settings);
+            settings.BackupStrategies = BackupStrategies.ForNew();
+            changed = true;
         }
-        else if (InstanceColours.Assign(all)) Save(settings);
-        return log;
-    }
-
-    /// <summary>Copies settings.json and those of the instances. Returns where they are; null if that was done before.</summary>
-    private string? KeepSettingsFiles()
-    {
-        var to = Path.Combine(dataDirectory, BeforeSeveral);
-        if (Directory.Exists(to)) return null;
-        Directory.CreateDirectory(to);
-        File.Copy(AppFile, Path.Combine(to, FileName));
-        var instances = Path.Combine(dataDirectory, InstancesFolder);
-        if (Directory.Exists(instances))
-            foreach (var file in Directory.GetDirectories(instances).Select(f => Path.Combine(f, FileName)).Where(File.Exists))
-            {
-                var copy = Path.Combine(to, InstancesFolder, Path.GetFileName(Path.GetDirectoryName(file)!), FileName);
-                Directory.CreateDirectory(Path.GetDirectoryName(copy)!);
-                File.Copy(file, copy);
-            }
-        return to;
-    }
-
-    // ───────────────────────────── From before there were instances ─────────────────────────────
-
-    /// <summary>
-    /// Turns settings from before there were instances into an instance for each server folder known: the one in use and the
-    /// others that still have a server. Each gets what was saved for it and the choices made so far. The old file is kept.
-    /// Returns messages for the log.
-    /// </summary>
-    public IReadOnlyList<string> Upgrade(AppSettings settings)
-    {
-        if (settings.Instances != null) return [];
-        var log = new List<string>();
-        var all = settings.Instances = [];
-        if (!File.Exists(AppFile)) settings.BackupStrategies = [BackupStrategies.First()]; // the first start of a new BDS Manager
-        if (settings.ServerDirectory is { Length: > 0 } current)
-        {
-            if (File.Exists(AppFile)) File.Copy(AppFile, Path.Combine(dataDirectory, BeforeInstances), overwrite: true);
-            settings.LastBackup = PreviewServers.Contains(settings.PreviewServers, current) ? settings.LastPreviewBackup : settings.LastBackup;
-            Instances.Add(all, current).LastOpened = DateTime.Now;
-            var worlds = settings.WorldSettings.Keys.Concat(settings.WorldJoined.Keys).Concat(settings.WorldPlayers.Keys).Concat(settings.NewWorlds.Keys).Concat(settings.ImportedWorlds.Keys);
-            foreach (var folder in settings.PreviewServers.Concat(worlds.Select(w => Path.GetDirectoryName(Path.GetDirectoryName(w))).OfType<string>()).Concat(settings.WaitingPermissions.Keys))
-                if (Instances.HasServer(folder)) Instances.Add(all, folder);
-
-            var before = JsonSerializer.Serialize(settings);
-            foreach (var instance in all)
-            {
-                var own = instance == settings.CurrentInstance ? settings : JsonSerializer.Deserialize<AppSettings>(before)!;
-                KeepOwnWorlds(own, instance.Folder);
-                if (own != settings)
-                {
-                    (own.InstalledVersion, own.LastUpdateCheck, own.LastBackup) = (null, null, null);
-                }
-                SaveInstance(instance, own);
-            }
-            TakeSavedFiles(all, settings.PreviewServers, log);
-            log.Add($"Each server is an instance now: {string.Join(", ", all.Select(i => $"\"{i.Name}\" ({i.Folder})"))}. The settings from before are kept in {BeforeInstances}.");
-        }
-        Save(settings);
-        return log;
-    }
-
-    /// <summary>Forgets what is saved for worlds of other server folders.</summary>
-    private static void KeepOwnWorlds(AppSettings settings, string folder)
-    {
-        void Keep<T>(Dictionary<string, T> worlds)
-        {
-            foreach (var key in worlds.Keys.Where(k => !Instances.Inside(k, folder)).ToList()) worlds.Remove(key);
-        }
-        Keep(settings.WorldSettings);
-        Keep(settings.WorldJoined);
-        Keep(settings.WorldPlayers);
-        Keep(settings.NewWorlds);
-        Keep(settings.ImportedWorlds);
-        foreach (var key in settings.WaitingPermissions.Keys.Where(k => !Instances.Same(k, folder)).ToList()) settings.WaitingPermissions.Remove(key);
-    }
-
-    /// <summary>
-    /// The copies of settings files were in one place for all official servers and one for all Preview servers. They go to
-    /// the instance of that kind; with several, each gets a copy, as it can't be told whose they are.
-    /// </summary>
-    private void TakeSavedFiles(List<Instance> all, List<string> previewServers, List<string> log)
-    {
-        foreach (var (root, preview) in new[] { (dataDirectory, false), (Path.Combine(dataDirectory, "preview"), true) })
-        {
-            var owners = all.Where(i => PreviewServers.Contains(previewServers, i.Folder) == preview).ToList();
-            if (owners.Count == 0) continue;
-            try
-            {
-                foreach (var instance in owners)
-                {
-                    foreach (var name in preview ? new[] { "backups" } : ["backups", "public-ip-backups"])
-                    {
-                        var (from, to) = (Path.Combine(root, name), Path.Combine(FolderOf(instance), name));
-                        if (!Directory.Exists(from)) continue;
-                        if (owners.Count == 1 && !Directory.Exists(to)) Directory.Move(from, to);
-                        else DataMigration.CopyMissing(from, to);
-                    }
-                    var (hashes, own) = (FileHashStore.PathFor(root, instance.Folder), FileHashStore.PathFor(FolderOf(instance), instance.Folder));
-                    if (!File.Exists(hashes) || File.Exists(own)) continue;
-                    Directory.CreateDirectory(Path.GetDirectoryName(own)!);
-                    File.Copy(hashes, own);
-                }
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                log.Add($"Some saved settings files could not be moved from {root} to their instance: {ex.Message}");
-            }
-        }
+        if (InstanceColours.Assign(all) || changed) Save(settings);
     }
 }

@@ -43,16 +43,6 @@ internal static class Program
                 "BDS Manager", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
-        // BDS-Updater, this app's name before 2.0, uses its own lock: both must never run the same server at once.
-        if (Mutex.TryOpenExisting(@"Local\BDS-Updater-SingleInstance", out var previousVersion))
-        {
-            previousVersion.Dispose();
-            MessageBox.Show(T("BDS-Updater, the previous version of BDS Manager, is still running.\n\n" +
-                              "Quit it first (right-click its icon in the notification area and choose Exit), then start BDS Manager again. " +
-                              "BDS Manager carries on with the same settings when it's in the same folder."),
-                "BDS Manager", MessageBoxButtons.OK, MessageBoxIcon.Information);
-            return;
-        }
 
         ApplicationConfiguration.Initialize();
         Ore.Start(); // before any window is created

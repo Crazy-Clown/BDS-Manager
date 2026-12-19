@@ -290,27 +290,8 @@ public sealed partial class MainForm
         _main.BackupsFolder = Instances.Same(chosen, AppSettings.AppDataDirectory) ? null : chosen;
         SaveSettings();
         Log($"Backups will be saved in {Path.Combine(BackupLocation, WorldBackup.FolderName)}, in a folder for each instance. The ones made before stay where they are.");
-        MigrateBackupFolder();
         RefreshBackupUi();
         RefreshBackupList();
-    }
-
-    /// <summary>
-    /// Moves backups from the old "world backups" folder name to "world_backups".
-    /// </summary>
-    private void MigrateBackupFolder()
-    {
-        var location = BackupLocation;
-        if (!Directory.Exists(location)) return;
-        try
-        {
-            if (WorldBackup.MigrateLegacyFolder(location) is { } message) Log(message);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            Log($"Couldn't rename \"{WorldBackup.LegacyFolderName}\" to \"{WorldBackup.FolderName}\" in {location}: {ex.Message} " +
-                "(close any window showing that folder, then restart BDS Manager).");
-        }
     }
 
     private void OpenBackupFolder()
@@ -744,6 +725,32 @@ public sealed partial class MainForm
             replaceNetwork = network?.Checked == true;
         }
 
+        // The ports that would come back must not be those of another instance: then the instance keeps the ones it has.
+        string[] portKeys = [ServerProperties.ServerPort, InstancePorts.PortV6, ServerProperties.ServerUdpPorts];
+        var keptPorts = new Dictionary<string, string>();
+        if (replaceConfig || replaceNetwork)
+        {
+            var now = KnownProperties();
+            Dictionary<string, string> coming;
+            try { coming = WorldBackup.ReadConfigFile(backup, ServerProperties.FileName) is { } saved ? InstanceNetwork.PortsIn(saved) : []; }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException) { coming = []; }
+            var (lines, rangeOnly) = NewPortClashes(now, coming.Where(p => portKeys.Contains(p.Key)).ToDictionary());
+            if (lines.Count > 0)
+            {
+                var listed = string.Join("\n", lines);
+                var without = new TaskDialogButton(T("Restore Without Ports"));
+                if (Prompt.Show(this, new TaskDialogPage
+                    {
+                        Text = rangeOnly
+                            ? T($"The port range in this backup is already configured to be used for another instance.\n\n{listed}\n\nRestore without it? The instance keeps the ports it has now, and everything else is restored.")
+                            : T($"The port(s) in this backup are already configured to be used for another instance.\n\n{listed}\n\nRestore without them? The instance keeps the ports it has now, and everything else is restored."),
+                        Icon = TaskDialogIcon.Warning, Buttons = { without, TaskDialogButton.Cancel }, DefaultButton = without, AllowCancel = true,
+                    }) != without) return;
+                keptPorts = portKeys.Where(now.ContainsKey).ToDictionary(k => k, k => now[k].Trim());
+                savedPorts = savedPorts.Where(p => !portKeys.Contains(p.Key)).ToDictionary();
+            }
+        }
+
         var isActive = string.Equals(ActiveWorldName(), backup.World, StringComparison.OrdinalIgnoreCase);
         var serverRunning = _server.IsRunning || HasExternalServer();
         var mustStop = serverRunning && (isActive || replaceConfig || replaceNetwork);
@@ -774,8 +781,9 @@ public sealed partial class MainForm
                           ? T($" The restored server.properties makes \"{restoredLevel}\" the active world.") : "")
                     : T("\n\nSettings files: the ones in the server folder now are kept.")) +
             (replaceNetwork
-                ? T("\n\nNetwork settings of the instance: replaced with the ones from the backup.") + "\n" + string.Join("\n", savedPorts.Select(p => $"    {p.Key}={p.Value}").Append("    " + T("Network interface:") + " " + (savedNetwork!.AdapterName ?? T("Default interface"))))
+                ? T("\n\nNetwork settings of the instance: replaced with the ones from the backup.") + "\n" + string.Join("\n", savedPorts.Select(p => $"    {p.Key}={p.Value}").Concat(keptPorts.Count > 0 ? ["    " + T("Ports: the ones the instance has now are kept, because another instance uses those of the backup.")] : Array.Empty<string>()).Append("    " + T("Network interface:") + " " + (savedNetwork!.AdapterName ?? T("Default interface"))))
                 : "") +
+            (keptPorts.Count > 0 && !replaceNetwork ? "\n\n" + T("Ports: the ones the instance has now are kept, because another instance uses those of the backup.") : "") +
             (mustStop ? T("\n\nThe server is running and has to be stopped first. You'll be asked before it is stopped.") : "");
 
         var restoreButton = new TaskDialogButton(T("Restore"));
@@ -842,6 +850,11 @@ public sealed partial class MainForm
             }
             result = await Task.Run(() => WorldBackup.Restore(backup, worldsDir, root, replaceConfig, configBackup, NetworkForBackup));
             if (replaceNetwork) await RestoreNetworkAsync(savedNetwork!, replaceConfig ? [] : savedPorts, configBackup);
+            if (keptPorts.Count > 0 && replaceConfig && PropertiesPath is { } restored && File.Exists(restored))
+            {
+                ServerProperties.Update(restored, keptPorts, configBackup); // the file of the backup came back whole: its ports go out again
+                Log($"The ports of the backup are those of another instance, so this one keeps its own: {Describe(keptPorts, ", ")}.");
+            }
             if (replaceConfig)
             {
                 RememberWorldSettings();

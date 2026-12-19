@@ -26,7 +26,7 @@ public sealed class FirewallCheckTests
         Assert.Equal(expected, FirewallRules.Covers(localPort, port));
 
     [Fact]
-    public void BDS_Updater_rules_for_the_server_allow_it()
+    public void Rules_for_the_server_allow_it()
     {
         var check = FirewallRules.Check([Rule("TCP", "19132"), Rule("UDP", "19135-19160")], Exe, 19132, Udp);
 

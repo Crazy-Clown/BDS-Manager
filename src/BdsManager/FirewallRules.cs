@@ -50,11 +50,6 @@ public sealed record FirewallCheck(FirewallState State, string Summary);
 public static class FirewallRules
 {
     public const string GroupName = "BDS Manager";
-    /// <summary>The group BDS-Updater (this app's name before 2.0) used: its rules are found and replaced too.</summary>
-    public const string LegacyGroupName = "BDS-Updater";
-    /// <summary>The names before version 4, when there were rules for one server only.</summary>
-    public const string OldTcpName = "Bedrock Dedicated Server TCP";
-    public const string OldUdpName = "Bedrock Dedicated Server UDP";
 
     public static string TcpRuleName(string instance) => $"Bedrock Dedicated Server ({instance}) TCP";
     public static string UdpRuleName(string instance) => $"Bedrock Dedicated Server ({instance}) UDP";
@@ -73,8 +68,7 @@ public static class FirewallRules
         var programs = string.Join(",", entries.Select(e => e.Program).Concat(remove).Select(Quote));
         var names = string.Join(",", entries.SelectMany(e => new[] { TcpRuleName(e.Instance), UdpRuleName(e.Instance) }).Append("").Select(Quote));
         script.AppendLine($"  $programs = @({programs}); $names = @({names})");
-        script.AppendLine($"  $own = @(Get-NetFirewallRule -Group {Quote(GroupName)},{Quote(LegacyGroupName)} -ErrorAction SilentlyContinue)");
-        script.AppendLine($"  $own += @(Get-NetFirewallRule -DisplayName {Quote(OldTcpName)},{Quote(OldUdpName)} -ErrorAction SilentlyContinue)");
+        script.AppendLine($"  $own = @(Get-NetFirewallRule -Group {Quote(GroupName)} -ErrorAction SilentlyContinue)");
         script.AppendLine("  $old = @($own | Where-Object { $_ } | Sort-Object Name -Unique | Where-Object { $names -contains $_.DisplayName -or $programs -contains ($_ | Get-NetFirewallApplicationFilter).Program })");
         foreach (var (instance, path, tcp, udpPorts, adapter) in entries)
         {
@@ -161,8 +155,7 @@ public static class FirewallRules
         script.AppendLine("$ErrorActionPreference = 'SilentlyContinue'");
         script.AppendLine("[Console]::OutputEncoding = [Text.Encoding]::UTF8");
         script.AppendLine("$rules = @()");
-        script.AppendLine($"$rules += Get-NetFirewallRule -Group {Quote(GroupName)},{Quote(LegacyGroupName)}");
-        script.AppendLine($"$rules += Get-NetFirewallRule -DisplayName {Quote(OldTcpName)},{Quote(OldUdpName)}");
+        script.AppendLine($"$rules += Get-NetFirewallRule -Group {Quote(GroupName)}");
         if (!string.IsNullOrEmpty(programPath))
             script.AppendLine($"$rules += Get-NetFirewallApplicationFilter -Program {Quote(programPath)} | Get-NetFirewallRule");
         script.AppendLine("$out = @($rules | Where-Object { $_ } | Sort-Object Name -Unique | ForEach-Object {");
@@ -294,8 +287,8 @@ public static class FirewallRules
         var missing = wanted.Where(w => !active.Any(r => Lets(r, w))).ToList();
         if (missing.Count == 0)
         {
-            // Rules for this very program that BDS Manager made under another name: before it was renamed, or by an older version.
-            var old = instance == null ? null : active.FirstOrDefault(r => r.Group is GroupName or LegacyGroupName && r.Name != TcpRuleName(instance) && r.Name != UdpRuleName(instance));
+            // Rules for this very program that BDS Manager made under another name: before the instance was renamed, or by an older version.
+            var old = instance == null ? null : active.FirstOrDefault(r => r.Group == GroupName && r.Name != TcpRuleName(instance) && r.Name != UdpRuleName(instance));
             return old == null ? new FirewallCheck(FirewallState.Allowed, T($"Allowed: {portsText}."))
                 : new FirewallCheck(FirewallState.OldName, T($"Allowed: {portsText}. The rules still have another name: \"{old.Name}\"."));
         }
@@ -321,7 +314,7 @@ public static class FirewallRules
     internal static FirewallRemoval ToRemove(IEnumerable<FirewallRuleInfo> rules, string instance, string programPath, IReadOnlyCollection<string> others)
     {
         var found = rules.Where(r => r.Program is { Length: > 0 } program && !others.Any(o => SamePath(o, program)) &&
-                (r.Group is GroupName or LegacyGroupName || r.Name is OldTcpName or OldUdpName) &&
+                r.Group == GroupName &&
                 (SamePath(program, programPath) || r.Name == TcpRuleName(instance) || r.Name == UdpRuleName(instance))).ToList();
         return new FirewallRemoval([.. found.Select(r => r.Name)], [.. found.Select(r => r.Program!).Distinct(StringComparer.OrdinalIgnoreCase)]);
     }

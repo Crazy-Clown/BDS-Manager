@@ -25,11 +25,11 @@ public sealed class FirewallRulesTests
     {
         var script = FirewallRules.BuildScript([new FirewallEntry("Survival", @"D:\MinecraftServer\bedrock_server.exe", 19132, Udp)], [], @"C:\temp\err.txt");
 
-        var removeByName = script.IndexOf("Get-NetFirewallRule -DisplayName 'Bedrock Dedicated Server TCP','Bedrock Dedicated Server UDP'", StringComparison.Ordinal);
         var removeByGroup = script.IndexOf("Get-NetFirewallRule -Group 'BDS Manager'", StringComparison.Ordinal);
         var create = script.IndexOf("New-NetFirewallRule", StringComparison.Ordinal);
-        Assert.True(removeByName >= 0 && removeByGroup >= 0);
-        Assert.True(removeByName < create && removeByGroup < create);
+        var remove = script.IndexOf("Remove-NetFirewallRule", StringComparison.Ordinal);
+        Assert.True(removeByGroup >= 0 && removeByGroup < create); // the earlier rules are looked up first
+        Assert.True(remove > create); // and taken away last, so they are still there if the new ones can't be made
     }
 
     [Fact]

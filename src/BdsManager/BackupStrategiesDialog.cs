@@ -127,13 +127,17 @@ internal sealed class BackupStrategiesDialog : OreForm
     {
         if (Selected is not { } strategy || _strategies.Count < 2) return;
         var name = strategy.Name;
-        var next = _strategies.First(s => s != strategy && (s == _strategies[0] || strategy == _strategies[0])).Name;
+        var instead = _strategies.First(s => s != strategy && (s == _strategies[0] || strategy == _strategies[0]));
+        var next = instead.Name;
         var users = string.Join(", ", _instances.Where(i => BackupStrategies.Of(_strategies, i) == strategy).Select(i => $"\"{i.Name}\""));
         var delete = new TaskDialogButton(T("Delete"));
         if (Prompt.Show(this, new TaskDialogPage
         {
             Heading = T($"Delete the backup strategy \"{name}\"?"),
-            Text = (users.Length == 0 ? T("No instance uses it.") : T($"These instances use \"{next}\" instead: {users}")) + "\n\n" + T("The backups that were made are kept."),
+            Text = (users.Length == 0 ? T("No instance uses it.") : T($"These instances use \"{next}\" instead: {users}") +
+                    // Worth saying outright: with a default that makes no backups, deleting a strategy ends the backups of its instances.
+                    (instead.Off && !strategy.Off ? "\n\n" + T("That strategy makes no backups, so these instances will no longer be backed up.") : "")) +
+                   "\n\n" + T("The backups that were made are kept."),
             Icon = TaskDialogIcon.Warning,
             Buttons = { delete, TaskDialogButton.Cancel },
             DefaultButton = TaskDialogButton.Cancel,

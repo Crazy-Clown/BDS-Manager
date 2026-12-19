@@ -36,8 +36,6 @@ You need 64-bit Windows and the **.NET 10 Desktop Runtime**, which is free from 
 2. Start it. If the runtime is missing, Windows says so: click **Download it now**, run the installer from Microsoft, and start BDS Manager again. You can also install it beforehand with [this direct link to Microsoft's installer](https://aka.ms/dotnet/10.0/windowsdesktop-runtime-win-x64.exe).
 3. Click **CREATE INSTANCE**. The New Instance window downloads the server, sets up its network, firewall, players, first world and backups, and can start it straight away.
 
-**Coming from BDS-Updater** (the name before version 2.0)? Quit it, put `BDS-Manager.exe` in the same folder and start it: your settings, server and backups carry on. See the [guide](docs/guide.md#upgrading-from-bds-updater) for details.
-
 ## Screenshots
 
 Shown with made-up servers, players and addresses. More, with a description of each page, are in [the guide](docs/guide.md#the-pages).

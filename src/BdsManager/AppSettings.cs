@@ -24,23 +24,17 @@ public sealed class AppSettings
         public string ConsoleTheme = "";
         public bool LogDeleteForGood = true;
         public bool ConsoleToDiscord = true;
-        public int? FirewallTcpPort;
-        public string? FirewallUdpPorts;
-        public string? FirewallProgram;
-        public DateTime? FirewallUpdated;
         public List<string> StartAfterUpdate = [];
-        public bool AutoStartChosen;
         public bool AutoStartAll;
         public bool MetricsOn;
         public bool AdvancedOn;
         public bool? UseWindowsFirewall;
         public bool ToldFirewallOff;
-        public bool PublicIpsKept;
         public DateTime? LastPublicIpCheck;
         public bool ShowPortsAtStart = true;
         public bool BackupNetworkSettings;
         public bool BackupsOff;
-        public bool NoBackupsOffered;
+        public bool DefaultNoneMadeDefault;
         public bool? SeveralAdapters;
         public List<BackupStrategy>? BackupStrategies;
         public string? BackupsFolder;
@@ -184,22 +178,6 @@ public sealed class AppSettings
     [AppWide]
     public DateTime? LastAppUpdateCheck { get => _wide.LastAppUpdateCheck; set => _wide.LastAppUpdateCheck = value; }
 
-    /// <summary>Folder chosen for backups; a "world_backups" folder is created inside it. Null means BDS Manager's Data folder (before 2.1 it meant the server folder; existing backups there are kept by setting this to the server folder).</summary>
-    public string? BackupLocation { get; set; }
-
-    public bool AutoBackupEnabled { get; set; }
-
-    public int AutoBackupMinutes { get; set; } = 60;
-
-    public int BackupsToKeep { get; set; } = 24;
-
-    /// <summary>
-    /// Backup type on the Backups page: true for incremental (one full backup, the locked master, then only the files
-    /// that changed), false for a full backup every time. Used by scheduled backups and as the choice offered first by
-    /// Back Up Now.
-    /// </summary>
-    public bool IncrementalBackups { get; set; } = true;
-
     /// <summary>The sections of the Server and About pages that the user folded out (see MainForm.Sections.cs).</summary>
     [AppWide]
     public List<string> OpenSections { get => _wide.OpenSections; set => _wide.OpenSections = value; }
@@ -259,8 +237,6 @@ public sealed class AppSettings
     public bool ConsoleToDiscord { get => _wide.ConsoleToDiscord; set => _wide.ConsoleToDiscord = value; }
 
     public DateTime? LastBackup { get; set; }
-    /// <summary>The same for the worlds of a Preview server, from before there were instances. Read only, to bring it across.</summary>
-    public DateTime? LastPreviewBackup { get; set; }
 
     /// <summary>Public UDP port range last applied to server.properties, e.g. "19135-19155".</summary>
     public string? UdpPorts { get; set; }
@@ -291,17 +267,9 @@ public sealed class AppSettings
     [AppWide]
     public DateTime? LastPublicIpCheck { get => _wide.LastPublicIpCheck; set => _wide.LastPublicIpCheck = value; }
 
-    /// <summary>False until <see cref="AutoUpdatePublicIp"/> was turned on for the instances from before 4.0, where it was off at first.</summary>
-    [AppWide]
-    public bool PublicIpsKept { get => _wide.PublicIpsKept; set => _wide.PublicIpsKept = value; }
-
     /// <summary>The instances whose servers ran when BDS Manager closed to update itself: they are started again.</summary>
     [AppWide]
     public List<string> StartAfterUpdate { get => _wide.StartAfterUpdate; set => _wide.StartAfterUpdate = value; }
-
-    /// <summary>False until it was settled which servers start with Windows: before 4.0 that was always the default instance.</summary>
-    [AppWide]
-    public bool AutoStartChosen { get => _wide.AutoStartChosen; set => _wide.AutoStartChosen = value; }
 
     /// <summary>Every instance has Auto start, also one that is added later. Each has it as <see cref="RestartAfterCrash"/>.</summary>
     [AppWide]
@@ -319,11 +287,11 @@ public sealed class AppSettings
     [AppWide]
     public bool BackupsOn { get => !_wide.BackupsOff; set => _wide.BackupsOff = !value; }
 
-    /// <summary>The No Backups strategy was added to the list once. One the user deleted doesn't come back.</summary>
+    /// <summary>"Default (No backup)" was made the default strategy once. The user can choose another default afterwards.</summary>
     [AppWide]
-    public bool NoBackupsOffered { get => _wide.NoBackupsOffered; set => _wide.NoBackupsOffered = value; }
+    public bool DefaultNoneMadeDefault { get => _wide.DefaultNoneMadeDefault; set => _wide.DefaultNoneMadeDefault = value; }
 
-    /// <summary>Instances can have a network interface of their own. If not, all use the default one. Null until BDS Manager has settled it.</summary>
+    /// <summary>Instances can have a network interface of their own. If not, all use the default one. Null is off.</summary>
     [AppWide]
     public bool? SeveralAdapters { get => _wide.SeveralAdapters; set => _wide.SeveralAdapters = value; }
 
@@ -349,19 +317,6 @@ public sealed class AppSettings
 
     /// <summary>The firewall rules BDS Manager last made for this instance.</summary>
     public FirewallSet? Firewall { get; set; }
-
-    /// <summary>From before version 4, when this PC had one set of firewall rules. Kept for going back to such a version.</summary>
-    [AppWide]
-    public int? FirewallTcpPort { get => _wide.FirewallTcpPort; set => _wide.FirewallTcpPort = value; }
-
-    [AppWide]
-    public string? FirewallUdpPorts { get => _wide.FirewallUdpPorts; set => _wide.FirewallUdpPorts = value; }
-
-    [AppWide]
-    public string? FirewallProgram { get => _wide.FirewallProgram; set => _wide.FirewallProgram = value; }
-
-    [AppWide]
-    public DateTime? FirewallUpdated { get => _wide.FirewallUpdated; set => _wide.FirewallUpdated = value; }
 
     /// <summary>
     /// Players seen joining the server while BDS Manager ran it (or found in allowlist.json), XUID → gamertag.
@@ -396,13 +351,6 @@ public sealed class AppSettings
     /// <summary>XUIDs of the players who joined each world while BDS Manager ran it, by the full path of the world's folder.</summary>
     public Dictionary<string, List<string>> WorldJoined { get; set; } = [];
 
-    /// <summary>
-    /// Where BDS-Updater (this app's name before 2.0) kept its data before version 1.8, and when it couldn't write next
-    /// to its exe: %LOCALAPPDATA%\BDS-Updater. Read only, to bring that data across.
-    /// </summary>
-    public static string LegacyDataDirectory { get; } = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "BDS-Updater");
-
     /// <summary>Where BDS Manager keeps its data when the exe's folder can't be written to: %LOCALAPPDATA%\BDS Manager.</summary>
     public static string FallbackDataDirectory { get; } = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "BDS Manager");
@@ -413,8 +361,6 @@ public sealed class AppSettings
     /// <summary>
     /// Everything BDS Manager keeps (settings, downloads, install backups, file hashes) lives in a "Data" folder next to
     /// BDS-Manager.exe. If the exe's folder can't be written to (Program Files, say), %LOCALAPPDATA%\BDS Manager is used.
-    /// The first time, data from %LOCALAPPDATA%\BDS-Updater (the old name) is copied across, so nothing is lost; the old
-    /// folder is left as it was. A BDS-Updater "Data" folder next to the exe needs nothing: it's the same folder.
     /// </summary>
     public static string AppDataDirectory { get; } = ChooseDataDirectory();
 
@@ -426,20 +372,6 @@ public sealed class AppSettings
         {
             DataFolderNote = $"The folder BDS-Manager.exe runs from can't be written to, so its data is kept in {FallbackDataDirectory} instead.";
             chosen = FallbackDataDirectory;
-        }
-        if (!File.Exists(Path.Combine(chosen, "settings.json")) && File.Exists(Path.Combine(LegacyDataDirectory, "settings.json")))
-        {
-            try
-            {
-                var copied = DataMigration.CopyMissing(LegacyDataDirectory, chosen);
-                DataFolderNote = (DataFolderNote == null ? "" : DataFolderNote + " ") +
-                                 $"Copied {copied} file(s) of BDS-Updater data from {LegacyDataDirectory} to {chosen}. " +
-                                 "The old folder was left as it was; delete it once you no longer need it.";
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                DataFolderNote = $"Some BDS-Updater data could not be copied from {LegacyDataDirectory}: {ex.Message}";
-            }
         }
         return chosen;
     }
@@ -473,30 +405,5 @@ public sealed class AppSettings
     {
         if (_main == null) Store.Save(this);
         else Store.SaveBeside(this, _main);
-    }
-}
-
-public static class DataMigration
-{
-    /// <summary>
-    /// Copies every file under <paramref name="source"/> into the same place under <paramref name="destination"/>,
-    /// skipping files that already exist there (nothing is overwritten) and leaving the source untouched.
-    /// Returns the number of files copied.
-    /// </summary>
-    public static int CopyMissing(string source, string destination)
-    {
-        if (!Directory.Exists(source) ||
-            string.Equals(Path.GetFullPath(source).TrimEnd('\\'), Path.GetFullPath(destination).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))
-            return 0;
-        var copied = 0;
-        foreach (var file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
-        {
-            var target = Path.Combine(destination, Path.GetRelativePath(source, file));
-            if (File.Exists(target) || file.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase)) continue;
-            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-            File.Copy(file, target, overwrite: false);
-            copied++;
-        }
-        return copied;
     }
 }

@@ -107,27 +107,27 @@ public sealed class InstancesTests : IDisposable
         var (a, b) = (Server("A"), Server("B"));
         var settings = new AppSettings { Instances = [] };
         Store.Open(settings, a);
-        settings.BackupsToKeep = 5;
+        settings.PlayerHistoryDays = 5;
         settings.PlayersPerWorld = true;
         settings.KnownPlayers["1"] = "Alex";
         settings.Language = "german";
-        settings.BackupLocation = @"X:\Backups";
+        settings.UdpPorts = "19200-19300";
 
         Store.Open(settings, b, "Second");
-        Assert.Equal((24, false, "german", (string?)null), (settings.BackupsToKeep, settings.PlayersPerWorld, settings.Language, settings.BackupLocation));
+        Assert.Equal((365, false, "german", (string?)null), (settings.PlayerHistoryDays, settings.PlayersPerWorld, settings.Language, settings.UdpPorts));
         Assert.Empty(settings.KnownPlayers);
         settings.DarkConsole = false;
-        settings.BackupsToKeep = 9;
+        settings.PlayerHistoryDays = 9;
 
         Store.Open(settings, a);
-        Assert.Equal((5, true, @"X:\Backups"), (settings.BackupsToKeep, settings.PlayersPerWorld, settings.BackupLocation));
+        Assert.Equal((5, true, "19200-19300"), (settings.PlayerHistoryDays, settings.PlayersPerWorld, settings.UdpPorts));
         Assert.Equal("Alex", settings.KnownPlayers["1"]);
         Assert.False(settings.DarkConsole);
 
         var loaded = Store.Load();
-        Assert.Equal(("A", 5, "german"), (loaded.CurrentInstance!.Name, loaded.BackupsToKeep, loaded.Language));
-        Assert.Equal(9, Store.ReadInstance(Instances.Named(loaded.Instances!, "second")!).BackupsToKeep);
-        Assert.DoesNotContain("BackupsToKeep", File.ReadAllText(Path.Combine(Data, "settings.json")));
+        Assert.Equal(("A", 5, "german"), (loaded.CurrentInstance!.Name, loaded.PlayerHistoryDays, loaded.Language));
+        Assert.Equal(9, Store.ReadInstance(Instances.Named(loaded.Instances!, "second")!).PlayerHistoryDays);
+        Assert.DoesNotContain("PlayerHistoryDays", File.ReadAllText(Path.Combine(Data, "settings.json")));
         Assert.DoesNotContain("Language", File.ReadAllText(Path.Combine(Data, "instances", "A", "settings.json")));
     }
 
@@ -138,7 +138,7 @@ public sealed class InstancesTests : IDisposable
         var settings = new AppSettings { Instances = [] };
         Store.Open(settings, b);
         var removed = Store.Open(settings, a)!;
-        settings.BackupsToKeep = 5;
+        settings.PlayerHistoryDays = 5;
         Store.Remove(settings, [removed]);
         Assert.Null(settings.CurrentInstance);
         Assert.Null(settings.ServerDirectory);
@@ -146,14 +146,14 @@ public sealed class InstancesTests : IDisposable
         Assert.True(File.Exists(Path.Combine(a, "bedrock_server.exe")));
 
         Store.Open(settings, Server(@"elsewhere\A")); // the same name, another server
-        Assert.Equal(24, settings.BackupsToKeep);
+        Assert.Equal(365, settings.PlayerHistoryDays);
         Assert.True(Directory.Exists(Path.Combine(Data, "instances", "A (old)")));
 
         Store.Remove(settings, [settings.CurrentInstance!]);
         Directory.Delete(Path.Combine(Data, "instances", "A"), true);
         Directory.Move(Path.Combine(Data, "instances", "A (old)"), Path.Combine(Data, "instances", "A"));
         Store.Open(settings, a);
-        Assert.Equal(5, settings.BackupsToKeep);
+        Assert.Equal(5, settings.PlayerHistoryDays);
     }
 
     [Fact]
@@ -182,12 +182,9 @@ public sealed class InstancesTests : IDisposable
         var instance = Store.Open(settings, a)!;
         settings.WorldSettings[Path.Combine(a, "worlds", "World")] = new() { ["gamemode"] = "creative" };
         settings.WaitingPermissions[a] = new() { ["1"] = "operator" };
-        settings.BackupLocation = a;
         Store.Save(settings);
         Assert.Empty(Store.FollowMoved(settings)); // notes where it is
         var b = Store.Open(settings, Server("B"))!;
-        settings.BackupLocation = Path.Combine(a, "backups here");
-        Directory.CreateDirectory(settings.BackupLocation);
         Store.Save(settings);
 
         var moved = Path.Combine(_root, "Instances", "Renamed");
@@ -196,13 +193,11 @@ public sealed class InstancesTests : IDisposable
         settings = Store.Load();
         Assert.Single(Store.FollowMoved(settings));
         Assert.False(Instances.Discover(settings.Instances!, Path.Combine(_root, "Instances"), settings.HiddenInstances));
-        Assert.Equal(Path.Combine(moved, "backups here"), settings.BackupLocation);
         Assert.Equal([moved], settings.PreviewServers);
         Store.Open(settings, moved);
         Assert.Equal("A", settings.CurrentInstance!.Name);
         Assert.Equal("creative", settings.WorldSettings[Path.Combine(moved, "worlds", "World")]["gamemode"]);
         Assert.Equal(moved, Assert.Single(settings.WaitingPermissions).Key);
-        Assert.Equal(moved, settings.BackupLocation);
 
         Directory.Delete(moved, recursive: true);
         Assert.Empty(Store.FollowMoved(settings));
@@ -215,7 +210,7 @@ public sealed class InstancesTests : IDisposable
         var place = Path.Combine(_root, "Instances");
         var settings = new AppSettings { Instances = [] };
         Store.Open(settings, Server("BDS"));
-        settings.BackupsToKeep = 5;
+        settings.PlayerHistoryDays = 5;
         Store.Save(settings);
         Directory.Delete(Path.Combine(_root, "BDS"), recursive: true); // moved from another drive: a new folder to Windows
         var found = Server(@"Instances\BDS");
@@ -228,12 +223,12 @@ public sealed class InstancesTests : IDisposable
         Instances.Named(settings.Instances!, "BDS (2)")!.LastOpened = DateTime.Now; // used as an instance of its own
         Assert.NotEqual(found, Instances.LooksMoved(missing, settings.Instances!, place));
         Store.Relocate(settings, missing, found);
-        Assert.Equal((found, 5), (Store.Load().ServerDirectory, Store.Load().BackupsToKeep));
+        Assert.Equal((found, 5), (Store.Load().ServerDirectory, Store.Load().PlayerHistoryDays));
         Assert.Equal(["BDS", "Other"], settings.Instances!.Select(i => i.Name));
         Assert.False(Instances.Discover(settings.Instances!, place, settings.HiddenInstances));
         Store.Open(settings, null);
         Store.Open(settings, found);
-        Assert.Equal(5, settings.BackupsToKeep);
+        Assert.Equal(5, settings.PlayerHistoryDays);
     }
 
     [Fact]
@@ -260,46 +255,10 @@ public sealed class InstancesTests : IDisposable
     }
 
     [Fact]
-    public void Settings_from_before_instances_become_instances()
-    {
-        var (current, other, gone) = (Server("BDS", "World"), Server("Beta", "World"), Path.Combine(_root, "Gone"));
-        var old = new AppSettings
-        {
-            ServerDirectory = current, InstalledVersion = "1.2.3.4", PreviewServers = [other, gone], BackupsToKeep = 7, Language = "french",
-            LastBackup = new DateTime(2026, 1, 1), KnownPlayers = { ["1"] = "Alex" }, PlayersPerWorld = true,
-            WorldSettings = { [Path.Combine(current, "worlds", "World")] = new() { ["gamemode"] = "creative" }, [Path.Combine(other, "worlds", "World")] = new() { ["gamemode"] = "survival" } },
-        };
-        Directory.CreateDirectory(Path.Combine(Data, "backups", "20260101-120000"));
-        File.WriteAllText(Path.Combine(Data, "backups", "20260101-120000", "server.properties"), "a");
-        Directory.CreateDirectory(Path.Combine(Data, "preview", "backups", "20260202-120000"));
-        File.WriteAllText(Path.Combine(Data, "preview", "backups", "20260202-120000", "server.properties"), "b");
-        var json = JsonSerializer.Serialize(old).Replace("\"Instances\":null,", "");
-        File.WriteAllText(Path.Combine(Data, "settings.json"), json);
-
-        var settings = Store.Load();
-        Assert.Equal(7, settings.BackupsToKeep); // read as it was
-        Assert.NotEmpty(Store.Upgrade(settings));
-        Assert.Empty(Store.Upgrade(settings)); // only once
-
-        settings = Store.Load();
-        Assert.Equal(["BDS", "Beta"], settings.Instances!.Select(i => i.Name)); // not the one without a server
-        Assert.Equal(("BDS", "1.2.3.4", 7, "french", true), (settings.CurrentInstance!.Name, settings.InstalledVersion, settings.BackupsToKeep, settings.Language, settings.PlayersPerWorld));
-        Assert.Equal(new DateTime(2026, 1, 1), settings.LastBackup);
-        Assert.Equal(current, Path.GetDirectoryName(Path.GetDirectoryName(Assert.Single(settings.WorldSettings).Key)));
-        var beta = Store.ReadInstance(settings.Instances![1]);
-        Assert.Equal((null, 7, null), (beta.InstalledVersion, beta.BackupsToKeep, beta.LastBackup));
-        Assert.Equal("survival", Assert.Single(beta.WorldSettings).Value["gamemode"]);
-        Assert.Equal("Alex", beta.KnownPlayers["1"]);
-        Assert.Equal("a", File.ReadAllText(Path.Combine(Data, "instances", "BDS", "backups", "20260101-120000", "server.properties")));
-        Assert.Equal("b", File.ReadAllText(Path.Combine(Data, "instances", "Beta", "backups", "20260202-120000", "server.properties")));
-        Assert.Equal(json, File.ReadAllText(Path.Combine(Data, SettingsStore.BeforeInstances)));
-    }
-
-    [Fact]
     public void A_first_start_has_no_instances()
     {
         var settings = Store.Load();
-        Assert.Empty(Store.Upgrade(settings));
+        Store.Prepare(settings);
         Assert.Empty(Store.Load().Instances!);
         Assert.Null(Store.Load().CurrentInstance);
     }
@@ -310,16 +269,14 @@ public sealed class InstancesTests : IDisposable
     [InlineData(@"D:\Backups", @"D:\Backups")]
     [InlineData(@"D:\Backups\world_backups\", @"D:\Backups")]
     [InlineData(@"D:\Backups\world_backups\BDS", @"D:\Backups")]
-    [InlineData(@"D:\Backups\world_backups_preview\Beta", @"D:\Backups")]
     public void Picking_the_backups_folder_itself_does_not_nest_another(string chosen, string expected) =>
         Assert.Equal(expected, InstanceBackups.LocationFrom(chosen));
 
     [Fact]
     public void Backups_of_another_instance_can_be_imported_by_world()
     {
-        Backup(Path.Combine(_root, "Data", "world_backups_preview", "Beta", "Survival"));
+        Backup(Path.Combine(_root, "Data", "world_backups", "Beta", "Survival"));
         var set = Assert.Single(BackupTransfer.Find(_root));
         Assert.Equal("Survival", set.World);
-        Assert.True(BackupTransfer.IsPreview(set));
     }
 }

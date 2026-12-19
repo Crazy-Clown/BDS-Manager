@@ -343,7 +343,7 @@ internal sealed class NewInstanceWindow : OreForm
         for (var i = 0; i < _here.Strategies.Count; i++)
         {
             var name = _here.Strategies[i].Name;
-            _strategy.Items.Add(i == 0 && name != T("Default") ? T($"{name} (default)") : name);
+            _strategy.Items.Add(i == 0 && !BackupStrategies.SaysDefault(name) ? T($"{name} (default)") : name);
         }
         _strategy.Items.Add(T("Custom (create new)"));
         var start = BackupStrategies.First();
@@ -360,7 +360,7 @@ internal sealed class NewInstanceWindow : OreForm
         Add(_backupsStep, T("Backup strategy"), _strategy);
         _backupsStep.Body.Controls.Add(_strategyNote);
         _backupsStep.Body.Controls.Add(_ownBackups);
-        _strategy.SelectedIndex = 0;
+        _strategy.SelectedIndex = BackupStrategies.ForNewInstance(_here.Strategies); // no backups until the user chooses them
         _strategy.Enabled = _ownBackups.Enabled = !_here.BackupsOff;
         _strategy.SelectedIndexChanged += (_, _) =>
         {

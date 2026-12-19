@@ -151,10 +151,6 @@ public sealed record ManifestFile(string Path, long Length, long Modified, strin
 public static partial class WorldBackup
 {
     public const string FolderName = "world_backups";
-    /// <summary>Where the worlds of a Preview server are backed up, so they never mix with those of the full release.</summary>
-    public const string PreviewFolderName = "world_backups_preview";
-    /// <summary>The folder name used by BDS Manager 1.2 and earlier.</summary>
-    public const string LegacyFolderName = "world backups";
     public const string BeforeRestoreNote = "before restore";
     public const string ManifestEntry = "backup-manifest.json";
     private const string BeforeRestoreSuffix = "_before-restore";
@@ -936,48 +932,6 @@ public static partial class WorldBackup
         backup.Type == BackupType.Incremental && TryReadManifest(backup.Path) is { } manifest
             ? (manifest.Base, manifest.RequiredArchives.Count(a => !a.Equals(manifest.Base, StringComparison.OrdinalIgnoreCase)))
             : (null, 0);
-
-    // ───────────────────────────── Renamed folder ─────────────────────────────
-
-    /// <summary>
-    /// Moves backups from the old "world backups" folder in <paramref name="location"/> to "world_backups".
-    /// If "world_backups" doesn't exist yet the folder is simply renamed; otherwise each backup is moved across
-    /// unless one with the same name is already there. Returns a message for the log, or null if there was nothing to do.
-    /// </summary>
-    public static string? MigrateLegacyFolder(string location)
-    {
-        var legacy = Path.Combine(location, LegacyFolderName);
-        var current = Path.Combine(location, FolderName);
-        if (!Directory.Exists(legacy)) return null;
-
-        if (!Directory.Exists(current))
-        {
-            Directory.Move(legacy, current);
-            return $"Renamed the backups folder \"{LegacyFolderName}\" to \"{FolderName}\" in {location}.";
-        }
-
-        var moved = 0;
-        var left = 0;
-        foreach (var worldDir in Directory.GetDirectories(legacy))
-        {
-            var world = Path.GetFileName(worldDir);
-            if (world.StartsWith('.')) { TryDeleteDirectory(worldDir); continue; } // leftover staging
-            var targetWorld = Path.Combine(current, world);
-            Directory.CreateDirectory(targetWorld);
-            foreach (var entry in Directory.GetFileSystemEntries(worldDir))
-            {
-                var target = Path.Combine(targetWorld, Path.GetFileName(entry));
-                if (File.Exists(target) || Directory.Exists(target)) { left++; continue; }
-                if (Directory.Exists(entry)) Directory.Move(entry, target);
-                else File.Move(entry, target);
-                moved++;
-            }
-            if (!Directory.EnumerateFileSystemEntries(worldDir).Any()) Directory.Delete(worldDir);
-        }
-        if (!Directory.EnumerateFileSystemEntries(legacy).Any()) Directory.Delete(legacy);
-        return $"Moved {moved} backup(s) from \"{LegacyFolderName}\" to \"{FolderName}\" in {location}." +
-               (left > 0 ? $" {left} item(s) with the same name were left in \"{LegacyFolderName}\"." : "");
-    }
 
     // ───────────────────────────── Restoring ─────────────────────────────
 

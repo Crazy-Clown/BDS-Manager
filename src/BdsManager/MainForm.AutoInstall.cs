@@ -9,13 +9,13 @@ public sealed partial class MainForm
 {
 #if DEBUG
     // Debug builds only, for trying automatic installs without waiting or needing an older server:
-    // BDSUPDATER_TEST_QUIET_MINUTES shortens the quiet time; BDSUPDATER_TEST_FORCE_UPDATE=1 treats the latest version
+    // BDSMANAGER_TEST_QUIET_MINUTES shortens the quiet time; BDSMANAGER_TEST_FORCE_UPDATE=1 treats the latest version
     // as an update even when it's installed (it is reinstalled). Release builds have neither.
     private static readonly TimeSpan? TestQuietTime =
-        double.TryParse(Environment.GetEnvironmentVariable("BDSUPDATER_TEST_QUIET_MINUTES"), out var testMinutes)
+        double.TryParse(Environment.GetEnvironmentVariable("BDSMANAGER_TEST_QUIET_MINUTES"), out var testMinutes)
             ? TimeSpan.FromMinutes(testMinutes) : null;
     private TimeSpan AutoInstallQuietTime => TestQuietTime ?? _settings.AutoInstallQuietTime.Span;
-    private static readonly bool TestForceUpdate = Environment.GetEnvironmentVariable("BDSUPDATER_TEST_FORCE_UPDATE") == "1";
+    private static readonly bool TestForceUpdate = Environment.GetEnvironmentVariable("BDSMANAGER_TEST_FORCE_UPDATE") == "1";
 #else
     private TimeSpan AutoInstallQuietTime => _settings.AutoInstallQuietTime.Span;
     private const bool TestForceUpdate = false;

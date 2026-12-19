@@ -307,40 +307,6 @@ public sealed class WorldBackupTests : IDisposable
     }
 
     [Fact]
-    public void Old_backups_folder_is_renamed_to_world_backups()
-    {
-        var location = Path.Combine(_root, "location");
-        Directory.CreateDirectory(Path.Combine(location, "world backups", "My World"));
-        File.WriteAllText(Path.Combine(location, "world backups", "My World", "2025-01-02_03-04-05.zip"), "zip");
-
-        var message = WorldBackup.MigrateLegacyFolder(location);
-
-        Assert.NotNull(message);
-        Assert.False(Directory.Exists(Path.Combine(location, "world backups")));
-        Assert.True(File.Exists(Path.Combine(location, "world_backups", "My World", "2025-01-02_03-04-05.zip")));
-        Assert.Null(WorldBackup.MigrateLegacyFolder(location)); // nothing left to do
-    }
-
-    [Fact]
-    public void Old_backups_are_merged_into_an_existing_world_backups_folder()
-    {
-        var location = Path.Combine(_root, "location");
-        var legacy = Path.Combine(location, "world backups", "My World");
-        var current = Path.Combine(location, "world_backups", "My World");
-        Directory.CreateDirectory(legacy);
-        Directory.CreateDirectory(current);
-        File.WriteAllText(Path.Combine(legacy, "2025-01-01_00-00-00.zip"), "old");
-        File.WriteAllText(Path.Combine(legacy, "2025-01-02_00-00-00.zip"), "clash-old");
-        File.WriteAllText(Path.Combine(current, "2025-01-02_00-00-00.zip"), "clash-new");
-
-        WorldBackup.MigrateLegacyFolder(location);
-
-        Assert.Equal("old", File.ReadAllText(Path.Combine(current, "2025-01-01_00-00-00.zip")));
-        Assert.Equal("clash-new", File.ReadAllText(Path.Combine(current, "2025-01-02_00-00-00.zip"))); // never overwritten
-        Assert.True(File.Exists(Path.Combine(legacy, "2025-01-02_00-00-00.zip")));                     // left where it was
-    }
-
-    [Fact]
     public void Restore_keeps_the_world_folders_created_date()
     {
         var created = new DateTime(2024, 5, 6, 7, 8, 9);

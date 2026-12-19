@@ -30,10 +30,18 @@ public sealed partial class MainForm
     private async Task ChooseModeAsync(bool atStart)
     {
         var now = _main.Mode;
-        // Someone who has instances already sees the mode that fits them highlighted.
-        var first = now ?? (EveryInstance.Count > 1 ? BdsMode.Multi : EveryInstance.Count == 1 ? BdsMode.Single : (BdsMode?)null);
-        using var dialog = new ModeDialog(first, switching: !atStart, _appIcon);
-        if (dialog.ShowDialog(this) != DialogResult.OK || dialog.Chosen is not { } chosen || chosen == now) return;
+        // At a start without any instance Single-Instance Mode is highlighted, whatever was chosen before. Otherwise the mode in use,
+        // and for someone who has instances but no mode yet, the one that fits them.
+        var first = atStart && AllInstances.Count == 0 ? BdsMode.Single : now ?? (EveryInstance.Count > 1 ? BdsMode.Multi : BdsMode.Single);
+        using var dialog = new ModeDialog(first, switching: !atStart, _appIcon, askBeforeClosing: atStart && AllInstances.Count == 0 && RunningRuns.Count == 0); // nothing created, found or running
+        var answer = dialog.ShowDialog(this);
+        if (dialog.ExitWanted)
+        {
+            Log("The BDS Mode window was closed without a choice: BDS Manager exits.");
+            await ExitAsync();
+            return;
+        }
+        if (answer != DialogResult.OK || dialog.Chosen is not { } chosen || chosen == now) return;
         // The instance Single-Instance Mode is to show, if it isn't the open one.
         Instance? picked = null;
         if (chosen == BdsMode.Single && RunningRuns is { Count: > 0 } running)

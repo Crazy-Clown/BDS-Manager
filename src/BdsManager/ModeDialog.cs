@@ -19,13 +19,20 @@ internal sealed class ModeDialog : OreForm
     /// <summary>The mode in use, behind the BDS Mode button: Confirm is there only once the other one is clicked.</summary>
     private readonly BdsMode? _inUse;
 
+    private readonly bool _askBeforeClosing;
+
+    /// <summary>The window was closed without a choice, and the user confirmed that BDS Manager is to exit.</summary>
+    public bool ExitWanted { get; private set; }
+
     /// <summary>The mode that is highlighted; null until one was clicked.</summary>
     public BdsMode? Chosen { get; private set; }
 
     /// <param name="chosen">The mode that is highlighted at first; null for none.</param>
     /// <param name="switching">True behind the BDS Mode button: there is a mode already, and Cancel keeps it.</param>
-    public ModeDialog(BdsMode? chosen, bool switching, Icon icon)
+    /// <param name="askBeforeClosing">Closing the window without a choice is a wish to exit BDS Manager, which is asked first: at a start without any instance.</param>
+    public ModeDialog(BdsMode? chosen, bool switching, Icon icon, bool askBeforeClosing = false)
     {
+        _askBeforeClosing = askBeforeClosing;
         _inUse = switching ? chosen : null;
         SuspendLayout();
         AutoScaleDimensions = new SizeF(96F, 96F);
@@ -73,6 +80,8 @@ internal sealed class ModeDialog : OreForm
         }
 
         var stack = new TableLayoutPanel { ColumnCount = 1, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(14) };
+        // The first thing a new user sees.
+        if (!switching) stack.Controls.Add(new Label { Text = T("Welcome to BDS Manager"), AutoSize = true, UseMnemonic = false, Font = Ore.Heading, Margin = new Padding(6, 0, 3, 6) });
         stack.Controls.Add(new Label
         {
             Text = switching
@@ -134,6 +143,26 @@ internal sealed class ModeDialog : OreForm
         _about.Text = TitleOf(mode);
         _points.ForeColor = Ore.Text;
         _points.Text = string.Join("\n", PointsOf(mode).Select(p => "•  " + p));
+    }
+
+    protected override void OnFormClosing(FormClosingEventArgs e)
+    {
+        // The X, Alt+F4 or any other way out without Confirm: exit BDS Manager, or back to the choice.
+        if (_askBeforeClosing && DialogResult != DialogResult.OK && e.CloseReason is CloseReason.UserClosing or CloseReason.None) // not when Windows shuts down
+        {
+            var confirm = new TaskDialogButton(T("Confirm"));
+            ExitWanted = Prompt.Show(this, new TaskDialogPage
+            {
+                Heading = T("Exit BDS Manager?"),
+                Text = T("No mode is chosen and there is no instance yet. Confirm closes BDS Manager; Cancel takes you back to choose a mode."),
+                Icon = TaskDialogIcon.Warning,
+                Buttons = { confirm, TaskDialogButton.Cancel },
+                DefaultButton = confirm, // green; Cancel is grey
+                AllowCancel = true,
+            }, general: true) == confirm;
+            e.Cancel = !ExitWanted;
+        }
+        base.OnFormClosing(e);
     }
 
     protected override void OnLoad(EventArgs e)

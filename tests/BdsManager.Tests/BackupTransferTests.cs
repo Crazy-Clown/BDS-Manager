@@ -62,7 +62,6 @@ public sealed class BackupTransferTests : IDisposable
     [InlineData(new[] { 1, 27, 0, 22, 1 }, "world_backups", true)]
     [InlineData(new[] { 1, 26, 71, 1, 0 }, "world_backups", false)]
     [InlineData(new[] { 1, 16, 40, 2, 0 }, "world_backups", false)] // an older release is not kept out: the server upgrades the world
-    [InlineData(new[] { 1, 27, 0, 22, 0 }, "world_backups_preview", true)]
     public void Backups_of_Preview_and_of_the_full_release_are_told_apart(int[] version, string folder, bool preview)
     {
         var backups = Path.Combine(_root, "other", folder);
@@ -78,14 +77,6 @@ public sealed class BackupTransferTests : IDisposable
         Assert.Equal(1, set.Incrementals);
         Assert.Equal(preview, BackupTransfer.IsPreview(set));
         Assert.Equal((string.Join('.', version[..4]), version[4] == 1), WorldBackup.OpenedWith(set.Backups[^1]));
-    }
-
-    [Fact]
-    public void Exports_of_Preview_worlds_go_in_a_folder_of_their_own()
-    {
-        Assert.Equal(@"E:\x\world_backups_preview", BackupTransfer.RootIn(@"E:\x", WorldBackup.PreviewFolderName));
-        Assert.Equal(@"E:\x\world_backups_preview", BackupTransfer.RootIn(@"E:\x\world_backups", WorldBackup.PreviewFolderName));
-        Assert.Equal(@"E:\x\world_backups", BackupTransfer.RootIn(@"E:\x\world_backups_preview"));
     }
 
     private static void Damage(string zip)

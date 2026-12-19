@@ -150,31 +150,6 @@ public sealed partial class MainForm
         ShowAutoStart();
     }
 
-    /// <summary>
-    /// Before 4.0 the open instance always started with Windows. Where that is in use it goes on, as the Auto start of
-    /// that instance, which can be turned off.
-    /// </summary>
-    /// <param name="startServer">BDS Manager is asked to start servers now: by Windows, or by the version before 4.0 that updated itself.</param>
-    private void SettleAutoStart(bool startServer)
-    {
-        if (!_main.PublicIpsKept)
-        {
-            _main.PublicIpsKept = true;
-            foreach (var each in AllInstances)
-                For(RunOf(each), () =>
-                {
-                    _settings.AutoUpdatePublicIp = true;
-                    SaveSettings();
-                });
-            SaveSettings();
-        }
-        if (_main.AutoStartChosen) return;
-        _main.AutoStartChosen = true;
-        if (startServer && _main.StartAfterUpdate.Count == 0 && _main.CurrentInstance is { } ran) _main.StartAfterUpdate = [ran.Name];
-        if (_windowsStartBox.Checked && _main.CurrentInstance is { } instance) SetAutoStart(instance, true);
-        SaveSettings();
-    }
-
     /// <summary>At sign-in to Windows: the instances with Auto start. After an update of BDS Manager: the ones that ran before it.</summary>
     private void StartAfterLaunch()
     {
@@ -380,9 +355,9 @@ public sealed partial class MainForm
     // ───────────────────────────── Ports at the start ─────────────────────────────
 
     /// <summary>
-    /// Before a start: the ports must not be those of another server that runs, or of another program. If they are, the
-    /// instance gets ports of its own, free of all other instances too, so it never shares them (or firewall rules) again.
-    /// Nobody is asked: two servers can't share ports anyway.
+    /// Before a start: the ports must not be those of another server that runs, or of another program. With those of another
+    /// server, for instance after its settings file was edited by hand, the instance is not started and the user is told
+    /// which ports to change. With those of another program it gets free ports of its own.
     /// </summary>
     private bool PortsReadyForStart(bool interactive)
     {
@@ -393,12 +368,33 @@ public sealed partial class MainForm
         var clashes = others.Select(o => (o.Name, Ports: mine.ClashesWith(o.Ports))).Where(c => c.Ports.Count > 0).ToList();
         var byProgram = others.All(o => o.Ports.Tcp != mine.Tcp) && tcpInUse(mine.Tcp);
         if (clashes.Count == 0 && !byProgram) return true;
-        var lines = clashes.Select(c => $"\"{c.Name}\": {string.Join(", ", c.Ports)}").ToList();
-        if (byProgram) lines.Add(T("Another program on this PC") + ": " + $"TCP {mine.Tcp}");
-        var listed = string.Join("; ", lines);
+        if (clashes.Count > 0)
+        {
+            var name = Here.Instance?.Name ?? "";
+            var shared = clashes.Select(c => $"\"{c.Name}\": {string.Join(", ", c.Ports)}").ToList();
+            Log($"Not started: the ports are also used by another running server ({string.Join("; ", shared)}). Configure other ports for this instance.");
+            if (interactive)
+            {
+                // Only the local network is shared: other ports wouldn't help, the switch does.
+                var onlyLan = clashes.All(c => c.Ports.All(p => p == InstancePorts.ShownOnLan));
+                var onlyRange = others.Any(o => mine.SharesRangeWith(o.Ports)) && !others.Any(o => mine.SharesPortWith(o.Ports));
+                var listed = onlyLan ? string.Join(", ", clashes.Select(c => c.Name)) : string.Join("\n", shared);
+                Prompt.Show(this, new TaskDialogPage
+                {
+                    Text = onlyLan
+                        ? T($"\"{name}\" was not started: it shows itself on the local network, and so does another instance that is running ({listed}). Only one server at a time can do that.\n\nSwitch off \"Show on the Local Network\" for one of them, then start it again.")
+                        : onlyRange
+                        ? T($"\"{name}\" was not started: its port range is already used by another instance that is running.\n\n{listed}\n\nConfigure another port range for use in Network Settings, then start it again.")
+                        : T($"\"{name}\" was not started: its ports are already used by another instance that is running.\n\n{listed}\n\nConfigure another port for use in Network Settings, then start it again."),
+                    Icon = TaskDialogIcon.Warning, Buttons = { TaskDialogButton.Close }, AllowCancel = true,
+                });
+            }
+            return false;
+        }
+        var byWhat = T("Another program on this PC") + ": " + $"TCP {mine.Tcp}";
         // Free of the servers that are stopped too, so this doesn't happen again when one of those starts.
         var changes = mine.FreeFrom(PortsOfOthers(), tcpInUse, udpInUse).ChangesTo(KnownProperties());
-        Log($"Ports also used by another running server or program: {listed}. This instance gets ports of its own; players and router rules need the new ones.");
+        Log($"Ports also used by another program: {byWhat}. This instance gets ports of its own; players and router rules need the new ones.");
         return ChangePorts(changes);
     }
 

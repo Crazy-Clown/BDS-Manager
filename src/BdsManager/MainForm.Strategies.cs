@@ -119,8 +119,8 @@ public sealed partial class MainForm
             _defaultStrategyNote.Text = Strategies[0].Summary();
 
             if (!_strategyOf.Keys.SequenceEqual(AllInstances)) BuildStrategyRows();
-            // The first choice is to follow the default, whichever that is. One that is simply called "Default" isn't listed a second time.
-            var plain = names[0] == T("Default");
+            // The first choice is to follow the default, whichever that is. One whose name says "Default" already isn't listed a second time.
+            var plain = BackupStrategies.SaysDefault(names[0]);
             var standard = names[0];
             var first = plain ? standard : T($"Default ({standard})");
             _strategyChoices = [.. Strategies.Skip(plain || names.Count == 1 ? 1 : 0)];

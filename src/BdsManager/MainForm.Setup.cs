@@ -71,13 +71,13 @@ public sealed partial class MainForm
         if (ServerDirectory is not { } dir)
         {
             var create = new TaskDialogButton(T("New Instance…"));
-            var open = new TaskDialogButton(T("Open Instance…")) { Tag = ButtonKind.Caution }; // as on the Server page
+            var open = new TaskDialogButton(T("Link existing Bedrock Server to BDS Manager…")) { Tag = ButtonKind.Caution }; // as on the Server page
             var page = new TaskDialogPage
             {
                 Heading = AllInstances.Count == 0 ? T("Welcome to BDS Manager") : T("No instance is open"),
                 Text = T("Each Bedrock Dedicated Server you run with BDS Manager is an instance, with its own name, worlds, settings, permissions and backups.") + "\n\n" +
                        T("New Instance downloads a server from minecraft.net, the official release or the Preview version, and sets it up for you.") + "\n\n" +
-                       T("Open Instance opens a server you already have on this PC."),
+                       T("Link existing Bedrock Server to BDS Manager uses a server you already have on this PC, in the folder where it is."),
                 Icon = TaskDialogIcon.Information,
                 Buttons = { create, open, new TaskDialogButton(T("Later")) },
                 DefaultButton = create,

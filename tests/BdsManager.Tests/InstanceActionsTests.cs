@@ -38,7 +38,7 @@ public sealed class InstanceActionsTests : IDisposable
     {
         var settings = new AppSettings { Instances = [] };
         var instance = Store.Open(settings, Server("Survival"))!;
-        settings.BackupsToKeep = 7;
+        settings.PlayerHistoryDays = 7;
         Store.Save(settings);
         File.WriteAllText(Path.Combine(Store.FolderOf(instance), "something"), "kept");
         var (folder, backups) = (instance.Folder, instance.BackupFolder);
@@ -48,7 +48,7 @@ public sealed class InstanceActionsTests : IDisposable
         settings = Store.Load();
         Assert.Equal(name, settings.CurrentInstance!.Name);
         Assert.Equal((folder, backups), (settings.CurrentInstance.Folder, settings.CurrentInstance.BackupFolder));
-        Assert.Equal(7, settings.BackupsToKeep);
+        Assert.Equal(7, settings.PlayerHistoryDays);
         Assert.Equal(name, Assert.Single(Directory.GetDirectories(Path.Combine(Data, "instances")).Select(Path.GetFileName)));
         Assert.Equal("kept", File.ReadAllText(Path.Combine(Store.FolderOf(settings.CurrentInstance), "something")));
     }
@@ -60,9 +60,9 @@ public sealed class InstanceActionsTests : IDisposable
         var instance = Store.Open(settings, Server("A"))!;
         var left = Path.Combine(Data, "instances", "B");
         Directory.CreateDirectory(left);
-        File.WriteAllText(Path.Combine(left, "settings.json"), "{\"BackupsToKeep\": 99}");
+        File.WriteAllText(Path.Combine(left, "settings.json"), "{\"PlayerHistoryDays\": 99}");
         Store.Rename(settings, instance, "B");
-        Assert.Equal(24, Store.Load().BackupsToKeep);
+        Assert.Equal(365, Store.Load().PlayerHistoryDays);
         Assert.Contains("99", File.ReadAllText(Path.Combine(Data, "instances", "B (old)", "settings.json")));
     }
 
@@ -101,9 +101,8 @@ public sealed class InstanceActionsTests : IDisposable
         var a = Server("A");
         var settings = new AppSettings { Instances = [], PreviewServers = [a] };
         var source = Store.Open(settings, a)!;
-        settings.BackupsToKeep = 7;
+        settings.PlayerHistoryDays = 7;
         settings.LastBackup = DateTime.Now;
-        settings.BackupLocation = Path.Combine(a, "my backups");
         settings.Discord.Public.ProtectedAddress = "secret";
         settings.WorldSettings[Path.Combine(a, "worlds", "World")] = new() { ["gamemode"] = "creative" };
         var hashes = FileHashStore.Load(Store.FolderOf(source), a);
@@ -121,10 +120,9 @@ public sealed class InstanceActionsTests : IDisposable
         Assert.Contains("AB", Assert.Single(FileHashStore.Load(Store.FolderOf(copy), b).Defaults).Value);
         Store.Open(settings, b);
         Assert.Equal("Copy of it", settings.CurrentInstance!.Name);
-        Assert.Equal(7, settings.BackupsToKeep);
+        Assert.Equal(7, settings.PlayerHistoryDays);
         Assert.Equal(Path.Combine(b, "worlds", "World"), Assert.Single(settings.WorldSettings).Key);
         Assert.Null(settings.LastBackup);
-        Assert.Null(settings.BackupLocation);
         Assert.True(string.IsNullOrEmpty(settings.Discord.Public.ProtectedAddress));
         Store.Open(settings, a);
         Assert.Equal("secret", settings.Discord.Public.ProtectedAddress);

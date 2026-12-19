@@ -127,7 +127,6 @@ public sealed partial class MainForm : OreForm
         foreach (var line in instancesLog) Log(line);
         FollowMoveForWindowsStart();
         _ = ReadProtectionAsync();
-        SettleAutoStart(startServer);
         OpenHistory();
         _ = FillHistoryFromLogsAsync();
         if (Lang.StartNote is { } languageNote) Log(languageNote);
@@ -138,7 +137,9 @@ public sealed partial class MainForm : OreForm
         Log($"This log is also saved to {_activityLog.TodayPath} (one file per day, {(_settings.LogDays == 0 ? "kept without a limit" : $"kept for {_settings.LogDays} days")}).");
 
         // With automatic checks on: check shortly after start-up, then every so often (as chosen) while BDS Manager runs.
-        var startupCheck = new System.Windows.Forms.Timer { Interval = 1500 };
+        // Without a mode or an instance the BDS Mode window is the first thing to see: at once, not after the wait.
+        var modeFirst = _main.Mode == null || AllInstances.Count == 0;
+        var startupCheck = new System.Windows.Forms.Timer { Interval = modeFirst ? 1 : 1500 };
         startupCheck.Tick += async (_, _) =>
         {
             startupCheck.Stop();
@@ -147,10 +148,12 @@ public sealed partial class MainForm : OreForm
             if (startServer) StartAfterLaunch();
             _ = ForAsync(null, () => KeepPublicIpsAsync(force: true)); // quick and silent
             // The first start, or the first one of a version with modes: Single-Instance or Multi-Instance Mode, before anything else is asked.
-            if (_main.Mode == null && (Visible || ServerNeedsSetup))
+            // Also whenever there is no instance at all, whatever mode was chosen before: the mode comes first, then the welcome.
+            if ((_main.Mode == null || AllInstances.Count == 0) && (Visible || ServerNeedsSetup))
             {
                 ShowMainWindow();
                 await ForAsync(null, () => ChooseModeAsync(atStart: true));
+                if (_exiting || IsDisposed) return; // closed without a choice: nothing more is asked
             }
             // No server yet (first launch, or the folder was deleted while BDS Manager was closed): offer to set one up.
             if (ServerNeedsSetup)
@@ -1432,7 +1435,6 @@ public sealed partial class MainForm : OreForm
         RefreshServerState();
         RefreshWorld();
         RefreshInternet();
-        MigrateBackupFolder();
         RefreshBackupList();
     }
 

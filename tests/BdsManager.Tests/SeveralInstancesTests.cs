@@ -38,6 +38,38 @@ public sealed class SeveralInstancesTests : IDisposable
         Assert.Empty(InstancePorts.Of(Properties(19132, 19133, "19135-19155")).FreeFrom([first, InstancePorts.Of(current)]).ClashesWith(InstancePorts.Of(current)));
     }
 
+    [Theory]
+    [InlineData("19194-19294", "19250-19350", "UDP 19250-19294")] // the end of one in the start of the other
+    [InlineData("19250-19350", "19194-19294", "UDP 19250-19294")]
+    [InlineData("19194-19294", "19200-19210", "UDP 19200-19210")] // one inside the other
+    [InlineData("19194-19294", "19294-19394", "UDP 19294")] // a single port
+    public void Ranges_of_udp_ports_that_overlap_in_part_clash(string one, string other, string clash)
+    {
+        var (first, second) = (InstancePorts.Of(Properties(19132, 19133, one)), InstancePorts.Of(Properties(19140, 19141, other, lan: false)));
+        Assert.Equal([clash], first.ClashesWith(second));
+        Assert.Equal([clash], second.ClashesWith(first));
+    }
+
+    [Fact]
+    public void A_shared_range_and_a_shared_port_are_told_apart()
+    {
+        var first = InstancePorts.Of(Properties(19132, 19133, "19194-19294"));
+        var range = InstancePorts.Of(Properties(19140, 19141, "19250-19350"));
+        var port = InstancePorts.Of(Properties(19132, 19133, "19400-19500"));
+        Assert.True(first.SharesRangeWith(range));
+        Assert.False(first.SharesPortWith(range));
+        Assert.True(first.SharesPortWith(port));
+        Assert.False(first.SharesRangeWith(port));
+    }
+
+    [Fact]
+    public void Ranges_of_udp_ports_next_to_each_other_do_not_clash() =>
+        Assert.Empty(InstancePorts.Of(Properties(19132, 19133, "19194-19294")).ClashesWith(InstancePorts.Of(Properties(19140, 19141, "19295-19395", lan: false))));
+
+    [Fact]
+    public void Two_servers_with_ports_of_their_own_that_both_show_on_the_local_network_clash_in_that_only() =>
+        Assert.Equal([InstancePorts.ShownOnLan], InstancePorts.Of(Properties(19132, 19133, "19194-19294")).ClashesWith(InstancePorts.Of(Properties(19140, 19141, "19295-19395"))));
+
     [Fact]
     public void New_instances_get_the_next_port_and_the_next_block_of_udp_ports()
     {
@@ -137,15 +169,45 @@ public sealed class SeveralInstancesTests : IDisposable
     }
 
     [Fact]
-    public void A_No_Backups_strategy_is_added_once_and_makes_no_backups()
+    public void A_new_instance_begins_with_Default_No_backup_wherever_it_is_in_the_list()
     {
-        List<BackupStrategy> all = [new() { Name = "Default", Automatic = true }, new() { Name = BackupStrategies.None().Name }];
-        Assert.True(BackupStrategies.OfferNone(all));
-        var none = all[^1];
+        Assert.Equal(0, BackupStrategies.ForNewInstance(BackupStrategies.ForNew()));
+        Assert.Equal(2, BackupStrategies.ForNewInstance([new() { Name = "Normal" }, new() { Name = "Hourly" }, BackupStrategies.DefaultNone()]));
+        Assert.Equal(0, BackupStrategies.ForNewInstance([new() { Name = "Normal" }, new() { Name = "Hourly" }])); // the user deleted it: the default
+        Assert.Equal(0, BackupStrategies.ForNewInstance([new() { Name = "Normal" }, new() { Name = "Default (No backup)" }])); // one of that name that makes backups
+    }
+
+    [Fact]
+    public void Default_No_backup_becomes_the_default_and_the_instances_there_are_keep_their_backups()
+    {
+        List<BackupStrategy> all = [new() { Name = "Normal", Automatic = true }, new() { Name = "Hourly", Automatic = true }, BackupStrategies.DefaultNone()];
+        var (follows, own, gone) = (new Instance(), new Instance { Strategy = "Hourly" }, new Instance { Strategy = "Deleted" });
+        Assert.True(BackupStrategies.MakeDefaultNoneTheDefault(all, [follows, own, gone]));
+        Assert.Equal(["Default (No backup)", "Normal", "Hourly"], all.Select(s => s.Name));
+        Assert.Equal("Normal", follows.Strategy); // what it followed is its own now
+        Assert.Equal("Hourly", own.Strategy);
+        Assert.Equal("Normal", gone.Strategy); // its strategy was removed, so it followed the default too
+        Assert.All(new[] { follows, own, gone }, i => Assert.True(BackupStrategies.Of(all, i).Automatic));
+        Assert.True(BackupStrategies.Of(all, new Instance()).Off); // a new instance
+        Assert.Equal(0, BackupStrategies.ForNewInstance(all));
+        Assert.False(BackupStrategies.MakeDefaultNoneTheDefault(all, [follows, own, gone])); // it is already
+
+        // One where the user deleted it gets it back, as the default.
+        all = [new() { Name = "Normal", Automatic = true }];
+        Assert.True(BackupStrategies.MakeDefaultNoneTheDefault(all, [follows]));
+        Assert.Equal(["Default (No backup)", "Normal"], all.Select(s => s.Name));
+        Assert.True(all[0].Off);
+
+        // A new BDS Manager has it already.
+        Assert.False(BackupStrategies.MakeDefaultNoneTheDefault(BackupStrategies.ForNew(), []));
+    }
+
+    [Fact]
+    public void A_strategy_without_backups_differs_from_one_by_hand_and_can_be_copied()
+    {
+        var none = BackupStrategies.DefaultNone();
         Assert.True(none.Off);
         Assert.False(none.Automatic);
-        Assert.NotEqual(all[1].Name, none.Name); // a strategy of the user has that name already
-        Assert.False(BackupStrategies.OfferNone(all)); // there is one
         Assert.False(none.SameAs(new BackupStrategy { Automatic = false }));
 
         var copy = new BackupStrategy { Name = "Default" };
@@ -155,38 +217,19 @@ public sealed class SeveralInstancesTests : IDisposable
     }
 
     [Fact]
-    public void A_new_BDS_Manager_backs_up_every_15_minutes()
+    public void A_new_BDS_Manager_makes_no_backups_by_default_and_has_a_strategy_that_does()
     {
         var settings = Store.Load();
-        Store.Upgrade(settings);
-        Store.UpgradeToSeveral(settings);
-        var only = Assert.Single(settings.BackupStrategies!);
-        Assert.Equal(("Default", true, 15, 24, true), (only.Name, only.Automatic, only.Minutes, only.Keep, only.Incremental));
-        Store.UpgradeToSeveral(settings = Store.Load());
-        Assert.True(Assert.Single(settings.BackupStrategies!).Automatic); // saved
-    }
-
-    [Fact]
-    public void Settings_from_before_version_4_become_strategies_and_are_kept()
-    {
-        var settings = new AppSettings { Instances = [] };
-        Store.Open(settings, Server("B"));
-        (settings.AutoBackupEnabled, settings.BackupsToKeep) = (true, 3);
-        Store.Open(settings, Server("A"));
-        settings.BackupsToKeep = 9;
-        Store.Save(settings);
-        var before = File.ReadAllText(Path.Combine(Data, "settings.json"));
-
-        settings = Store.Load();
-        Store.UpgradeToSeveral(settings);
-
-        var b = settings.Instances!.Single(i => i.Name == "B");
-        Assert.Equal(9, settings.BackupStrategies![0].Keep);
-        Assert.Equal((3, true), (BackupStrategies.Of(settings.BackupStrategies, b).Keep, BackupStrategies.Of(settings.BackupStrategies, b).Automatic));
-        Assert.All(settings.Instances!, i => Assert.NotNull(i.Colour));
-        Assert.Equal(before, File.ReadAllText(Path.Combine(Data, SettingsStore.BeforeSeveral, "settings.json")));
-        Assert.True(File.Exists(Path.Combine(Data, SettingsStore.BeforeSeveral, "instances", "B", "settings.json")));
-        Assert.Empty(Store.UpgradeToSeveral(settings)); // only once
+        Store.Prepare(settings);
+        Assert.Equal(2, settings.BackupStrategies!.Count);
+        var (byDefault, other) = (settings.BackupStrategies[0], settings.BackupStrategies[1]);
+        Assert.Equal(("Default (No backup)", true, false), (byDefault.Name, byDefault.Off, byDefault.Automatic));
+        Assert.Equal(("Normal", false, true, 15, 24, true), (other.Name, other.Off, other.Automatic, other.Minutes, other.Keep, other.Incremental));
+        Assert.True(BackupStrategies.Of(settings.BackupStrategies, new Instance()).Off); // a new instance, which has none of its own
+        Assert.True(BackupStrategies.SaysDefault(byDefault.Name));
+        Store.Prepare(settings = Store.Load());
+        Assert.Equal(2, settings.BackupStrategies!.Count); // nothing added the second time
+        Assert.True(settings.BackupStrategies![0].Off); // saved
     }
 
     [Fact]

@@ -51,6 +51,12 @@ public sealed record InstancePorts(int Tcp, int? V6, UdpPortRange? Udp, UdpPortR
         return clashes;
     }
 
+    /// <summary>True if both would use the same TCP or IPv6 port.</summary>
+    public bool SharesPortWith(InstancePorts other) => Tcp == other.Tcp || V6 != null && V6 == other.V6;
+
+    /// <summary>True if their ranges of UDP ports overlap.</summary>
+    public bool SharesRangeWith(InstancePorts other) => Overlap(Local, other.Local) || Overlap(Udp, other.Udp);
+
     private static bool UsesV6(IReadOnlyDictionary<string, string> properties) => properties.ContainsKey(PortV6) && !properties.ContainsKey(ServerProperties.ServerUdpPorts);
 
     /// <summary>True if the server has a TCP port and a range of UDP ports it can use. If not, it would take any ports, which no firewall or router rule is for.</summary>

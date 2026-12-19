@@ -135,27 +135,45 @@ public sealed partial class MainForm
                 }
         if (clashes.Count > 0)
             _portClashes.Set(T("These servers can't run at the same time"),
-                T("Each server needs its own unique port configuration. Change the ports in the settings below, or just start both: BDS Manager then offers free ports for the second one."),
+                T("Each server needs its own unique port configuration. Change the ports in the settings below. A server whose ports are used by another running server is not started."),
                 [.. clashes.Select(c => (c.What == InstancePorts.ShownOnLan ? T("Shown on the local network") : c.What, string.Join(", ", c.Names)))]);
         _portClashes.Visible = clashes.Count > 0;
     }
 
-    /// <summary>Before new ports are written: warns if another instance has them. True to go ahead.</summary>
+    /// <summary>Before new ports are written: says so if another instance has them, and they are not written then. True to go ahead.</summary>
     private bool ConfirmPortsFree(IReadOnlyDictionary<string, string> current, Dictionary<string, string> changes)
+    {
+        var (lines, rangeOnly) = NewPortClashes(current, changes);
+        if (lines.Count == 0) return true;
+        var listed = string.Join("\n", lines);
+        Prompt.Show(this, new TaskDialogPage
+        {
+            Text = rangeOnly
+                ? T($"The port range you've specified is already configured to be used for another instance. Configure another port range for use.\n\n{listed}")
+                : T($"The port(s) you've specified are already configured to be used for another instance. Configure another port for use.\n\n{listed}"),
+            Icon = TaskDialogIcon.Warning, Buttons = { TaskDialogButton.Close }, AllowCancel = true,
+        });
+        return false;
+    }
+
+    /// <summary>What the instance at hand would share with other instances after these changes and doesn't share now: a line for each of those instances.</summary>
+    /// <returns><c>RangeOnly</c>: it is a range of UDP ports and no single port.</returns>
+    private (List<string> Lines, bool RangeOnly) NewPortClashes(IReadOnlyDictionary<string, string> current, IReadOnlyDictionary<string, string> changes)
     {
         var after = new Dictionary<string, string>(current);
         foreach (var (key, value) in changes) after[key] = value;
         var (before, mine) = (InstancePorts.Of(current), InstancePorts.Of(after));
         var lines = new List<string>();
+        var (port, range) = (false, false);
         foreach (var other in AllInstances.Where(i => i != Here.Instance && Instances.HasServer(i.Folder)))
         {
             var theirs = For(RunOf(other), PortsHere);
+            port |= mine.SharesPortWith(theirs) && !before.SharesPortWith(theirs);
+            range |= mine.SharesRangeWith(theirs) && (mine.Local != before.Local || mine.Udp != before.Udp);
             var added = mine.ClashesWith(theirs).Except(before.ClashesWith(theirs)).ToList(); // only what these changes bring
             if (added.Count > 0) lines.Add($"\"{other.Name}\": {string.Join(", ", added)}");
         }
-        if (lines.Count == 0) return true;
-        var listed = string.Join("\n", lines);
-        return Ask(T($"Another instance uses the same ports:\n{listed}\n\nThey can't run at the same time then. Use these ports anyway?"), MessageBoxIcon.Warning) == DialogResult.Yes;
+        return (lines, range && !port);
     }
 
     // ───────────────────────────── Windows' own windows ─────────────────────────────

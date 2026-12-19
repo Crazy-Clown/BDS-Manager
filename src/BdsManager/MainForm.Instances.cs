@@ -15,14 +15,13 @@ public sealed partial class MainForm
     /// <summary>Every instance there is, also those that Single-Instance Mode hides.</summary>
     private List<Instance> EveryInstance => _main.Instances ??= [];
 
-    /// <summary>At start-up, before any settings are used: brings settings from before there were instances across, and looks for new instances.</summary>
+    /// <summary>At start-up, before any settings are used: prepares them, follows instances that were moved, and looks for new instances.</summary>
     private List<string> LoadInstances()
     {
         var log = new List<string>();
         try
         {
-            log.AddRange(Store.Upgrade(_main));
-            log.AddRange(Store.UpgradeToSeveral(_main));
+            Store.Prepare(_main);
             log.AddRange(Store.FollowMoved(_main)); // before looking for new ones, or a moved one would be listed twice
             if (Instances.Discover(EveryInstance, AppSettings.InstancesDirectory, _main.HiddenInstances))
             {
@@ -31,11 +30,13 @@ public sealed partial class MainForm
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { log.Add($"The list of instances could not be saved: {ex.Message}"); }
-        if (_main.BackupStrategies is not { Count: > 0 }) _main.BackupStrategies = [BackupStrategies.From(_main, T("Normal"))];
-        if (!_main.NoBackupsOffered)
+        if (_main.BackupStrategies is not { Count: > 0 }) _main.BackupStrategies = BackupStrategies.ForNew(); // the settings could not be saved
+        if (!_main.DefaultNoneMadeDefault)
         {
-            _main.NoBackupsOffered = true;
-            if (BackupStrategies.OfferNone(_main.BackupStrategies)) log.Add("The backup strategy \"No Backups\" was added: instances that use it are never backed up.");
+            _main.DefaultNoneMadeDefault = true;
+            var before = _main.BackupStrategies[0].Name;
+            if (BackupStrategies.MakeDefaultNoneTheDefault(_main.BackupStrategies, EveryInstance))
+                log.Add($"\"Default (No backup)\" is the default backup strategy now. The instances that followed the default before keep \"{before}\" as their own strategy, so they are backed up as before.");
             try { _main.Save(); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { log.Add($"The settings could not be saved: {ex.Message}"); }
         }
@@ -812,7 +813,7 @@ public sealed partial class MainForm
     /// <summary>What to delete to delete the server of an instance: never BDS Manager itself, other instances or backups. Null if it can't be deleted.</summary>
     private IReadOnlyList<string>? FilesToDelete(string folder)
     {
-        string[] backups = [WorldBackup.FolderName, WorldBackup.PreviewFolderName];
+        string[] backups = [WorldBackup.FolderName];
         var keep = new List<string> { Environment.ProcessPath!, AppSettings.AppDataDirectory, AppSettings.InstancesDirectory };
         keep.AddRange(EveryInstance.Select(i => i.Folder).Where(f => !Instances.Same(f, folder)));
         keep.AddRange(new[] { BackupLocation, folder }.SelectMany(place => backups.Select(b => Path.Combine(place, b))));

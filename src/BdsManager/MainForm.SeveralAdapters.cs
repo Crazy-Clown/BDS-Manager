@@ -11,8 +11,8 @@ public sealed partial class MainForm
     private OreSection? _adaptersSection;
     private bool _changingSeveralAdapters;
 
-    /// <summary>Until it was settled, on if an interface was chosen for an instance before there was this switch.</summary>
-    private bool SeveralAdapters => _main.SeveralAdapters ??= AllInstances.Any(i => For(RunOf(i), () => _settings.NetworkAdapter) != null);
+    /// <summary>Off until the user turns it on.</summary>
+    private bool SeveralAdapters => _main.SeveralAdapters ?? false;
 
     /// <summary>The ID of the network interface the instance at hand has to itself; null if it uses the default one.</summary>
     private string? AdapterHere => SeveralAdapters ? _settings.NetworkAdapter : null;
