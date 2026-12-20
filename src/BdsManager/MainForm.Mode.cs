@@ -11,13 +11,21 @@ public sealed partial class MainForm
 
     private bool SingleMode => _main.Mode == BdsMode.Single;
 
+    /// <summary>"Stop Server and Quit" with one instance (or in Single-Instance Mode), "Stop Servers and Quit" with more.</summary>
+    private string QuitText => AllInstances.Count > 1 ? T("Stop Servers and Quit") : T("Stop Server and Quit");
+
+    private void ShowQuitText()
+    {
+        if (_stopAndQuitButton.Text != QuitText) _stopAndQuitButton.Text = QuitText;
+    }
+
     /// <summary>Shows what the mode in use shows, and hides the rest.</summary>
     private void ShowMode()
     {
         var name = SingleMode ? T("Single-Instance Mode") : T("Multi-Instance Mode");
         _modeButton.AccessibleName = T("BDS Mode") + ": " + name;
         _modeTip.SetToolTip(_modeButton, name + "\n" + T("Click to switch between Single-Instance Mode and Multi-Instance Mode."));
-        _stopAndQuitButton.Text = SingleMode ? T("Stop Server and Quit") : T("Stop Servers and Quit"); // one server, or several
+        ShowQuitText();
         if (_instanceManagerSection is { } manager) manager.Visible = !SingleMode;
         if (_adaptersSection is { } adapters) adapters.Visible = !SingleMode;
     }

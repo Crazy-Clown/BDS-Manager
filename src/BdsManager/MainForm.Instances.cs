@@ -6,6 +6,40 @@ public sealed partial class MainForm
 {
     private readonly OreButton _newInstanceButton = new() { Text = T("New Instance"), AutoSize = true, Kind = ButtonKind.Primary };
     private readonly OreButton _manageInstancesButton = new() { Text = T("Manage Instances"), AutoSize = true };
+    /// <summary>Above Manage Instances, only while an instance has no server any more ("Not installed").</summary>
+    private readonly OreButton _refreshInstancesButton = new()
+    {
+        Text = T("Refresh Instances"), AutoSize = true, Visible = false, Margin = new Padding(3, 0, 3, 0),
+        AccessibleDescription = T("Take the instances whose server is missing off the list, and find new ones"),
+    };
+
+    /// <summary>The instances whose server is gone, such as after their folder was emptied in File Explorer, and that nothing is being done with.</summary>
+    private List<Instance> MissingInstances =>
+        [.. AllInstances.Where(i => !Instances.HasServer(i.Folder) && RunOf(i) is { Busy: false, StartChecking: false } run && !run.Server.IsRunning)];
+
+    /// <summary>
+    /// Refresh Instances: takes the instances whose server is missing off the list, as Delete does with "only off the list": their
+    /// settings and backups are kept, for if the server comes back. Moved ones are followed first, and new ones found.
+    /// </summary>
+    private void ForgetMissingInstances()
+    {
+        FindNewInstances();
+        var missing = MissingInstances;
+        if (missing.Count > 0)
+        {
+            Store.Remove(_main, missing);
+            foreach (var instance in missing) Log($"Refresh Instances: taken off the list, because its server is missing: \"{instance.Name}\" ({instance.Folder})");
+            TidyRuns();
+            // An instance is always open: after the open one, the newest of the others.
+            if (_main.CurrentInstance == null && NewestOtherInstance(null) is { } next) UseServerFolder(next.Folder);
+            ShowInstance();
+        }
+        else Log("Refresh Instances: no instance is missing its server.");
+        ShowInstanceList();
+    }
+
+    /// <summary>Refresh Instances is there only while it has something to do.</summary>
+    private void ShowRefreshInstances() => _refreshInstancesButton.Visible = MissingInstances.Count > 0;
     private bool _showingInstance;  // the controls are being filled with the settings of another instance
 
     private static SettingsStore Store => AppSettings.Store;
@@ -201,6 +235,7 @@ public sealed partial class MainForm
         try
         {
             _autoUpdateBox.Checked = _settings.CheckForUpdatesOnStartup;
+            _checkAtStartupBox.Checked = _settings.CheckAtStartup;
             _autoInstallBox.Checked = _settings.AutoInstallUpdates;
             ShowDuration(_checkEveryValue, _checkEveryUnit, _settings.UpdateCheckInterval, AppSettings.MinUpdateCheckMinutes);
             ShowDuration(_quietTimeValue, _quietTimeUnit, _settings.AutoInstallQuietTime, AppSettings.MinQuietMinutes);
@@ -292,10 +327,18 @@ public sealed partial class MainForm
         var (tcpInUse, udpInUse) = PortsInUse();
         var others = EveryInstance.Where(i => Instances.HasServer(i.Folder)).Select(i => (i.Name, Ports: For(RunOf(i), PortsHere))).ToList();
         var here = new NewInstanceSurroundings([.. EveryInstance], AppSettings.InstancesDirectory, InterfaceChoices(), others,
-            InstancePorts.Of(new Dictionary<string, string>()).ForNew([.. others.Select(o => o.Ports)], tcpInUse, udpInUse), tcpInUse, OtherFirewall != null || !firewall ? null : true, null, SourceForNewAsync, Strategies) { BackupsOff = !_main.BackupsOn };
+            InstancePorts.Of(new Dictionary<string, string>()).ForNew([.. others.Select(o => o.Ports)], tcpInUse, udpInUse), tcpInUse, OtherFirewall != null || !firewall ? null : true, null, SourceForNewAsync, Strategies) { BackupsOff = !_main.BackupsOn, Worlds = KnownWorldNames() };
         var window = InColourOfNext(new NewInstanceWindow(here, _appIcon));
         return await ShowNewInstanceAsync(window);
     }
+
+    /// <summary>The names of the world folders of every instance, for the name a new instance's world gets.</summary>
+    private List<string> KnownWorldNames() =>
+        [.. EveryInstance.Select(i => i.Folder).SelectMany(folder =>
+        {
+            try { return Path.Combine(folder, "worlds") is var worlds && Directory.Exists(worlds) ? Directory.GetDirectories(worlds).Select(Path.GetFileName).OfType<string>() : []; }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return []; }
+        })];
 
     /// <summary>The window is in front of everything while the user chooses. While the instance is set up, the other servers can be used.</summary>
     private async Task<bool> ShowNewInstanceAsync(NewInstanceWindow window)
@@ -560,6 +603,7 @@ public sealed partial class MainForm
             StartServer = async row => { if (Instances.Find(AllInstances, row.Folder) is { } instance) await ForAsync(RunOf(instance), StartChosenWorldAsync); },
             MoveRow = (row, by) => { if (Instances.Find(EveryInstance, row.Folder) is { } instance) MoveInstance(instance, EveryInstance.IndexOf(instance) + by); },
             StopServer = async row => { if (Instances.Find(AllInstances, row.Folder) is { } instance) await ForAsync(RunOf(instance), () => StopServerAsync()); },
+            RefreshInstances = () => For(null, ForgetMissingInstances),
         }, OreIcons.Instances);
     }
 
@@ -572,11 +616,11 @@ public sealed partial class MainForm
     }
 
     /// <summary>Shows Open Instance or Manage Instances until an instance is chosen to open, which is returned, or the window is closed.</summary>
-    private async Task<string?> ChooseInstanceAsync(bool manage)
+    private async Task<string?> ChooseInstanceAsync(bool manage, string? select = null)
     {
         FindNewInstances();
         await AskAboutMovedAsync();
-        for (string? select = null; ;)
+        for (; ;)
         {
             InstancesDialog.Choice action;
             string folder, located;
@@ -591,8 +635,15 @@ public sealed partial class MainForm
                 case InstancesDialog.Choice.Open:
                     return folder;
                 case InstancesDialog.Choice.New:
-                    if (await NewInstanceAsync()) return null;
-                    break; // cancelled: back to the list
+                    if (!await NewInstanceAsync()) break; // cancelled: back to the list
+                    if (!manage || _newInstanceWindow is not { } wizard) return null;
+                    // From Manage Instances: once the window of the new instance is closed, Manage Instances is there again, with it selected.
+                    // Not if Network Settings was chosen there, which is shown instead, or Back to the Choices, which shows that window again.
+                    if (await wizard.ClosedAsync() is NewInstanceWindow.After.Network or NewInstanceWindow.After.Back) return null;
+                    await Task.Yield(); // after what the window's closing does, such as starting the server
+                    if (_exiting || IsDisposed || Application.OpenForms.OfType<InstancesDialog>().Any()) return null; // opened again meanwhile
+                    select = _main.CurrentInstance?.Folder;
+                    continue;
                 case InstancesDialog.Choice.Locate:
                     if (Instances.Find(AllInstances, folder) is { } missing)
                     {
@@ -684,10 +735,11 @@ public sealed partial class MainForm
 
     // ───────────────────────────── Manage Instances ─────────────────────────────
 
-    private async Task ManageInstancesAsync()
+    /// <summary>Opens the instance manager, with the given instance selected if there is one.</summary>
+    private async Task ManageInstancesAsync(Instance? selected = null)
     {
         if (_busy || _startChecking) return;
-        if (await ChooseInstanceAsync(manage: true) is { } folder) await OpenInstanceAsync(folder);
+        if (await ChooseInstanceAsync(manage: true, selected?.Folder) is { } folder) await OpenInstanceAsync(folder);
     }
 
     // ───────────────────────────── Renaming and duplicating ─────────────────────────────

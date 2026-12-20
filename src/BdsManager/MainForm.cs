@@ -17,12 +17,13 @@ public sealed partial class MainForm : OreForm
     private readonly System.Windows.Forms.Timer _checkTimer = new();
     private readonly OreCheckBox _autoUpdateBox = new()
     {
-        Text = T("Check for updates at start-up, and every"),
+        Text = T("Automatic Bedrock server update check every"),
         Switch = true,
         AutoSize = true,
         Anchor = AnchorStyles.Left,
         Margin = new Padding(3, 3, 3, 3),
     };
+    private readonly OreCheckBox _checkAtStartupBox = new() { Text = T("Check on startup"), Switch = true, AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(24, 3, 3, 3) };
     private readonly OreNumberBox _checkEveryValue = DurationValueBox(T("Time between update checks"));
     private readonly OreComboBox _checkEveryUnit = DurationUnitBox(T("Unit for the time between update checks"));
     private readonly Icon _appIcon = LoadAppIcon();
@@ -142,6 +143,7 @@ public sealed partial class MainForm : OreForm
             _ = AutoCheckAppUpdateAsync(); // in the background: it never opens a window
             if (startServer) StartAfterLaunch();
             else if (!modeFirst) StartOnLaunch();
+            _runningNoted = true; // the servers that ran last time have been looked at: from now on, what runs is noted
             _ = ForAsync(null, () => KeepPublicIpsAsync(force: true)); // quick and silent
             // The first start, or the first one of a version with modes: Single-Instance or Multi-Instance Mode, before anything else is asked.
             // Also whenever there is no instance at all, whatever mode was chosen before: the mode comes first, then the welcome.
@@ -157,10 +159,7 @@ public sealed partial class MainForm : OreForm
                 await OfferSetupAtStartupAsync();
                 return; // just set up or opened, so its updates are checked already
             }
-            await ForAsync(Open, async () =>
-            {
-                if (_settings.CheckForUpdatesOnStartup) await CheckForUpdatesAsync(userInitiated: false, atStartup: true);
-            });
+            await CheckAllAtStartupAsync();
             await ForAsync(null, LookUpReleasesAsync);
         };
         startupCheck.Start();
@@ -196,6 +195,7 @@ public sealed partial class MainForm : OreForm
         folderGrid.Controls.Add(_manageInstancesButton, 3, 0);
         _instanceSelector.Chosen += i => BeginInvoke(async () => await ForAsync(null, () => ShowInstanceAsync(i)));
         var folderGroup = Group(T("BDS Instance Manager"), folderGrid);
+        folderGroup.PutOnTitle(_refreshInstancesButton); // level with the title, above Manage Instances
         _instanceManagerSection = folderGroup;
 
         // Status
@@ -227,6 +227,7 @@ public sealed partial class MainForm : OreForm
         statusGrid.Controls.Add(uptimeLabel, 2, 1);
         statusGrid.Controls.Add(_runUptimeValue, 3, 1);
         var (privateIpLabel, publicIpLabel) = (NameLabel(T("Private IP:")), NameLabel(T("Public IP:")));
+        var (tcpLabel, udpLabel) = (NameLabel(T("TCP Ports:")), NameLabel(T("UDP Ports:")));
         // A long list of names wraps within the column, and in a narrow window the gaps get smaller: the addresses need the room.
         Padding Units(int left, int top, int right, int bottom) => new(LogicalToDeviceUnits(left), LogicalToDeviceUnits(top), LogicalToDeviceUnits(right), LogicalToDeviceUnits(bottom));
         void FitStatus()
@@ -234,21 +235,24 @@ public sealed partial class MainForm : OreForm
             var narrow = statusGrid.Width < LogicalToDeviceUnits(850);
             _runPlayersValue.MaximumSize = _runUptimeValue.MaximumSize = new Size(LogicalToDeviceUnits(narrow ? 110 : 190), 0);
             playersLabel.Margin = uptimeLabel.Margin = Units(narrow ? 16 : 40, 5, narrow ? 8 : 14, 5);
-            privateIpLabel.Margin = publicIpLabel.Margin = Units(narrow ? 8 : 24, 5, narrow ? 4 : 14, 5);
+            privateIpLabel.Margin = publicIpLabel.Margin = tcpLabel.Margin = udpLabel.Margin = Units(narrow ? 8 : 24, 5, narrow ? 4 : 14, 5);
         }
         statusGrid.SizeChanged += (_, _) => FitStatus();
         statusGrid.Controls.Add(privateIpLabel, 4, 0);
         statusGrid.Controls.Add(_privateIpValue, 5, 0);
         statusGrid.Controls.Add(publicIpLabel, 4, 1);
         statusGrid.Controls.Add(_publicIpValue, 5, 1);
+        // The ports of the instance shown, under its addresses.
+        statusGrid.Controls.Add(tcpLabel, 4, 2);
+        statusGrid.Controls.Add(_tcpPortValue, 5, 2);
+        statusGrid.Controls.Add(udpLabel, 4, 3);
+        statusGrid.Controls.Add(_udpPortValue, 5, 3);
         statusGrid.Controls.Add(NameLabel(T("Server:")), 0, 2);
         statusGrid.Controls.Add(_serverValue, 1, 2);
-        statusGrid.SetColumnSpan(_serverValue, 5);
+        statusGrid.SetColumnSpan(_serverValue, 3); // the ports are beside it
         statusGrid.Controls.Add(NameLabel(T("World:")), 0, 3);
         statusGrid.Controls.Add(_runWorldValue, 1, 3);
-        statusGrid.SetColumnSpan(_runWorldValue, 5);
-        statusGrid.Controls.Add(NameLabel(T("Servers running:")), 0, 4);
-        statusGrid.Controls.Add(_runningCount, 1, 4);
+        statusGrid.SetColumnSpan(_runWorldValue, 3);
         var statusGroup = _statusSection = Group(T("Status"), statusGrid);
 
         // Update: Check for Updates with the download/install progress beside it, then the automatic update settings.
@@ -265,8 +269,21 @@ public sealed partial class MainForm : OreForm
         _progressLabel.Margin = new Padding(10, 3, 3, 3);
         updateGrid.Controls.Add(_progressLabel, 2, 0);
         _autoUpdateBox.Checked = _settings.CheckForUpdatesOnStartup;
-        var checkRow = Row(_autoUpdateBox, _checkEveryValue, _checkEveryUnit);
+        _checkAtStartupBox.Checked = _settings.CheckAtStartup;
+        var checkRow = Row(_autoUpdateBox, _checkEveryValue, _checkEveryUnit, _checkAtStartupBox);
         checkRow.Margin = new Padding(0, 5, 0, 0);
+        checkRow.WrapContents = true; // in a narrow window, Check on startup goes on a line of its own
+        checkRow.Anchor = AnchorStyles.Left | AnchorStyles.Right;
+        // Beside the unit with a gap, if there is room for it; else on its own line, under the switch above it.
+        void PlaceCheckAtStartup()
+        {
+            var before = new Control[] { _autoUpdateBox, _checkEveryValue, _checkEveryUnit }.Sum(c => c.Width + c.Margin.Horizontal);
+            var fits = before + LogicalToDeviceUnits(16) + _checkAtStartupBox.PreferredSize.Width + _checkAtStartupBox.Margin.Right <= checkRow.ClientSize.Width;
+            var left = LogicalToDeviceUnits(fits ? 16 : 3);
+            if (_checkAtStartupBox.Margin.Left != left) _checkAtStartupBox.Margin = _checkAtStartupBox.Margin with { Left = left };
+        }
+        checkRow.SizeChanged += (_, _) => PlaceCheckAtStartup();
+        _checkAtStartupBox.SizeChanged += (_, _) => PlaceCheckAtStartup(); // another language
         updateGrid.Controls.Add(checkRow, 0, 1);
         updateGrid.SetColumnSpan(checkRow, 3);
         var installRow = Row(_autoInstallBox, _quietTimeValue, _quietTimeUnit);
@@ -276,7 +293,7 @@ public sealed partial class MainForm : OreForm
 
         folderGroup.Picture = OreIcons.Instances;
         statusGroup.Picture = OreIcons.Status;
-        _tabs.Add(_serverTab = TabWith(T("Server"), OreIcons.Server, folderGroup, statusGroup,
+        _tabs.Add(_serverTab = TabWith(T("Server"), OreIcons.Server, folderGroup, Foldable("status", statusGroup, OreIcons.Status, openAtFirst: true),
             Foldable("updater", updateGroup, OreIcons.Updater), Foldable("instance-monitor", BuildInstanceMonitor(), OreIcons.Instances, openAtFirst: true),
             Foldable("keep-running", BuildKeepRunningGroup(), OreIcons.KeepRunning),
             Foldable("discord", BuildDiscordGroup(), OreIcons.Notifications), BuildAdvancedGroup(), Foldable("core-settings", BuildSettingsGroup(), OreIcons.Settings)));
@@ -284,6 +301,7 @@ public sealed partial class MainForm : OreForm
         _tabs.Add(_worldsTab = BuildWorldsTab());
         _tabs.Add(BuildGameRulesTab());
         _tabs.Add(_permissionsTab = TabWith(T("Permissions"), OreIcons.Permissions, BuildPermissionsGroups()));
+        FillPlayersToBottom(_permissionsTab);
         _tabs.Add(_addonsTab = BuildAddonsTab());
         _tabs.Add(_networkTab = TabWith(T("Network Settings"), OreIcons.Network, BuildRunningPortsGroup(), BuildNetworkSettingsGroup(), BuildAdaptersGroup(), BuildRouterGroup()));
         _tabs.Add(BuildBackupsTab());
@@ -409,7 +427,9 @@ public sealed partial class MainForm : OreForm
     {
         _newInstanceButton.Click += async (_, _) => await NewInstanceAsync();
         _manageInstancesButton.Click += async (_, _) => await ManageInstancesAsync();
+        _refreshInstancesButton.Click += (_, _) => For(null, ForgetMissingInstances);
         _autoUpdateBox.CheckedChanged += async (_, _) => await SetAutoUpdateAsync(_autoUpdateBox.Checked);
+        _checkAtStartupBox.CheckedChanged += (_, _) => SetCheckAtStartup(_checkAtStartupBox.Checked);
         _actionsButton.Click += async (_, _) => await ActionsClickedAsync();
         _modeButton.Click += async (_, _) => await ForAsync(null, () => ChooseModeAsync(atStart: false));
         _stopAndQuitButton.Click += async (_, _) => await StopServerAndQuitAsync();
@@ -519,6 +539,14 @@ public sealed partial class MainForm : OreForm
             e.Cancel = true;
             if (_playersPanel?.ConfirmLeave() != false && LeaveNetworkSettings()) HideToTray();
             return;
+        }
+
+        // Closed as usual: nothing is left to start again. When Windows goes down, the servers that run are noted, for Auto start.
+        _runningNoted = false;
+        if (e.CloseReason != CloseReason.WindowsShutDown && _main.RunningNow.Count > 0)
+        {
+            _main.RunningNow = [];
+            SaveSettings();
         }
 
         // Windows is shutting down (or exit was forced): give the servers a chance to save.
@@ -869,9 +897,40 @@ public sealed partial class MainForm : OreForm
         EnableUpdateSettings();
         RefreshVersions();
         Log(enabled
-            ? $"Automatic update checks turned on: at start-up and every {_settings.UpdateCheckInterval}."
+            ? (_settings.CheckAtStartup ? $"Automatic update checks turned on: at start-up and every {_settings.UpdateCheckInterval}." : $"Automatic update checks turned on: every {_settings.UpdateCheckInterval}.")
             : "Automatic update checks turned off. Use Check for Updates to check yourself.");
         if (enabled && AutoCheckDue(1)) await AutoCheckNowAsync(); // check now if one is due
+    }
+
+    /// <summary>
+    /// At start-up, every instance with a server and "Check on startup" on is checked, each for its own kind (official or
+    /// Preview). The open one first: the others then share its look at minecraft.net. They don't wait for each other, so an
+    /// automatic install of one doesn't hold up the rest. Another instance with an update is mentioned in a notification.
+    /// </summary>
+    private async Task CheckAllAtStartupAsync()
+    {
+        await ForAsync(Open, CheckAtStartupAsync);
+        foreach (var run in AllInstances.Where(i => Instances.HasServer(i.Folder)).Select(RunOf).Where(r => r != Open).ToList())
+            _ = ForAsync(run, CheckAtStartupAsync);
+    }
+
+    /// <summary>The start-up check of the instance at hand, if it wants one.</summary>
+    private async Task CheckAtStartupAsync()
+    {
+        if (!_settings.CheckForUpdatesOnStartup || !_settings.CheckAtStartup || _busy || ServerNeedsSetup) return;
+        await CheckForUpdatesAsync(userInitiated: false, atStartup: true);
+    }
+
+    /// <summary>"Check on startup": whether the automatic checks also check each time BDS Manager starts.</summary>
+    private void SetCheckAtStartup(bool enabled)
+    {
+        if (_settings.CheckAtStartup == enabled) return;
+        _settings.CheckAtStartup = enabled;
+        SaveSettings();
+        RefreshVersions();
+        Log(enabled
+            ? "Update checks at start-up turned on: minecraft.net is checked each time BDS Manager starts."
+            : $"Update checks at start-up turned off: minecraft.net is only checked every {_settings.UpdateCheckInterval}.");
     }
 
     /// <summary>
@@ -1617,13 +1676,6 @@ public sealed partial class MainForm : OreForm
     {
         Directory.CreateDirectory(LogsRoot);
         Process.Start(new ProcessStartInfo("explorer.exe", $"\"{LogsRoot}\"") { UseShellExecute = true })?.Dispose();
-    }
-
-    /// <summary>Opens Data\logs\content (one log file per day) in File Explorer.</summary>
-    private void OpenLogsFolder()
-    {
-        Directory.CreateDirectory(_activityLog.Directory);
-        Process.Start(new ProcessStartInfo("explorer.exe", $"\"{_activityLog.Directory}\"") { UseShellExecute = true });
     }
 
     private void AppendLog(string line)

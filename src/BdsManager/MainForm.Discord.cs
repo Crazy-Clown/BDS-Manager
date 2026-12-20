@@ -25,7 +25,10 @@ public sealed partial class MainForm
     private OreSection? _discordSection;
     private readonly OreButton _discordSettingsButton = new() { Text = T("Settings…"), AutoSize = true };
     private OreForm? _discordWindow;
-    private readonly Label _discordInstanceLabel = new() { AutoSize = true, UseMnemonic = false, Font = Ore.BodyBold, Margin = new Padding(4, 6, 4, 2) };
+    private readonly InstanceChoice _discordChoice = new() { OnlyNames = true, Width = 330, MinimumSize = new Size(330, 0), AccessibleName = T("Instance the Discord settings apply to"), Margin = new Padding(3, 2, 3, 2) };
+    private FlowLayoutPanel? _discordChoiceRow;
+    /// <summary>The instance the Settings window shows and changes, chosen at its top; null while it is closed, when that is the instance that is open.</summary>
+    private Instance? _discordInstance;
     private readonly OreCheckBox _discordColouredBox = KeepRunningSwitch(T("Messages in the colour of the instance"));
     private readonly DiscordPanel _discordPublic = new(false), _discordPrivate = new(true);
     private readonly OreCheckBox _discordPostBox = new() { Text = T("Post on Discord"), AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(8, 5, 3, 3) };
@@ -70,7 +73,8 @@ public sealed partial class MainForm
         var grid = _discordBody;
         grid.Margin = Padding.Empty;
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        grid.Controls.Add(_discordInstanceLabel);
+        grid.Controls.Add(_discordChoiceRow = Row(NameLabel(T("Instance:")), _discordChoice));
+        _discordChoice.Chosen += i => { _discordInstance = i; ShowDiscord(); };
         grid.Controls.Add(Row(_discordColouredBox));
         foreach (var panel in DiscordPanels) BuildDiscordPanel(grid, panel);
         _discordWindow = BuildDiscordWindow();
@@ -105,8 +109,14 @@ public sealed partial class MainForm
     private void ShowDiscordSettings()
     {
         if (!_main.DiscordModule || _discordWindow is not { IsDisposed: false, Visible: false } window) return;
+        _discordInstance = _main.CurrentInstance; // opens on the instance that is open; another can be chosen at its top
         ShowDiscord();
-        window.ShowDialog(this);
+        try { window.ShowDialog(this); }
+        finally
+        {
+            _discordInstance = null;
+            if (!IsDisposed) ShowDiscord();
+        }
     }
 
     /// <summary>Questions about Discord belong to the Settings window while that is open.</summary>
@@ -140,7 +150,7 @@ public sealed partial class MainForm
         grid.Controls.Add(choices);
         foreach (var button in new[] { panel.SetUp, panel.Test, panel.Remove }) button.AccessibleName = $"{panel.Title}: {button.Text}";
         panel.SetUp.Click += async (_, _) => await SetUpDiscordAsync(panel);
-        panel.Test.Click += async (_, _) => await TestDiscordAsync(panel, _main.CurrentInstance);
+        panel.Test.Click += async (_, _) => await TestDiscordAsync(panel, DiscordTarget);
         panel.Remove.Click += (_, _) => DisconnectDiscord(panel);
     }
 
@@ -158,13 +168,16 @@ public sealed partial class MainForm
 
     private DiscordSettings DiscordOf(Instance instance) => For(RunOf(instance), () => _settings.Discord);
 
-    /// <summary>The settings the section shows: those of the instance that is open.</summary>
-    private DiscordSettings DiscordShown => _main.CurrentInstance is { } instance ? DiscordOf(instance) : _main.Discord;
+    /// <summary>The instance the Settings window is about: the one chosen at its top, else the one that is open.</summary>
+    private Instance? DiscordTarget => _discordInstance is { } chosen && AllInstances.Contains(chosen) ? chosen : _main.CurrentInstance;
 
-    /// <summary>Changes the settings of the open instance, and saves them.</summary>
+    /// <summary>The settings the section shows: those of <see cref="DiscordTarget"/>.</summary>
+    private DiscordSettings DiscordShown => DiscordTarget is { } instance ? DiscordOf(instance) : _main.Discord;
+
+    /// <summary>Changes the settings of <see cref="DiscordTarget"/>, and saves them.</summary>
     private void ChangeDiscord(Action<DiscordSettings> change)
     {
-        if (_showingInstance || _main.CurrentInstance is not { } instance) return;
+        if (_showingInstance || DiscordTarget is not { } instance) return;
         ChangeDiscordOf(instance, change);
     }
 
@@ -182,7 +195,7 @@ public sealed partial class MainForm
     private void ShowDiscord()
     {
         if (Elsewhere) return;
-        var instance = _main.CurrentInstance;
+        var instance = DiscordTarget;
         var own = DiscordShown;
         var on = _main.DiscordModule;
         var several = AllInstances.Count > 1 && instance != null;
@@ -192,12 +205,8 @@ public sealed partial class MainForm
         _discordOnBox.Checked = _discordSettingsButton.Enabled = _discordPostBox.Enabled = on;
         _discordPostBox.Checked = _main.ConsoleToDiscord;
         _discordSection?.SetSummary(on ? "" : T("Off"), Ore.Muted);
-        _discordInstanceLabel.Visible = _discordColouredBox.Visible = several;
-        if (instance != null)
-        {
-            _discordInstanceLabel.Text = T("Instance:") + " " + instance.Name;
-            _discordInstanceLabel.ForeColor = InstanceColours.Of(instance);
-        }
+        _discordChoiceRow!.Visible = _discordColouredBox.Visible = several;
+        if (several && _discordInstance != null) _discordChoice.Show(AllInfo.Select(i => i with { IsOpen = i.Instance == instance }));
         _discordColouredBox.Checked = own.Coloured;
         foreach (var panel in DiscordPanels)
             foreach (var (what, box) in panel.Choices) box.Checked = own.Channel(panel.IsPrivate).Wants(what);
@@ -230,7 +239,7 @@ public sealed partial class MainForm
 
     private async Task SetUpDiscordAsync(DiscordPanel panel)
     {
-        if (_main.CurrentInstance is not { } instance) return;
+        if (DiscordTarget is not { } instance) return;
         var input = new PromptInput(T("Webhook URL:"), MaxDiscordAddressLength);
         while (true)
         {
@@ -299,7 +308,7 @@ public sealed partial class MainForm
 
     private void DisconnectDiscord(DiscordPanel panel)
     {
-        if (_main.CurrentInstance is not { } instance) return;
+        if (DiscordTarget is not { } instance) return;
         var page = new TaskDialogPage
         {
             Heading = panel.IsPrivate ? T("Disconnect the private admin notifications?") : T("Disconnect the public server notifications?"),

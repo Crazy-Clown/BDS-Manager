@@ -26,6 +26,8 @@ internal abstract class WizardWindow<TStage> : OreForm where TStage : struct, En
 
     /// <summary>Starts the server at the end, if it is offered. The window is closed then.</summary>
     protected readonly OreButton StartButton = new() { Text = T("Start Server"), AutoSize = true, Kind = ButtonKind.Primary, Visible = false };
+    /// <summary>Left of Continue, while a step after the first one is open: opens the step before it.</summary>
+    protected readonly OreButton PreviousButton = new() { Text = T("Back"), AutoSize = true, Visible = false, AccessibleDescription = T("Open the step before this one") };
 
     /// <summary>It is being done, so the window can't be closed.</summary>
     public bool Working { get; private set; }
@@ -78,7 +80,7 @@ internal abstract class WizardWindow<TStage> : OreForm where TStage : struct, En
 
         foreach (var step in steps)
         {
-            step.Toggled += Toggle;
+            step.Toggled += s => Toggle(s);
             _list.Controls.Add(step);
         }
         _page.Dock = DockStyle.Top;
@@ -90,7 +92,7 @@ internal abstract class WizardWindow<TStage> : OreForm where TStage : struct, En
 
         Cancel.Anchor = AnchorStyles.Right;
         var left = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = false, Margin = Padding.Empty };
-        left.Controls.AddRange([go, StartButton]);
+        left.Controls.AddRange([PreviousButton, go, StartButton]);
         var footer = new TableLayoutPanel { Dock = DockStyle.Bottom, ColumnCount = 2, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(12, 8, 12, 10) };
         footer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         footer.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -177,7 +179,8 @@ internal abstract class WizardWindow<TStage> : OreForm where TStage : struct, En
     /// <summary>The step that is unfolded.</summary>
     protected SetupStep? OpenStep => _steps.FirstOrDefault(s => s.Open);
 
-    protected void Toggle(SetupStep step)
+    /// <param name="top">Leaves the window scrolled to the very top, so what is above the steps is in view too, as when it opens.</param>
+    protected void Toggle(SetupStep step, bool top = false)
     {
         if (step.Locked || !step.Edit.Enabled) return; // there is nothing to choose
         var open = !step.Open;
@@ -194,6 +197,7 @@ internal abstract class WizardWindow<TStage> : OreForm where TStage : struct, En
         Opened(step);
         step.Body.SelectNextControl(null, forward: true, tabStopOnly: true, nested: true, wrap: false);
         _scroller.AutoScrollPosition = Point.Empty; // what follows is from the top
+        if (top) return;
         _scroller.AutoScrollPosition = new Point(0, _scroller.PointToClient(step.PointToScreen(Point.Empty)).Y - LogicalToDeviceUnits(8));
     }
 
@@ -225,6 +229,7 @@ internal abstract class WizardWindow<TStage> : OreForm where TStage : struct, En
         _order = [.. stages];
         _noted.Clear();
         (Heading.Text, Heading.ForeColor, Intro.Text) = (heading, Ore.Text, intro);
+        (Intro.Font, Intro.ForeColor) = (Ore.Body, Ore.Text); // not the subheading of the choices
         SuspendLayout();
         foreach (var step in _steps)
         {

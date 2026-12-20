@@ -6,7 +6,7 @@ using System.Text.Json;
 namespace BdsManager;
 
 /// <summary>
-/// Runs world backups in a separate process ("BDS-Manager.exe --backup-worker"), so hashing and compressing a large
+/// Runs world backups in a separate process ("BDS-Manager.exe --backup-worker"), so hashing and writing a large
 /// world never slows down BDS Manager's window. The job arrives as JSON on standard input; progress and the result go
 /// back as lines on standard output:
 /// <code>

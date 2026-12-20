@@ -355,27 +355,6 @@ internal static class OreIcons
         "                ",
     ];
 
-    /// <summary>A wrench, for the tools of an instance.</summary>
-    public static readonly string[] Wrench =
-    [
-        "                ",
-        "         kkkk   ",
-        "        kwllk   ",
-        "       kwlkk  k ",
-        "       klgk  kgk",
-        "       klgkkklgk",
-        "       kllllllgk",
-        "      kllggggdk ",
-        "     kllgkkkkk  ",
-        "    kllgk       ",
-        "   kllgk        ",
-        "  kllgk         ",
-        " kllgk          ",
-        " klgk           ",
-        "  kk            ",
-        "                ",
-    ];
-
     /// <summary>Network settings: three computers on one line. In colours that show on light and on dark.</summary>
     public static readonly string[] Network =
     [

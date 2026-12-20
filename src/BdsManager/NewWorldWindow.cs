@@ -112,6 +112,7 @@ internal sealed class NewWorldWindow : WizardWindow<NewWorldStage>
             [NewWorldStage.Load] = _useStep,
             [NewWorldStage.Start] = _useStep,
         }, where, [], _create);
+        PreviousButton.Click += (_, _) => Previous();
         _create.Click += async (_, _) =>
         {
             if (OpenStep is { } step && !Working) Continue(step);
@@ -284,6 +285,9 @@ internal sealed class NewWorldWindow : WizardWindow<NewWorldStage>
         var text = OpenStep != null ? T("Continue") : GoText;
         if (_create.Text != text) _create.Text = text;
         _create.Enabled = OpenStep != null || _worldStep.State != SetupState.Problem;
+        // Back: not at the first step, nor with all the steps folded in.
+        PreviousButton.Visible = _choosing && !Working && OpenStep is { } open && Array.IndexOf(Editable, open) > 0;
+        ShowSubheading();
     }
 
     protected override void StepsToggled() => ShowButton();
@@ -291,12 +295,54 @@ internal sealed class NewWorldWindow : WizardWindow<NewWorldStage>
     /// <summary>As high as the New Instance window, whatever is open: a long step, such as Players with its list, is scrolled.</summary>
     protected override int? FixedClientHeight => NewInstanceWindow.ClientHeight;
 
-    /// <summary>Closes the step that is being edited, so all the steps are in view again.</summary>
+    /// <summary>Opens the next step. After the last one, it closes, so all the steps are in view again, with Create World.</summary>
     private void Continue(SetupStep step)
     {
         if (step == _playersStep && !_players.AddPending()) return; // a gamertag is typed, and something is wrong with it
+        var steps = Editable;
+        var next = Array.IndexOf(steps, step) + 1;
+        if (!_backToOverview && next > 0 && next < steps.Length)
+        {
+            Toggle(steps[next]);
+            return;
+        }
+        _backToOverview = false;
         Toggle(step);
         ActiveControl = _create;
+    }
+
+    /// <summary>The steps with choices, in their order: Continue and Back go through them.</summary>
+    private SetupStep[] Editable => [_worldStep, _playersStep, _useStep];
+
+    /// <summary>Back: opens the step before the one that is open.</summary>
+    private void Previous()
+    {
+        if (OpenStep is not { } step || Array.IndexOf(Editable, step) is var at && at <= 0) return;
+        _backToOverview = false;
+        Toggle(Editable[at - 1]);
+    }
+
+    /// <summary>Create World opened a step to fix something in it: Continue goes back to all the steps, not on to the next one.</summary>
+    private bool _backToOverview;
+
+    /// <summary>The choices are shown, not how the world is made: the line on top is the subheading.</summary>
+    private bool _choosing;
+
+    /// <summary>A small subheading over the steps; in green once all of them are folded in and the world can be made.</summary>
+    private void ShowSubheading()
+    {
+        if (!_choosing) return;
+        var ready = OpenStep == null && _create.Enabled;
+        var line = ready ? (Copy != null ? T("Ready to copy…") : T("Ready to create…")) : Copy != null ? T("Configure the Copy…") : T("Configure Your World…");
+        if (Intro.Text != line) Intro.Text = line;
+        (Intro.Font, Intro.ForeColor) = (Ore.Label, ready ? Ore.Green : Ore.Muted);
+    }
+
+    /// <summary>It opens at the World step, for editing, scrolled to the very top so the instance above it is in view.</summary>
+    protected override void OnLoad(EventArgs e)
+    {
+        base.OnLoad(e);
+        if (OpenStep == null && !Working) Toggle(_worldStep, top: true);
     }
 
     /// <summary>The list of steps, with everything as it was chosen.</summary>
@@ -304,8 +350,7 @@ internal sealed class NewWorldWindow : WizardWindow<NewWorldStage>
     {
         _building = false;
         Heading.Visible = false; // the strip on top says it
-        Intro.Text = Copy != null ? T($"Everything is filled in from \"{Copy.Name}\". Edit what you like, then click Copy World. Nothing is changed before that.")
-            : T("Everything is filled in already. Edit what you like, then click Create World. Nothing is changed before that.");
+        _choosing = true;
         (_create.Visible, StartButton.Visible) = (true, false);
         Check();
         ShowSteps();
@@ -313,6 +358,7 @@ internal sealed class NewWorldWindow : WizardWindow<NewWorldStage>
 
     protected override void Opened(SetupStep step)
     {
+        _backToOverview = false; // a step was chosen
         if (step == _playersStep) _players.FitColumns(); // it has its width now
         if (step == _worldStep) _name.SelectAll();
     }
@@ -342,11 +388,14 @@ internal sealed class NewWorldWindow : WizardWindow<NewWorldStage>
         if (!_players.AddPending()) // typed, but not added yet
         {
             if (!_playersStep.Open) Toggle(_playersStep);
+            _backToOverview = true;
             return;
         }
         Check();
         if (!_create.Enabled) return;
         var plan = Plan();
+        _choosing = false;
+        PreviousButton.Visible = false;
         _create.Visible = false;
         Heading.Visible = true;
         var name = plan.Name;

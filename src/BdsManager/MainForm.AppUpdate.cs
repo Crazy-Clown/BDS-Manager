@@ -10,12 +10,14 @@ public sealed partial class MainForm
     private static readonly TimeSpan AppUpdateInterval = TimeSpan.FromHours(24);
     private static readonly TimeSpan AppUpdateRetryDelay = TimeSpan.FromHours(1); // after a check that failed
 
+    private readonly ToolTip _appUpdateTip = Ore.NewToolTip();
     private readonly OreCheckBox _appUpdateBox = new()
     {
-        Text = T("Automatic updates: check GitHub at start-up and daily"),
+        Text = T("Automatic Updates"),
         AutoSize = true,
         Switch = true,
-        Margin = new Padding(3, 2, 3, 4),
+        Anchor = AnchorStyles.Left, // level with Check Now
+        Margin = new Padding(3, 2, 14, 4),
     };
     private readonly OreButton _appUpdateButton = new()
     {
@@ -39,15 +41,8 @@ public sealed partial class MainForm
     /// <summary>The buttons and the Automatic updates box, under "Software updates" on the About page.</summary>
     private Control BuildAppUpdateControls()
     {
-        var stack = new TableLayoutPanel
-        {
-            ColumnCount = 1,
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            Margin = Padding.Empty,
-        };
-        stack.Controls.Add(Row(_appUpdateButton, _appNotesButton, _appCheckButton));
-        stack.Controls.Add(_appUpdateBox);
+        var stack = Row(_appUpdateButton, _appNotesButton, _appCheckButton); // Automatic Updates is beside them, under the name
+        _appUpdateTip.SetToolTip(_appUpdateBox, T("Checks GitHub for a new BDS Manager at start-up and every 24 hours."));
 
         _appUpdateBox.Checked = _settings.CheckForAppUpdates;
         _appUpdateBox.CheckedChanged += async (_, _) =>

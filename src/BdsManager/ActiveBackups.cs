@@ -106,7 +106,7 @@ internal sealed class BackupCard : Control
 }
 
 /// <summary>
-/// All backups that are running, each with its progress and a Cancel button. Run in Background hides it; the notice at the
+/// All backups that are running, each with its progress and a Cancel button. Run in Background hides it (it says Completed once they have all ended); the notice at the
 /// top of the main window brings it back.
 /// </summary>
 internal sealed class ActiveBackupsWindow : OreForm
@@ -156,6 +156,13 @@ internal sealed class ActiveBackupsWindow : OreForm
             Fit();
         }
         foreach (var card in _cards) card.Follow();
+        // Once every backup in it has ended, the button says so; it still hides the window.
+        var text = _cards.Count > 0 && _cards.All(c => c.Backup.Result != null) ? T("Completed") : T("Run in Background");
+        if (_hide.Text != text)
+        {
+            _hide.Text = text;
+            Fit();
+        }
     }
 
     private void Fit()

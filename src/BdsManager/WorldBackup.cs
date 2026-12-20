@@ -28,7 +28,7 @@ public enum BackupType
 
 /// <param name="ArchivePath">The ZIP file written.</param>
 /// <param name="FileCount">Files in the world at the time of the backup.</param>
-/// <param name="BytesBackedUp">Size of the world data before compression.</param>
+/// <param name="BytesBackedUp">Size of the world data that was backed up.</param>
 /// <param name="ArchiveSize">Size of the ZIP file.</param>
 /// <param name="HoldTime">How long the server's saving was paused (zero when the server was stopped).</param>
 public sealed record BackupResult(string ArchivePath, int FileCount, long BytesBackedUp, long ArchiveSize, TimeSpan HoldTime)
@@ -82,7 +82,7 @@ public sealed class BackupJob
 
     /// <summary>
     /// Copy the files that need reading into a staging folder first (while the server's saving is paused), so the
-    /// slower hashing and compressing happen after the server has resumed.
+    /// slower hashing and writing of the backup happen after the server has resumed.
     /// </summary>
     public bool CopyFirst { get; set; }
 
@@ -401,7 +401,7 @@ public static partial class WorldBackup
             var changed = 0;
             long changedBytes = 0, done = 0;
             var total = toRead.Sum(t => t.File.Length);
-            var step = type == BackupType.Full ? T("Compressing the world") : T("Comparing and compressing changed files");
+            var step = type == BackupType.Full ? T("Copying the world into the backup") : T("Comparing and copying changed files");
             var manifest = new BackupManifest
             {
                 Type = type, World = world, Created = DateTime.Now, Archive = name, Parent = parent?.Archive,
@@ -432,7 +432,7 @@ public static partial class WorldBackup
                             }
                         }
 
-                        var entry = zip.CreateEntry(file.RelativePath, CompressionLevel.Fastest);
+                        var entry = zip.CreateEntry(file.RelativePath, CompressionLevel.NoCompression);
                         entry.LastWriteTime = ZipTime(new DateTime(modified, DateTimeKind.Utc));
                         string written;
                         using (var input = OpenPrefix(source, file.Length))
@@ -453,7 +453,7 @@ public static partial class WorldBackup
                         {
                             var configPath = Path.Combine(configDir, configName);
                             if (!File.Exists(configPath)) continue;
-                            var entry = zip.CreateEntry($"{ConfigFolder}/{configName}", CompressionLevel.Fastest);
+                            var entry = zip.CreateEntry($"{ConfigFolder}/{configName}", CompressionLevel.NoCompression);
                             entry.LastWriteTime = ZipTime(File.GetLastWriteTimeUtc(configPath));
                             using var input = new FileStream(configPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
                             using var output = entry.Open();
@@ -462,13 +462,13 @@ public static partial class WorldBackup
                         }
                     if (job.NetworkSettings is { } network)
                     {
-                        using var output = new StreamWriter(zip.CreateEntry($"{ConfigFolder}/{InstanceNetwork.FileName}", CompressionLevel.Fastest).Open());
+                        using var output = new StreamWriter(zip.CreateEntry($"{ConfigFolder}/{InstanceNetwork.FileName}", CompressionLevel.NoCompression).Open());
                         output.Write(network);
                         manifest.ConfigFiles.Add(InstanceNetwork.FileName);
                     }
 
                     manifest.Files = manifestFiles.OrderBy(f => f.Path, StringComparer.Ordinal).ToList();
-                    using (var output = zip.CreateEntry(ManifestEntry, CompressionLevel.Optimal).Open())
+                    using (var output = zip.CreateEntry(ManifestEntry, CompressionLevel.NoCompression).Open())
                         JsonSerializer.Serialize(output, manifest, ManifestJson);
                 }
 

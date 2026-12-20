@@ -3,10 +3,9 @@ namespace BdsManager;
 // Permissions page: the allowlist switch and the players list, with their permissions and who is on the allowlist.
 public sealed partial class MainForm : IPlayerListHost
 {
-    private readonly Label _allowlistDot = new() { Text = "■", AutoSize = true, Margin = new Padding(3, 0, 0, 3) }; // like the server's status in the sidebar; level with the text
-    private readonly OreCheckBox _allowlistSwitch = new() { AutoSize = true, Switch = true, AutoCheck = false }; // changes once server.properties is written
+    private readonly OreCheckBox _allowlistSwitch = new() { Text = T("Allowlist"), AutoSize = true, Switch = true, AutoCheck = false }; // changes once server.properties is written
     private readonly Label _allowlistSummary = PlainLabel("");
-    private readonly OreCheckBox _playersPerWorldBox = new() { Text = T("Separate allowlist and permissions for each world"), AutoSize = true, Switch = true, Margin = new Padding(3, 10, 3, 3) };
+    private readonly OreCheckBox _playersPerWorldBox = new() { Text = T("Separate allowlist and permissions for each world"), AutoSize = true, Switch = true, Margin = new Padding(40, 3, 3, 3) };
     private readonly Label _playersPerWorldNote = PlainLabel("");
     private PlayersPanel? _playersPanel;
     private OrePage? _permissionsTab;
@@ -17,7 +16,7 @@ public sealed partial class MainForm : IPlayerListHost
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
 
         _allowlistSummary.MaximumSize = new Size(820, 0);
-        var state = Row(_allowlistSwitch, _allowlistDot);
+        var state = Row(_allowlistSwitch, _playersPerWorldBox); // the switch for each world's own lists at the right of it
         grid.Controls.Add(state, 0, 0);
         grid.Controls.Add(_allowlistSummary, 0, 1);
 
@@ -29,14 +28,30 @@ public sealed partial class MainForm : IPlayerListHost
         _playersPerWorldNote.ForeColor = Ore.Muted;
         _playersPerWorldNote.MaximumSize = new Size(820, 0);
         _playersPerWorldNote.UseMnemonic = false;
-        grid.Controls.Add(_playersPerWorldBox, 0, 3);
-        grid.Controls.Add(_playersPerWorldNote, 0, 4);
+        grid.Controls.Add(_playersPerWorldNote, 0, 3);
         _playersPerWorldBox.Checked = _settings.PlayersPerWorld;
         _playersPerWorldBox.CheckedChanged += (_, _) => SetPlayersPerWorld(_playersPerWorldBox.Checked);
 
         _allowlistSwitch.Click += async (_, _) => await SetAllowlistAsync(!_allowlistSwitch.Checked, ask: true);
         _playersPanel = new PlayersPanel(this);
-        return [WithPicture(Group(T("Allowlist"), grid), OreIcons.Allowlist), WithPicture(Group(T("Players"), _playersPanel), OreIcons.Players)];
+        return [WithPicture(Group(T("Allowlist"), grid), OreIcons.Allowlist), WithPicture(Group(T("Players and Permissions"), _playersPanel), OreIcons.Players)];
+    }
+
+    /// <summary>
+    /// The Players and Permissions box reaches the bottom of the window: its list takes the height left on the page. It is
+    /// never lower than at the start; then the page scrolls.
+    /// </summary>
+    private void FillPlayersToBottom(OrePage page)
+    {
+        if (page.Controls.OfType<TableLayoutPanel>().FirstOrDefault() is not { } stack || _playersPanel is not { } panel) return;
+        void Fit()
+        {
+            var needed = page.Padding.Vertical + stack.Margin.Vertical + stack.Height;
+            var extra = page.ClientSize.Height - needed;
+            if (extra != 0) panel.ListHeight += extra;
+        }
+        page.SizeChanged += (_, _) => Fit();
+        stack.SizeChanged += (_, _) => Fit(); // the allowlist box changes height when its text wraps
     }
 
     // ───────────────────────────── Each world its own lists ─────────────────────────────
@@ -123,7 +138,7 @@ public sealed partial class MainForm : IPlayerListHost
 
         if (ServerDirectory is not { } dir)
         {
-            ShowAllowlistState("—", "", Ore.Muted);
+            ShowAllowlistState("");
             return;
         }
 
@@ -135,29 +150,27 @@ public sealed partial class MainForm : IPlayerListHost
             switch (on)
             {
                 case true when empty:
-                    ShowAllowlistState(T("Allowlist is on"), T("The allowlist is empty, so nobody can join the server. Add players, or turn it off."), Ore.Orange);
+                    ShowAllowlistState(T("The allowlist is empty, so nobody can join the server. Add players, or turn it off."));
                     break;
                 case true:
-                    ShowAllowlistState(T("Allowlist is on"), T("Only players on the allowlist can join the server.") + count, Ore.Green);
+                    ShowAllowlistState(T("Only players on the allowlist can join the server.") + count);
                     break;
                 case false:
-                    ShowAllowlistState(T("Allowlist is off"), T("Anyone can join the server.") + count, Ore.Faint);
+                    ShowAllowlistState(T("Anyone can join the server.") + count);
                     break;
                 default:
-                    ShowAllowlistState(T("Setting unknown"), count.Trim(), Ore.Faint);
+                    ShowAllowlistState(T("Setting unknown.") + count);
                     break;
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
         {
-            ShowAllowlistState(T($"Couldn't read {PlayerLists.AllowlistFile}"), "", Ore.Red);
+            ShowAllowlistState(T($"Couldn't read {PlayerLists.AllowlistFile}"));
         }
     }
 
-    private void ShowAllowlistState(string state, string meaning, Color colour)
+    private void ShowAllowlistState(string meaning)
     {
-        _allowlistDot.ForeColor = colour;
-        _allowlistSwitch.Text = state;
         _allowlistSummary.Text = meaning;
         _allowlistSummary.Visible = meaning.Length > 0;
     }

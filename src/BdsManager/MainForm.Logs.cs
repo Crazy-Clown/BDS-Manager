@@ -13,14 +13,10 @@ public sealed partial class MainForm
     private readonly OreListView _logDays = new() { Dock = DockStyle.Fill, MultiSelect = false };
     private readonly OreComboBox _logFilterBox = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 210, AccessibleName = T("Lines to show") };
     private readonly OreTextBox _logSearchBox = new() { Width = 300, PlaceholderText = T("Search"), AccessibleName = T("Search") };
-    private readonly OreButton _logOpenButton = new() { Text = T("Open Log Externally"), AutoSize = true };
-    private readonly OreButton _logDeleteButton = new() { Text = T("Delete Log Files"), AutoSize = true, Kind = ButtonKind.Destructive };
-    private readonly OreButton _logFolderButton = new() { Text = T("Open Log Folder"), AutoSize = true };
-    private readonly OreButton _logArchiveButton = new() { Text = T("Open Archived Logs"), AutoSize = true, AccessibleDescription = T("Open the folder with the logs of deleted instances in File Explorer") };
-    private readonly OreButton _appLogButton = new()
+    private readonly OreButton _logDeleteButton = new() { Text = T("Delete Selected Log"), AutoSize = true, Kind = ButtonKind.Destructive };
+    private readonly OreButton _logFolderButton = new()
     {
-        Text = T("BDS Manager Logs"), AutoSize = true, Anchor = AnchorStyles.Right, Margin = new Padding(3, 3, 3, 12),
-        AccessibleDescription = T("Open the folder with the log of BDS Manager itself in File Explorer"),
+        Text = T("Open Log Folder"), AutoSize = true, Anchor = AnchorStyles.Right, Margin = new Padding(3, 3, 3, 12),
     };
     private readonly OreButton _purgeArchiveButton = new()
     {
@@ -58,9 +54,9 @@ public sealed partial class MainForm
         top.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         top.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         top.Controls.Add(_logsChoice, 0, 0);
-        top.Controls.Add(_appLogButton, 1, 0);
+        top.Controls.Add(_logFolderButton, 1, 0);
         top.Controls.Add(_purgeArchiveButton, 2, 0);
-        _appLogButton.Click += (_, _) => OpenAppLogFolder();
+        _logFolderButton.Click += (_, _) => OpenLogsRoot();
         _purgeArchiveButton.Click += async (_, _) => await PurgeLogArchiveAsync();
         stack.Controls.Add(top, 0, 0);
         stack.Controls.Add(body, 0, 1);
@@ -99,29 +95,25 @@ public sealed partial class MainForm
         grid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         _logFilterBox.Items.AddRange([T("Everything"), T("Server only"), T("Player events"), T("BDS Manager only"), T("Warnings and errors")]); // as LogFilter
         _logFilterBox.SelectedIndex = 0;
-        // The filter, a search box that takes the room left, and the folder buttons; "Open Log Externally" under "Archived Logs"
-        var top = new TableLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Dock = DockStyle.Fill, ColumnCount = 4, RowCount = 2, Margin = new Padding(0, 0, 0, 4) };
+        // The filter, a search box that takes the room left, and Delete Selected Log at the right; under them Newest on top, and Dark console at the right
+        var top = new TableLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 2, Margin = new Padding(0, 0, 0, 4) };
         top.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         top.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         top.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        top.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        foreach (var c in new Control[] { _logFilterBox, _logFolderButton, _logOpenButton }) c.Anchor = AnchorStyles.Left;
-        _logArchiveButton.Anchor = AnchorStyles.Left | AnchorStyles.Right; // as wide as the button under it
+        _logFilterBox.Anchor = AnchorStyles.Left;
         _logSearchBox.Anchor = AnchorStyles.Left | AnchorStyles.Right;
         _logSearchBox.MinimumSize = new Size(240, 0);
-        _logOpenButton.Anchor = AnchorStyles.Left | AnchorStyles.Right; // as wide as "Archived Logs"
+        _logDarkBox.Anchor = AnchorStyles.Right;
+        _logNewestBox.Anchor = AnchorStyles.Left;
+        _logDeleteButton.Anchor = AnchorStyles.Right; // the search box and the filter are made as high as it (SameHeight)
         top.Controls.Add(_logFilterBox, 0, 0);
         top.Controls.Add(_logSearchBox, 1, 0);
-        top.Controls.Add(_logFolderButton, 2, 0);
-        top.Controls.Add(_logArchiveButton, 3, 0);
-        top.Controls.Add(_logOpenButton, 3, 1);
-        _logDeleteButton.Anchor = AnchorStyles.Left | AnchorStyles.Right; // as wide as "Open Log Folder"
-        top.Controls.Add(_logDeleteButton, 2, 1);
+        top.Controls.Add(_logDeleteButton, 2, 0);
+
         _logDeleteButton.Click += async (_, _) => await DeleteSelectedLogAsync();
-        var switches = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = false, Margin = Padding.Empty, Anchor = AnchorStyles.Left };
-        switches.Controls.AddRange([_logNewestBox, _logDarkBox]);
-        top.Controls.Add(switches, 0, 1);
-        top.SetColumnSpan(switches, 2);
+        top.Controls.Add(_logNewestBox, 0, 1);
+        top.SetColumnSpan(_logNewestBox, 2);
+        top.Controls.Add(_logDarkBox, 2, 1);
         MatchConsoleToTheme();
         _logDarkBox.Checked = _settings.DarkConsole;
         _logDarkBox.CheckedChanged += (_, _) => SetDarkConsole(_logDarkBox.Checked);
@@ -167,9 +159,6 @@ public sealed partial class MainForm
         _logFilterBox.SelectedIndexChanged += (_, _) => ShowLogLines();
         _logSearchBox.TextChanged += (_, _) => { _logSearchTimer.Stop(); _logSearchTimer.Start(); };
         _logSearchTimer.Tick += (_, _) => { _logSearchTimer.Stop(); For(null, () => ShowLogLines()); };
-        _logOpenButton.Click += (_, _) => OpenLogInWindows();
-        _logFolderButton.Click += (_, _) => OpenLogsFolder();
-        _logArchiveButton.Click += (_, _) => OpenLogArchive();
         _logRefreshButton.Click += (_, _) => RefreshLogDays();
         var group = WithPicture(Group(T("Log files"), grid), OreIcons.Logs);
         group.AutoSize = false; // fills the page
@@ -265,7 +254,7 @@ public sealed partial class MainForm
         var bin = HasRecycleBin(path);
         // Where there is a Recycle Bin, a tick chooses to pass it by: ticked unless it was taken away the last time.
         var forGood = bin ? new TaskDialogVerificationCheckBox(T("Delete for good, without the Recycle Bin")) { Checked = _main.LogDeleteForGood } : null;
-        var delete = new TaskDialogButton(T("Delete Log Files"));
+        var delete = new TaskDialogButton(T("Delete Selected Log"));
         var page = new TaskDialogPage
         {
             Caption = T("BDS Manager: Logs"),
@@ -305,20 +294,6 @@ public sealed partial class MainForm
             Error(T($"The log file could not be deleted.\n\n{ex.Message}"));
         }
         RefreshLogsPage();
-    }
-
-    /// <summary>Opens logs\BDS-Manager logs, the log of BDS Manager itself, in File Explorer.</summary>
-    private void OpenAppLogFolder()
-    {
-        Directory.CreateDirectory(_appLog.Directory);
-        Process.Start(new ProcessStartInfo("explorer.exe", $"\"{_appLog.Directory}\"") { UseShellExecute = true })?.Dispose();
-    }
-
-    private void OpenLogArchive()
-    {
-        var folder = Path.Combine(_activityLog.Directory, InstanceLogs.ArchiveFolder);
-        Directory.CreateDirectory(folder);
-        Process.Start(new ProcessStartInfo("explorer.exe", $"\"{folder}\"") { UseShellExecute = true })?.Dispose();
     }
 
     /// <summary>The folder whose files are listed: the current ones, or those of an archived instance or one of its worlds.</summary>
@@ -389,7 +364,7 @@ public sealed partial class MainForm
     private async Task ReadLogAsync()
     {
         var reading = ++_logReading;
-        _logOpenButton.Enabled = _logDeleteButton.Enabled = SelectedLog != null;
+        _logDeleteButton.Enabled = SelectedLog != null;
         string[] lines = [];
         string? problem = null;
         if (SelectedLog is { } log)

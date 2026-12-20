@@ -15,6 +15,9 @@ internal sealed record NewInstanceSurroundings(IReadOnlyCollection<Instance> All
 {
     /// <summary>World backups are off: the strategy can't be chosen now, and the instance gets the default one for later.</summary>
     public bool BackupsOff { get; init; }
+
+    /// <summary>The names of the worlds of all instances, so the new one gets a name none of them has.</summary>
+    public IReadOnlyCollection<string> Worlds { get; init; } = [];
 }
 
 /// <summary>The server a new instance gets.</summary>
@@ -63,7 +66,7 @@ internal sealed class NewInstanceWindow : OreForm
     private readonly OreNumberBox _maxPlayers = new() { Minimum = 1, Maximum = 1000, Value = 10, Width = 150 };
     private readonly OreNumberBox _viewDistance = new() { Minimum = 5, Maximum = 255, Value = 32, Width = 150 };
     private readonly OreNumberBox _tickDistance = new() { Minimum = 4, Maximum = 12, Value = 4, Width = 150 };
-    private bool _ownWorldName, _ownServerName, _following;
+    private bool _ownServerName, _following;
     // Players
     private readonly OreCheckBox _allowList = Switch(T("Only players on the allowlist can join"));
     private readonly OreChoice _permission = new(PlayerLists.Visitor, PlayerLists.Member, PlayerLists.Operator) { SelectedIndex = 1 };
@@ -86,10 +89,11 @@ internal sealed class NewInstanceWindow : OreForm
     private readonly OreComboBox _strategy = new() { Width = 560, DropDownStyle = ComboBoxStyle.DropDownList };
     private readonly Label _strategyNote = Note("");
     private readonly TableLayoutPanel _ownBackups = new() { ColumnCount = 1, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Visible = false, Margin = new Padding(0, 4, 0, 0) };
-    private readonly OreCheckBox _automatic = new() { Text = T("Back up automatically every"), AutoSize = true, Switch = true, Checked = true };
-    private readonly OreNumberBox _minutes = new() { Minimum = BackupStrategy.MinMinutes, Maximum = BackupStrategy.MaxMinutes, Width = 130, AccessibleName = T("Back up automatically every") };
-    private readonly OreNumberBox _keep = new() { Minimum = 1, Maximum = BackupStrategy.MaxKeep, Width = 130, AccessibleName = T("Keep the newest") };
-    private readonly OreRadioButton _incremental = new() { Text = T("Incremental: only files that changed"), AutoSize = true }, _full = new() { Text = T("Full backup every time"), AutoSize = true };
+    private readonly OreCheckBox _automatic = new() { Text = T("Automatic Backup every"), AutoSize = true, Switch = true, Checked = true };
+    private readonly OreNumberBox _minutes = new() { Minimum = BackupStrategy.MinMinutes, Maximum = BackupStrategy.MaxMinutes, Width = 130, AccessibleName = T("Automatic Backup every") };
+    private readonly OreComboBox _unit = IntervalBoxes.UnitBox();
+    private readonly OreNumberBox _keep = new() { Minimum = 1, Maximum = BackupStrategy.MaxKeep, Width = 130, AccessibleName = T("Total snapshots to retain in Backup chain") };
+    private readonly OreRadioButton _incremental = new() { Text = T("Full, then incremental per schedule"), AutoSize = true }, _full = new() { Text = T("Full backups only"), AutoSize = true };
     private readonly OreTextBox _ownName = new() { Width = 360, MaxLength = BackupStrategies.MaxNameLength, AccessibleName = T("Strategy name") };
     private readonly OreCheckBox _ownDefault = Switch(T("Make it the default strategy"));
 
@@ -117,12 +121,16 @@ internal sealed class NewInstanceWindow : OreForm
     private After _after;
     private SetupStage? _stage;
     private bool _placed, _finished, _checking;
+    /// <summary>Create Instance opened a step to fix something in it: Continue goes back to all the steps, not on to the next one.</summary>
+    private bool _backToOverview;
 
     private readonly OreButton _create = new() { Text = T("Create Instance"), OtherTexts = [T("Continue")], AutoSize = true, Kind = ButtonKind.Primary };
     private readonly OreButton _cancel = new() { Text = T("Cancel"), AutoSize = true };
     private readonly OreButton _start = new() { Text = T("Start Server"), AutoSize = true, Kind = ButtonKind.Primary, Visible = false };
     private readonly OreButton _network = new() { Text = T("Go to Network Settings"), AutoSize = true, Visible = false };
     private readonly OreButton _back = new() { Text = T("Back to the Choices"), AutoSize = true, Visible = false };
+    /// <summary>Left of Continue, while a step after the first one is open: opens the step before it.</summary>
+    private readonly OreButton _previous = new() { Text = T("Back"), AutoSize = true, Visible = false, AccessibleDescription = T("Open the step before this one") };
 
     /// <summary>It is being set up, so the window only hides when it is closed.</summary>
     public bool Working { get; private set; }
@@ -156,7 +164,7 @@ internal sealed class NewInstanceWindow : OreForm
         BuildBackups();
         foreach (var step in _steps)
         {
-            step.Toggled += Toggle;
+            step.Toggled += s => { _backToOverview = false; Toggle(s); };
             _choices.Controls.Add(step);
         }
         _progress.Controls.Add(_bar);
@@ -176,7 +184,7 @@ internal sealed class NewInstanceWindow : OreForm
 
         _cancel.Anchor = AnchorStyles.Right;
         var left = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = false, Margin = Padding.Empty };
-        left.Controls.AddRange([_create, _start, _network, _back]);
+        left.Controls.AddRange([_previous, _create, _start, _network, _back]);
         var footer = new TableLayoutPanel { Dock = DockStyle.Bottom, ColumnCount = 2, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(12, 8, 12, 10) };
         footer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         footer.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -190,6 +198,8 @@ internal sealed class NewInstanceWindow : OreForm
         _start.Click += (_, _) => CloseWith(After.Start);
         _network.Click += (_, _) => CloseWith(After.Network);
         _back.Click += (_, _) => CloseWith(After.Back);
+        _previous.Click += (_, _) => Previous();
+        _world.Text = WorldNames.Suggest(here.Worlds); // "World 1", or the next number no world has
         _name.Text = Instances.SuggestName(here.All, here.InstancesFolder);
         ShowChoices();
         ResumeLayout(performLayout: true);
@@ -276,7 +286,7 @@ internal sealed class NewInstanceWindow : OreForm
         Add(_worldStep, T("Force texture packs"), _forcePacks);
         Add(_worldStep, T("View distance"), _viewDistance, T("How far players can see, in chunks of 16 blocks. More needs more memory and bandwidth."));
         Add(_worldStep, T("Tick distance"), _tickDistance, T("How many chunks around each player stay active. More makes the server work harder."));
-        _world.TextChanged += (_, _) => { _ownWorldName |= !_following; Check(); };
+        _world.TextChanged += (_, _) => Check();
         _serverName.TextChanged += (_, _) => { _ownServerName |= !_following; Check(); };
         _seed.TextChanged += (_, _) => Check();
         _maxPlayers.ValueChanged += (_, _) => Check();
@@ -347,15 +357,15 @@ internal sealed class NewInstanceWindow : OreForm
         }
         _strategy.Items.Add(T("Custom (create new)"));
         var start = BackupStrategies.First();
-        _minutes.Value = start.Minutes;
+        IntervalBoxes.Show(_minutes, _unit, start);
         _keep.Value = start.Keep;
         (start.Incremental ? _incremental : _full).Checked = true;
         _ownBackups.Controls.Add(Line(Say(T("Strategy name:")), _ownName));
         _ownBackups.Controls.Add(Note(T("It is saved as a backup strategy with this name, which other instances can use too. Without a name, it gets the name of the instance.")));
         _ownBackups.Controls.Add(_ownDefault);
         _ownBackups.Controls.Add(Note(T("The default strategy is for new instances, and for every instance without one of its own, with all their worlds. You can change it on the Backups page.")));
-        _ownBackups.Controls.Add(Line(_automatic, _minutes, Say(T("minutes while the server is running"))));
-        _ownBackups.Controls.Add(Line(Say(T("Keep the newest")), _keep, Say(T("backups of each world"))));
+        _ownBackups.Controls.Add(Line(_automatic, _minutes, _unit, Say(T("while the server is running"))));
+        _ownBackups.Controls.Add(Line(IntervalBoxes.Retain(), _keep));
         _ownBackups.Controls.Add(Line(_incremental, _full));
         Add(_backupsStep, T("Backup strategy"), _strategy);
         _backupsStep.Body.Controls.Add(_strategyNote);
@@ -370,6 +380,7 @@ internal sealed class NewInstanceWindow : OreForm
         _automatic.CheckedChanged += (_, _) => Check();
         _incremental.CheckedChanged += (_, _) => Check();
         _minutes.ValueChanged += (_, _) => Check();
+        _unit.SelectedIndexChanged += (_, _) => Check();
         _keep.ValueChanged += (_, _) => Check();
         _ownName.TextChanged += (_, _) => Check();
         _ownDefault.CheckedChanged += (_, _) => Check();
@@ -416,7 +427,7 @@ internal sealed class NewInstanceWindow : OreForm
         return new BackupStrategy
         {
             Name = OwnName.Length > 0 ? OwnName : WorldImport.FreeName(name, n => BackupStrategies.Named(_here.Strategies, n) != null),
-            Automatic = _automatic.Checked, Minutes = (int)_minutes.Value, Keep = (int)_keep.Value, Incremental = _incremental.Checked,
+            Automatic = _automatic.Checked, Minutes = IntervalBoxes.Minutes(_minutes, _unit), Unit = IntervalBoxes.Unit(_unit), Keep = (int)_keep.Value, Incremental = _incremental.Checked,
         };
     }
 
@@ -493,7 +504,6 @@ internal sealed class NewInstanceWindow : OreForm
         if (named)
         {
             _following = true;
-            if (!_ownWorldName) _world.Text = InstanceName;
             if (!_ownServerName) _serverName.Text = InstanceName.Replace(";", "");
             _following = false;
         }
@@ -533,7 +543,7 @@ internal sealed class NewInstanceWindow : OreForm
 
         var strategy = OwnBackups ? OwnStrategy() : _here.Strategies[Math.Max(0, _strategy.SelectedIndex)];
         _ownBackups.Visible = OwnBackups;
-        _minutes.Enabled = _automatic.Checked;
+        _minutes.Enabled = _unit.Enabled = _automatic.Checked;
         _strategyNote.Text = strategy.Summary();
         _strategyNote.Visible = !OwnBackups;
         if (OwnBackups && OwnName.Length == 0) _ownName.PlaceholderText = _ownDefault.Checked ? T("Required for a default strategy") : strategy.Name; // the name it gets
@@ -550,15 +560,38 @@ internal sealed class NewInstanceWindow : OreForm
         var text = OpenStep != null ? T("Continue") : T("Create Instance");
         if (_create.Text != text) _create.Text = text;
         _create.Enabled = OpenStep != null || _steps.All(s => s.State != SetupState.Problem);
+        // Back: not at the first step, nor with all the steps folded in.
+        _previous.Visible = !Working && !_finished && OpenStep is { } open && Array.IndexOf(_steps, open) > 0;
+        if (Working || _finished) return; // the line on top says how the set-up goes
+        // A small subheading over the steps; in green once all of them are folded in and Create Instance can be clicked.
+        var ready = OpenStep == null && _create.Enabled;
+        var line = ready ? T("Ready to create…") : T("Configure Your Instance…");
+        if (_intro.Text != line) _intro.Text = line;
+        (_intro.Font, _intro.ForeColor) = (Ore.Label, ready ? Ore.Green : Ore.Muted);
     }
 
     /// <summary>The step that is being edited.</summary>
     private SetupStep? OpenStep => _steps.FirstOrDefault(s => s.Open);
 
-    /// <summary>Closes the step that is being edited, so all the steps are in view again.</summary>
+    /// <summary>Back: opens the step before the one that is open.</summary>
+    private void Previous()
+    {
+        if (OpenStep is not { } step || Array.IndexOf(_steps, step) is var at && at <= 0) return;
+        _backToOverview = false;
+        Toggle(_steps[at - 1]);
+    }
+
+    /// <summary>Opens the next step. After the last one, it closes, so all the steps are in view again, with Create Instance.</summary>
     private void Continue(SetupStep step)
     {
         if (step == _playersStep && !_players.AddPending()) return; // a gamertag is typed, and something is wrong with it
+        var next = Array.IndexOf(_steps, step) + 1;
+        if (!_backToOverview && next > 0 && next < _steps.Length)
+        {
+            Toggle(_steps[next]);
+            return;
+        }
+        _backToOverview = false;
         Toggle(step);
         _scroller.AutoScrollPosition = Point.Empty;
         ActiveControl = _create;
@@ -575,6 +608,7 @@ internal sealed class NewInstanceWindow : OreForm
         if (step == _playersStep) _players.FitColumns(); // it has its width now
         step.Body.SelectNextControl(null, forward: true, tabStopOnly: true, nested: true, wrap: false);
         _scroller.AutoScrollPosition = Point.Empty; // what follows is from the top
+        if (step == _steps[0]) return; // the first one is in view from the top, with the subheading over it
         _scroller.AutoScrollPosition = new Point(0, _scroller.PointToClient(step.PointToScreen(Point.Empty)).Y - LogicalToDeviceUnits(8));
     }
 
@@ -604,7 +638,7 @@ internal sealed class NewInstanceWindow : OreForm
     protected override bool ProcessDialogKey(Keys keyData)
     {
         if (keyData == Keys.Enter && _players.Typing) _players.AddTyped();
-        else if (keyData == Keys.Escape) Close();
+        else if (keyData == Keys.Escape) { if (!Working) Close(); }
         else return base.ProcessDialogKey(keyData);
         return true;
     }
@@ -617,11 +651,13 @@ internal sealed class NewInstanceWindow : OreForm
         if (!_players.AddPending()) // typed, but not added yet
         {
             if (!_playersStep.Open) Toggle(_playersStep);
+            _backToOverview = true;
             return;
         }
         if (EmptyAllowList)
         {
             _emptyAllowList.Visible = true;
+            _backToOverview = true;
             if (!_playersStep.Open) Toggle(_playersStep);
             else _players.Focus();
             return;
@@ -638,14 +674,13 @@ internal sealed class NewInstanceWindow : OreForm
         (Working, _finished, _stage) = (false, false, null);
         DialogResult = DialogResult.None;
         _heading.Visible = false;
-        _intro.Text = T("Everything is filled in already. Edit what you like, then click Create Instance. Nothing is downloaded or changed before that.");
         (_choices.Visible, _progress.Visible) = (true, false);
         (_create.Visible, _start.Visible, _back.Visible, _network.Visible) = (true, false, false, false);
         _cancel.Text = T("Cancel");
         Check();
     }
 
-    /// <summary>The instance is being created: the window shows how far it is. It can be closed, and comes back at the end.</summary>
+    /// <summary>The instance is being created: the window shows how far it is. It can't be closed until the set-up has ended.</summary>
     public void ShowProgress()
     {
         (Working, _finished, _stage, _after) = (true, false, null, After.Close);
@@ -657,12 +692,15 @@ internal sealed class NewInstanceWindow : OreForm
         _heading.Text = T($"Setting up \"{name}\"");
         _heading.ForeColor = Ore.Text;
         _heading.Visible = true;
-        _intro.Text = T("You can close this window: the set-up goes on, and the window comes back when it is done.");
+        _intro.Text = T("Please wait: this window can be closed once the set-up is done.");
+        (_intro.Font, _intro.ForeColor) = (Ore.Body, Ore.Text);
         foreach (var stage in _stages.Values) stage.Show(SetupState.Waiting, "");
         (_choices.Visible, _progress.Visible) = (false, true);
         (_create.Visible, _start.Visible, _back.Visible, _network.Visible) = (false, false, false, false);
+        _previous.Visible = false;
         _bar.Start(_order.Count);
         _cancel.Text = T("Close");
+        _cancel.Enabled = false; // until the set-up has ended
         _scroller.AutoScrollPosition = Point.Empty;
         FitHeight();
     }
@@ -726,6 +764,7 @@ internal sealed class NewInstanceWindow : OreForm
     private void Finish(string text)
     {
         (Working, _finished) = (false, true);
+        _cancel.Enabled = true;
         _intro.Text = text;
         _notes.Text = string.Join("\n\n", _noted);
         _notes.Visible = _noted.Count > 0;
@@ -758,7 +797,13 @@ internal sealed class NewInstanceWindow : OreForm
 
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
-        if ((Working || _finished) && e.CloseReason == CloseReason.UserClosing)
+        if (Working && e.CloseReason == CloseReason.UserClosing)
+        {
+            e.Cancel = true; // not before the set-up has ended
+            base.OnFormClosing(e);
+            return;
+        }
+        if (_finished && e.CloseReason == CloseReason.UserClosing)
         {
             e.Cancel = true; // Back shows it again; otherwise MainForm disposes of it
             Hide();
@@ -783,5 +828,7 @@ internal sealed class NewInstanceWindow : OreForm
         ActiveControl = _create;
         Check(); // the strip on top is there now
         LookUpSource();
+        // It opens at the first step, for editing; Continue goes from step to step, and after the last one to all of them with Create Instance.
+        if (OpenStep == null && !Working) Toggle(_steps[0]);
     }
 }

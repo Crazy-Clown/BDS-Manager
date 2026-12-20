@@ -42,6 +42,16 @@ public sealed class DurationSettingTests
         var settings = JsonSerializer.Deserialize<AppSettings>("""{"CheckForUpdatesOnStartup":true,"AutoInstallUpdates":true}""")!;
         Assert.Equal(new DurationSetting(24, DurationUnit.Hours), settings.UpdateCheckInterval);
         Assert.Equal(new DurationSetting(90, DurationUnit.Minutes), settings.AutoInstallQuietTime);
+        Assert.True(settings.CheckAtStartup); // they checked at every start, and still do
+    }
+
+    [Fact]
+    public void Check_on_startup_can_be_turned_off_and_survives_saving()
+    {
+        var saved = JsonSerializer.Serialize(new AppSettings { CheckForUpdatesOnStartup = true, CheckAtStartup = false });
+        var loaded = JsonSerializer.Deserialize<AppSettings>(saved)!;
+        Assert.True(loaded.CheckForUpdatesOnStartup);
+        Assert.False(loaded.CheckAtStartup);
     }
 
     [Fact]

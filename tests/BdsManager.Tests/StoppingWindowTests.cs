@@ -24,21 +24,47 @@ public class StoppingWindowTests
         main.Show();
         using var window = new StoppingWindow(main, 3, SystemIcons.Application) { Opacity = 0 };
         window.Open();
-        Assert.True(window.Visible);
+        Assert.True(window.Shown);
         Assert.False(IsWindowEnabled(main.Handle));
-        Assert.Contains(window.Controls[0].Controls.OfType<Label>(), l => l.Text == "Stopping all instances and running worlds.");
-        Assert.Single(window.Controls[0].Controls.OfType<WaveDots>());
+        Assert.Equal("Stopping Servers", WindowText(window.PopupHandle));
 
-        window.Close(); // Alt+F4
-        Assert.True(window.Visible);
+        PostMessage(window.PopupHandle, 0x0010, IntPtr.Zero, IntPtr.Zero); // WM_CLOSE, as Alt+F4
+        Thread.Sleep(300);
+        Assert.True(window.Shown);
 
         window.Done();
-        Assert.False(window.Visible);
         Assert.True(IsWindowEnabled(main.Handle));
+        Assert.True(SpinWait.SpinUntil(() => !window.Shown, TimeSpan.FromSeconds(5)));
+    });
+
+    [Fact]
+    public void The_dots_keep_moving_while_the_main_window_is_busy() => OreTests.OnUiThread(() =>
+    {
+        using var main = new Form { Opacity = 0, ShowInTaskbar = false };
+        main.Show();
+        using var window = new StoppingWindow(main, 3, SystemIcons.Application) { Opacity = 0 };
+        window.Open();
+        var before = window.DotsPainted;
+        Thread.Sleep(800); // the main window's thread does nothing else meanwhile, as when many servers stop at once
+        Assert.True(window.DotsPainted - before >= 5, $"drawn {window.DotsPainted - before} times");
+        window.Done();
     });
 
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     private static extern bool IsWindowEnabled(IntPtr window);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool PostMessage(IntPtr window, int message, IntPtr wParam, IntPtr lParam);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    private static extern int GetWindowText(IntPtr window, System.Text.StringBuilder text, int most);
+
+    private static string WindowText(IntPtr window)
+    {
+        var text = new System.Text.StringBuilder(256);
+        GetWindowText(window, text, text.Capacity);
+        return text.ToString();
+    }
 }
 
 public class WaveDotsThemeTests

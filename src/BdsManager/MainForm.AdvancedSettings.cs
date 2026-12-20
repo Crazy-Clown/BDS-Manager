@@ -49,7 +49,7 @@ public sealed partial class MainForm
         about.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         about.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         about.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        _advancedNote.Anchor = AnchorStyles.Left | AnchorStyles.Right; // wraps beside the number of settings
+        _advancedNote.Anchor = AnchorStyles.Left | AnchorStyles.Right; // wraps beside "No settings found"
         about.Controls.Add(_advancedNote, 0, 0);
         about.Controls.Add(_advancedCount, 1, 0);
         _advancedTop = new StackedPanel(_advancedOnBox, _advancedAbout, about, tools);
@@ -64,6 +64,7 @@ public sealed partial class MainForm
             ApplyAdvancedOn();
             RefreshAdvanced();
             if (_main.AdvancedOn) AdvancedToTop(); // the cards are long: the section moves to the top of the page
+            else FillPageWithAdvanced(); // it stays open with its switch, without the room the settings took, so the sections below show again
         };
         ApplyAdvancedOn();
 
@@ -212,7 +213,7 @@ public sealed partial class MainForm
             _advancedPageWatched = true;
             page.ClientSizeChanged += (_, _) => FillPageWithAdvanced();
         }
-        var height = _advancedSection.Collapsed ? 0 : page.ClientSize.Height; // also while it is off: clicking the section always brings it to the top
+        var height = _advancedSection.Collapsed || !_main.AdvancedOn ? 0 : page.ClientSize.Height; // while it is off, only as high as the switch and its text: the sections below stay in sight
         if (_advancedList.MinHeight == height) return;
         _advancedList.MinHeight = height;
         FitAdvanced();
@@ -270,8 +271,7 @@ public sealed partial class MainForm
             FitAdvanced();
             if (!prepare) AdvancedToTop(); // other results: it stays where it is, at the top
         }
-        var count = found.Count;
-        _advancedCount.Text = count == 0 ? T("No settings found") : count == 1 ? T("1 setting") : T($"{count} settings");
+        _advancedCount.Text = found.Count == 0 ? T("No settings found") : ""; // no count: the list says enough
         _advancedRefresh.Enabled = all.Count > 0;
         _advancedReset.Enabled = !Occupied && all.Any(o => o.IsChanged(now));
         _advancedRestart.Visible = all.Any(o => WaitsForRestart(o, now));

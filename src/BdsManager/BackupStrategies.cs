@@ -3,7 +3,7 @@ namespace BdsManager;
 /// <summary>A plan for backing up worlds, with a name. It is made once and used for as many instances as the user likes.</summary>
 public sealed class BackupStrategy
 {
-    public const int MinMinutes = 5, MaxMinutes = 1440, MaxKeep = 999;
+    public const int MinMinutes = 5, MaxMinutes = 30 * 1440, MaxKeep = 999; // every 5 minutes to every 30 days
 
     public string Name { get; set; } = "";
 
@@ -11,6 +11,9 @@ public sealed class BackupStrategy
     public bool Automatic { get; set; }
 
     public int Minutes { get; set => field = Math.Clamp(value, MinMinutes, MaxMinutes); } = 60;
+
+    /// <summary>The unit <see cref="Minutes"/> was entered in, minutes, hours or days, so it is shown the same way again. None for a strategy from before there were units.</summary>
+    public DurationUnit? Unit { get; set => field = value is { } unit && !Enum.IsDefined(unit) ? null : value; }
 
     /// <summary>How many backups of each world are kept: the newest ones.</summary>
     public int Keep { get; set => field = Math.Clamp(value, 1, MaxKeep); } = 24;
@@ -22,14 +25,31 @@ public sealed class BackupStrategy
     public bool Off { get; set; }
 
     public bool SameAs(BackupStrategy other) =>
-        (Off, Automatic, Minutes, Keep, Incremental) == (other.Off, other.Automatic, other.Minutes, other.Keep, other.Incremental);
+        (Off, Automatic, Minutes, Unit, Keep, Incremental) == (other.Off, other.Automatic, other.Minutes, other.Unit, other.Keep, other.Incremental);
 
     /// <summary>What it does, in a few words.</summary>
     public string Summary()
     {
         if (Off) return T("No backups are made");
-        var (minutes, keep) = (Minutes, Keep);
-        return (Automatic ? T($"Every {minutes} minutes") : T("Only by hand")) + "  ·  " + T($"keeps the newest {keep}") + "  ·  " + (Incremental ? T("Incremental") : T("Full"));
+        var (every, keep) = (BackupInterval.Of(this).ToString(), Keep);
+        return (Automatic ? T($"Every {every}") : T("Only by hand")) + "  ·  " + T($"keeps the newest {keep}") + "  ·  " + (Incremental ? T("Incremental") : T("Full"));
+    }
+}
+
+/// <summary>How often a strategy backs up, as a number and a unit.</summary>
+public static class BackupInterval
+{
+    public static int Factor(DurationUnit unit) => unit switch { DurationUnit.Days => 1440, DurationUnit.Hours => 60, _ => 1 };
+
+    public static int Minimum(DurationUnit unit) => unit == DurationUnit.Minutes ? BackupStrategy.MinMinutes : 1;
+
+    public static int Maximum(DurationUnit unit) => BackupStrategy.MaxMinutes / Factor(unit);
+
+    /// <summary>The interval in the unit it was entered in, or for a strategy from before there were units the largest unit it fits evenly; in minutes if it doesn't fit.</summary>
+    public static DurationSetting Of(BackupStrategy strategy)
+    {
+        var unit = strategy.Unit ?? (strategy.Minutes % 1440 == 0 ? DurationUnit.Days : strategy.Minutes % 60 == 0 ? DurationUnit.Hours : DurationUnit.Minutes);
+        return strategy.Minutes % Factor(unit) == 0 ? new(strategy.Minutes / Factor(unit), unit) : new(strategy.Minutes, DurationUnit.Minutes);
     }
 }
 
@@ -54,7 +74,7 @@ public static class BackupStrategies
     public static void Change(BackupStrategy strategy, BackupStrategy to, IEnumerable<Instance> instances)
     {
         foreach (var instance in instances.Where(i => strategy.Name.Equals(i.Strategy, StringComparison.CurrentCultureIgnoreCase))) instance.Strategy = to.Name;
-        (strategy.Name, strategy.Off, strategy.Automatic, strategy.Minutes, strategy.Keep, strategy.Incremental) = (to.Name, to.Off, to.Automatic, to.Minutes, to.Keep, to.Incremental);
+        (strategy.Name, strategy.Off, strategy.Automatic, strategy.Minutes, strategy.Unit, strategy.Keep, strategy.Incremental) = (to.Name, to.Off, to.Automatic, to.Minutes, to.Unit, to.Keep, to.Incremental);
     }
 
     /// <summary>Takes a strategy away, unless it is the only one. The instances that use it get the default.</summary>
@@ -109,6 +129,9 @@ public static class BackupStrategies
             if (all[i].Off && all[i].Name.Equals(T("Default (No backup)"), StringComparison.CurrentCultureIgnoreCase)) return i;
         return 0;
     }
+
+    /// <summary>True for "Default (No backup)", which comes with BDS Manager and can't be changed.</summary>
+    public static bool IsBuiltIn(BackupStrategy strategy) => strategy.Off && strategy.Name.Equals(T("Default (No backup)"), StringComparison.CurrentCultureIgnoreCase);
 
     /// <summary>True for a default strategy whose name says that it is the default already, so "default" isn't written beside it again.</summary>
     public static bool SaysDefault(string name) => name == T("Default") || name == T("Default (No backup)");

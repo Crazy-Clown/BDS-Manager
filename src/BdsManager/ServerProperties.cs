@@ -227,6 +227,14 @@ public static class WorldNames
 {
     private static readonly char[] Invalid = Path.GetInvalidFileNameChars();
 
+    /// <summary>The name a world of a new instance gets: "World 1", or the next number that no world BDS Manager knows has yet.</summary>
+    public static string Suggest(IEnumerable<string> taken)
+    {
+        var known = taken.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        for (var n = 1; ; n++)
+            if (T($"World {n}") is var name && !known.Contains(name)) return name;
+    }
+
     /// <summary>Returns why <paramref name="name"/> can't be used as a world folder name, or null if it can.</summary>
     public static string? Validate(string name)
     {

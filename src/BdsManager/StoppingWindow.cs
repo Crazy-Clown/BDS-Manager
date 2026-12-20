@@ -52,10 +52,15 @@ internal sealed class WaveDots : Control
         g.SmoothingMode = before;
     }
 
+    /// <summary>How often it has been drawn: for a test that it keeps moving.</summary>
+    internal int Painted => _painted;
+    private volatile int _painted;
+
     protected override void OnPaint(PaintEventArgs e)
     {
         var g = e.Graphics;
         g.Clear(BackColor);
+        _painted++;
         var (resting, up) = ColoursOn(BackColor, Ore.Text);
         Paint(g, ClientRectangle, LogicalToDeviceUnits(12), resting, up, _clock.Elapsed.TotalSeconds);
     }
@@ -94,11 +99,21 @@ internal sealed class WaveDots : Control
 /// <summary>
 /// Shown over the main window while the servers are stopped before BDS Manager closes: the window behind it is blurred and
 /// cannot be used, and the dots say that it is being worked on. It has nothing to click: it goes when the servers have stopped.
+/// <para>
+/// The pop-up has a thread of its own, so the dots keep moving however busy the main window is, such as while many servers
+/// write their last lines as they stop. Everything here is called on the main window's thread; the button is reported there too.
+/// </para>
 /// </summary>
-internal sealed class StoppingWindow : OreForm
+internal sealed class StoppingWindow : IDisposable
 {
     private readonly Form _over;
-    private bool _done;
+    private readonly Icon _icon;
+    private readonly string _title, _heading, _note;
+    private readonly string? _button;
+    private readonly SynchronizationContext? _main = SynchronizationContext.Current;
+    private Popup? _popup;
+    private IntPtr _overHandle;
+    private bool _ended;
 
     [DllImport("user32.dll")]
     private static extern bool EnableWindow(IntPtr window, bool enable);
@@ -110,67 +125,159 @@ internal sealed class StoppingWindow : OreForm
         : this(over, icon, T("Stopping Servers"), T("Stopping all instances and running worlds."), T("BDS Manager closes when this is done.")) { }
 
     /// <summary>The same window for other work that takes a while, with a button if the work can go on without it.</summary>
-    public StoppingWindow(Form over, Icon icon, string title, string heading, string note, string? button = null)
-    {
-        _over = over;
-        SuspendLayout();
-        AutoScaleDimensions = new SizeF(96F, 96F);
-        AutoScaleMode = AutoScaleMode.Dpi;
-        Text = title;
-        Icon = icon;
-        FormBorderStyle = FormBorderStyle.FixedDialog;
-        ControlBox = MaximizeBox = MinimizeBox = ShowInTaskbar = false;
-        StartPosition = FormStartPosition.Manual; // see OnLoad
-        AutoSize = true;
-        AutoSizeMode = AutoSizeMode.GrowAndShrink;
+    public StoppingWindow(Form over, Icon icon, string title, string heading, string note, string? button = null) =>
+        (_over, _icon, _title, _heading, _note, _button) = (over, icon, title, heading, note, button);
 
-        var stack = new TableLayoutPanel { ColumnCount = 1, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(28, 22, 28, 22) };
-        stack.Controls.Add(new Label
-        {
-            Text = heading,
-            AutoSize = true, Anchor = AnchorStyles.None, Font = Ore.Heading, UseMnemonic = false, Margin = new Padding(6, 0, 6, 6),
-        });
-        stack.Controls.Add(new WaveDots { Anchor = AnchorStyles.None, Margin = new Padding(6, 4, 6, 4), AccessibleName = title });
-        stack.Controls.Add(new Label
-        {
-            Text = note,
-            AutoSize = true, Anchor = AnchorStyles.None, ForeColor = Ore.Muted, UseMnemonic = false, Margin = new Padding(6, 6, 6, 0),
-        });
-        if (button != null)
-        {
-            var go = new OreButton { Text = button, AutoSize = true, Anchor = AnchorStyles.None, Margin = new Padding(6, 16, 6, 0) };
-            go.Click += (_, _) => ButtonPressed?.Invoke();
-            stack.Controls.Add(go);
-        }
-        Controls.Add(stack);
-        ResumeLayout(performLayout: true);
-    }
+    /// <summary>For tests: 0 keeps the pop-up off the screen while it works as usual.</summary>
+    internal double Opacity { get; init; } = 1;
 
-    /// <summary>Opens it over the window, which is switched off the way it is for any pop-up: that is what blurs it.</summary>
+    /// <summary>How often its dots have been drawn, and its window: for tests.</summary>
+    internal int DotsPainted => _popup?.Dots.Painted ?? 0;
+    internal IntPtr PopupHandle { get; private set; }
+
+    /// <summary>It is on the screen.</summary>
+    public bool Shown => _popup is { IsShownNow: true } && !_ended;
+
+    /// <summary>Opens it over the window, which is switched off the way it is for any pop-up: that is what blurs it. Returns once it is drawn.</summary>
     public void Open()
     {
-        EnableWindow(_over.Handle, false);
-        Show(_over);
-        Update(); // drawn before the servers are told to stop, which comes next on this thread
+        if (_popup != null || _ended) return;
+        _overHandle = _over.Handle;
+        EnableWindow(_overHandle, false);
+        // What the pop-up needs from the main window is read here, on its own thread.
+        var (bounds, work, heading, body) = (_over.Bounds, Screen.FromControl(_over).WorkingArea, (Font)Ore.Heading.Clone(), (Font)Ore.Body.Clone());
+        var drawn = new ManualResetEventSlim();
+        var thread = new Thread(() =>
+        {
+            using var popup = new Popup(_overHandle, bounds, work, _icon, _title, _heading, _note, _button, heading, body) { Opacity = Opacity };
+            popup.Shown += (_, _) => { popup.Update(); PopupHandle = popup.Handle; drawn.Set(); };
+            popup.ButtonPressed += () => { if (_main != null) _main.Post(_ => ButtonPressed?.Invoke(), null); else ButtonPressed?.Invoke(); };
+            _popup = popup;
+            Application.Run(popup);
+            drawn.Set(); // closed before it was shown
+            heading.Dispose();
+            body.Dispose();
+        }) { IsBackground = true, Name = "Moving dots" };
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        drawn.Wait(TimeSpan.FromSeconds(5)); // drawn before the servers are told to stop, which comes next on this thread
     }
 
-    /// <summary>The servers were not stopped after all: the window behind can be used again.</summary>
+    /// <summary>Takes it off the screen, without switching the window behind on again: BDS Manager is closing.</summary>
+    public void Hide() => OnItsThread(popup => popup.Hide());
+
+    /// <summary>The work has ended: the window behind can be used again, and the pop-up goes.</summary>
     public void Done()
     {
-        _done = true;
-        if (!_over.IsDisposed && _over.IsHandleCreated) EnableWindow(_over.Handle, true);
-        Close();
+        if (_ended) return;
+        _ended = true;
+        if (_overHandle != IntPtr.Zero && !_over.IsDisposed && _over.IsHandleCreated) EnableWindow(_overHandle, true);
+        OnItsThread(popup => popup.End());
     }
 
-    protected override void OnLoad(EventArgs e)
+    public void Dispose() => Done();
+
+    private void OnItsThread(Action<Popup> action)
     {
-        base.OnLoad(e);
-        WindowPlacement.Center(this);
+        if (_popup is not { IsDisposed: false } popup || !popup.IsHandleCreated) return;
+        try { popup.BeginInvoke(() => { if (!popup.IsDisposed) action(popup); }); }
+        catch (InvalidOperationException) { } // closed meanwhile
     }
 
-    protected override void OnFormClosing(FormClosingEventArgs e)
+    /// <summary>The pop-up itself, on the thread of the dots.</summary>
+    private sealed class Popup : OreForm
     {
-        if (!_done && e.CloseReason == CloseReason.UserClosing) e.Cancel = true; // Alt+F4: it waits for the servers
-        base.OnFormClosing(e);
+        private readonly IntPtr _owner;
+        private readonly Rectangle _over, _work;
+        private bool _done;
+
+        [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")]
+        private static extern IntPtr SetWindowLongPtr(IntPtr window, int index, IntPtr value);
+
+        public WaveDots Dots { get; private set; } = null!;
+
+        public event Action? ButtonPressed;
+
+        /// <summary>It is on the screen; read from the main window's thread, so it is kept apart from Visible.</summary>
+        public volatile bool IsShownNow;
+
+        public Popup(IntPtr owner, Rectangle over, Rectangle work, Icon icon, string title, string heading, string note, string? button, Font headingFont, Font body)
+        {
+            (_owner, _over, _work) = (owner, over, work);
+            SuspendLayout();
+            Font = body;
+            AutoScaleDimensions = new SizeF(96F, 96F);
+            AutoScaleMode = AutoScaleMode.Dpi;
+            Text = title;
+            Icon = icon;
+            FormBorderStyle = FormBorderStyle.FixedDialog;
+            ControlBox = MaximizeBox = MinimizeBox = ShowInTaskbar = false;
+            StartPosition = FormStartPosition.Manual; // see OnLoad
+            AutoSize = true;
+            AutoSizeMode = AutoSizeMode.GrowAndShrink;
+
+            var stack = new TableLayoutPanel { ColumnCount = 1, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(28, 22, 28, 22) };
+            stack.Controls.Add(new Label
+            {
+                Text = heading,
+                AutoSize = true, Anchor = AnchorStyles.None, Font = headingFont, UseMnemonic = false, Margin = new Padding(6, 0, 6, 6),
+            });
+            stack.Controls.Add(Dots = new WaveDots { Anchor = AnchorStyles.None, Margin = new Padding(6, 4, 6, 4), AccessibleName = title });
+            stack.Controls.Add(new Label
+            {
+                Text = note,
+                AutoSize = true, Anchor = AnchorStyles.None, ForeColor = Ore.Muted, UseMnemonic = false, Margin = new Padding(6, 6, 6, 0),
+            });
+            if (button != null)
+            {
+                var go = new OreButton { Text = button, AutoSize = true, Anchor = AnchorStyles.None, Margin = new Padding(6, 16, 6, 0) };
+                go.Click += (_, _) => ButtonPressed?.Invoke();
+                stack.Controls.Add(go);
+            }
+            Controls.Add(stack);
+            ResumeLayout(performLayout: true);
+        }
+
+        /// <summary>Owned by the main window, although that runs on another thread: it stays on top of it, and goes with it.</summary>
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            const int GWLP_HWNDPARENT = -8;
+            SetWindowLongPtr(Handle, GWLP_HWNDPARENT, _owner);
+        }
+
+        /// <summary>In the middle of the main window, within the screen.</summary>
+        protected override void OnLoad(EventArgs e)
+        {
+            base.OnLoad(e);
+            var x = _over.Left + (_over.Width - Width) / 2;
+            var y = _over.Top + (_over.Height - Height) / 2;
+            Location = new Point(Math.Max(_work.Left, Math.Min(x, _work.Right - Width)), Math.Max(_work.Top, Math.Min(y, _work.Bottom - Height)));
+        }
+
+        protected override void OnVisibleChanged(EventArgs e)
+        {
+            base.OnVisibleChanged(e);
+            IsShownNow = Visible;
+        }
+
+        /// <summary>The work has ended: it closes, and with it its thread.</summary>
+        public void End()
+        {
+            _done = true;
+            Close();
+        }
+
+        protected override void OnFormClosing(FormClosingEventArgs e)
+        {
+            if (!_done && e.CloseReason != CloseReason.WindowsShutDown) e.Cancel = true; // Alt+F4, however it comes: it waits for the work
+            base.OnFormClosing(e);
+        }
+
+        protected override void OnFormClosed(FormClosedEventArgs e)
+        {
+            IsShownNow = false;
+            base.OnFormClosed(e);
+        }
     }
 }

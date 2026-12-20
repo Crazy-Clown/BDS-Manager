@@ -35,7 +35,7 @@ internal sealed class InstanceCards : Panel
     /// <summary>One of the small page buttons of an instance was clicked.</summary>
     public event Action<Instance, InstancePage>? PageClicked;
 
-    public event Action<Instance>? StartClicked, StopClicked, RestartClicked, OpenClicked, ColourClicked, UpdateClicked, RenameClicked;
+    public event Action<Instance>? StartClicked, StopClicked, RestartClicked, OpenClicked, ColourClicked, UpdateClicked, ManageClicked;
 
     /// <summary>An instance is to go to another place in the list: with the arrows of its card, or dragged there.</summary>
     public event Action<Instance, int>? MoveRequested;
@@ -115,7 +115,7 @@ internal sealed class InstanceCards : Panel
         card.MouseCaptureChanged += (_, _) => { if (!card.Capture && _held == card && !_dragging) Release(); };
         card.Swatch.Click += (_, _) => ColourClicked?.Invoke(instance);
         card.UpdateButton.Click += (_, _) => UpdateClicked?.Invoke(instance);
-        card.RenameButton.Click += (_, _) => RenameClicked?.Invoke(instance);
+        card.ManageButton.Click += (_, _) => ManageClicked?.Invoke(instance);
         Controls.Add(card);
         return card;
     }
@@ -244,10 +244,10 @@ internal sealed partial class InstanceCard : Control
     public IReadOnlyList<(InstancePage Page, OreButton Button)> PageButtons { get; } = [.. Enum.GetValues<InstancePage>().Select(page => (page, Small(PictureOf(page))))];
 
     /// <summary>
-    /// "+ Tools" before restart and Start or Stop, at the end of the first line: unfolds the page buttons to its left, and
-    /// as "- Tools" folds them in to the right again. While they are unfolded the name has all the room that is left, so they don't cut it short. They start folded in. As slim as the small buttons.
+    /// "< Manage" before restart and Start or Stop, at the end of the first line: unfolds the page buttons to its left, and
+    /// as "> Manage" folds them in to the right again. While they are unfolded the name has all the room that is left, so they don't cut it short. They start folded in. As slim as the small buttons.
     /// </summary>
-    public OreButton ToolsButton { get; } = new() { Picture = OreIcons.Wrench, PictureLast = true, Size = new Size(28, 28) };
+    public OreButton ToolsButton { get; } = new() { Size = new Size(28, 28) };
 
     /// <summary>A page of the instance was chosen with its button.</summary>
     public event Action<InstancePage>? PageChosen;
@@ -255,7 +255,7 @@ internal sealed partial class InstanceCard : Control
     /// <summary>The page buttons are folded in: only <see cref="ToolsButton"/> is there.</summary>
     public bool Folded { get; private set; } = true;
 
-    private static string ToolsText(bool folded) => (folded ? "+ " : "- ") + T("Tools");
+    private static string ToolsText(bool folded) => (folded ? "< " : "> ") + T("Manage");
 
     private static string[] PictureOf(InstancePage page) => page switch
     {
@@ -275,8 +275,8 @@ internal sealed partial class InstanceCard : Control
     };
     public OreButton UpdateButton { get; } = new() { AutoSize = true, Kind = ButtonKind.Notice, Visible = false };
 
-    /// <summary>A pencil before the name, after the colour. It has no text, so it is as narrow in every language and takes no room from the buttons.</summary>
-    public OreButton RenameButton { get; } = new() { Picture = OreIcons.Pencil, Size = new Size(28, 28) };
+    /// <summary>A pencil to the right of the page buttons, shown with them while Tools is unfolded: opens the instance manager with this instance selected.</summary>
+    public OreButton ManageButton { get; } = new() { Picture = OreIcons.Pencil, Size = new Size(28, 28), Visible = false };
 
     /// <summary>Moves it up or down in the list. Not there while it is the only card.</summary>
     public SortButtons Sort { get; } = new() { Visible = false };
@@ -287,7 +287,7 @@ internal sealed partial class InstanceCard : Control
         SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw | ControlStyles.ContainerControl, true);
         SetStyle(ControlStyles.Selectable, false);
         AccessibleRole = AccessibleRole.Grouping;
-        Controls.AddRange([Sort, Swatch, RenameButton, UpdateButton, .. PageButtons.Select(p => p.Button), ToolsButton, Restart, Start, Stop]);
+        Controls.AddRange([Sort, Swatch, UpdateButton, .. PageButtons.Select(p => p.Button), ManageButton, ToolsButton, Restart, Start, Stop]);
         ToolsButton.Click += (_, _) => FoldPages(!Folded);
         foreach (Control control in Controls)
         {
@@ -318,10 +318,10 @@ internal sealed partial class InstanceCard : Control
             _buttonTip.SetToolTip(button, TitleOf(page));
         }
         ShowTools();
-        RenameButton.AccessibleName = T($"Rename {name}");
+        ManageButton.AccessibleName = $"{T("Manage Instance")}: {name}";
         Sort.AccessibleName = T($"Move {name} up or down");
         _buttonTip.SetToolTip(Sort, T("Move up or down. A card can also be dragged to its place."));
-        _buttonTip.SetToolTip(RenameButton, T("Rename…"));
+        _buttonTip.SetToolTip(ManageButton, T("Manage Instance"));
         _buttonTip.SetToolTip(Swatch, Swatch.AccessibleName);
         _buttonTip.SetToolTip(Restart, T("Restart"));
         // While it starts, Start stays where it is: grey, with the moving dots. Stop comes once the server is up.
@@ -361,35 +361,35 @@ internal sealed partial class InstanceCard : Control
         if (HasRestart) x -= U(4);
         ToolsButton.SetBounds(x -= ToolsWidth, U(11), ToolsWidth, U(28));
         if (!Folded)
+        {
+            // The pencil right of Logs, next to Tools.
+            ManageButton.SetBounds(x -= U(28 + 4), U(11), U(28), U(28));
             foreach (var (_, button) in PageButtons.Reverse())
                 button.SetBounds(x -= U(28 + 4), U(11), U(28), U(28));
+        }
         // The notice about an update comes before them all.
         var update = UpdateButton.PreferredSize.Width;
         UpdateButton.SetBounds(GroupLeft - U(10) - update, U(9), update, U(32));
-        if (_info == null) return;
-        // The pencil follows the colour, before the name.
-        RenameButton.SetBounds(U(38) + SortRoom, U(10), U(28), U(28));
     }
 
     /// <summary>The server runs and can be started again: its button stands before Stop.</summary>
     private bool HasRestart => Restart.Visible || _info is { Running: true, Process: not null, CanRestart: true } or { Restarting: true };
 
     /// <summary>Where the buttons before Start or Stop begin: restart, Tools and the page buttons while unfolded.</summary>
-    private int GroupLeft => Start.Left - U(10) - (HasRestart ? U(28 + 4) : 0) - ToolsWidth - (Folded ? 0 : PageButtons.Count * U(28 + 4));
+    private int GroupLeft => Start.Left - U(10) - (HasRestart ? U(28 + 4) : 0) - ToolsWidth - (Folded ? 0 : (PageButtons.Count + 1) * U(28 + 4));
 
     /// <summary>Wide enough for the text with either sign, so it doesn't change with a click.</summary>
     private int ToolsWidth
     {
         get
         {
-            // The text, with room around it; then the wrench, drawn in whole pixels of its own, so it can be larger than 16 units.
-            var picture = OreIcons.Size * Math.Max(1, (int)Math.Round(U(OreIcons.Size) / (double)OreIcons.Size));
-            return U(8) + picture + U(4) + Math.Max(WidthOf(ToolsText(true), ToolsButton.Font), WidthOf(ToolsText(false), ToolsButton.Font)) + U(14);
+            // The text, with room around it.
+            return U(14) + Math.Max(WidthOf(ToolsText(true), ToolsButton.Font), WidthOf(ToolsText(false), ToolsButton.Font)) + U(14);
         }
     }
 
-    /// <summary>Where the name begins: after the colour and the pencil.</summary>
-    private int NameLeft => U(38 + 28 + 6) + SortRoom;
+    /// <summary>Where the name begins: after the colour.</summary>
+    private int NameLeft => U(12 + 20 + 10) + SortRoom;
 
     /// <summary>The room the arrows take at the start of the first line, while there are several cards.</summary>
     private int SortRoom => Alone ? 0 : U(22 + 6);
@@ -398,7 +398,7 @@ internal sealed partial class InstanceCard : Control
     private void ShowTools()
     {
         ToolsButton.Text = ToolsText(Folded);
-        var does = Folded ? T("Show Tools") : T("Hide Tools");
+        var does = Folded ? T("Show Manage Buttons") : T("Hide Manage Buttons");
         ToolsButton.AccessibleName = $"{does}: {_info?.Name}";
         _buttonTip.SetToolTip(ToolsButton, does);
     }
@@ -408,6 +408,7 @@ internal sealed partial class InstanceCard : Control
     {
         Folded = fold;
         foreach (var (_, button) in PageButtons) button.Visible = !fold;
+        ManageButton.Visible = !fold;
         ShowTools();
         PerformLayout();
         Invalidate();

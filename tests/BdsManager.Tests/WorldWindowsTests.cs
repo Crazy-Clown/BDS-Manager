@@ -28,13 +28,54 @@ public sealed class WorldWindowsTests : IDisposable
             }, false, running, ownPlayers, listed ?? [], 0,
             "\"Other\" uses TCP 19140 too");
 
-    private static NewWorldWindow Shown(NewWorldFacts facts, Func<NewWorldPlan, Task>? run = null)
+    /// <param name="overview">Folds the World step it opens with, so all the steps are in view, with Create World.</param>
+    private static NewWorldWindow Shown(NewWorldFacts facts, Func<NewWorldPlan, Task>? run = null, bool overview = true)
     {
         var window = new NewWorldWindow(facts, SystemIcons.Application) { Run = run ?? (_ => Task.CompletedTask), Opacity = 0 };
         window.Show();
         Application.DoEvents();
+        if (overview) Step(window, "World").Edit.PerformClick();
         return window;
     }
+
+    [Fact]
+    public void Back_in_New_World_opens_each_step_before_down_to_the_first() => OreTests.OnUiThread(() =>
+    {
+        using var window = Shown(Facts() with { Clash = null }, overview: false);
+        string[] titles = ["World", "Players", "Load and start"];
+        var back = Called<OreButton>(window, "Back");
+        Assert.False(back.Visible);
+        Called<OreButton>(window, "Continue").PerformClick();
+        Called<OreButton>(window, "Continue").PerformClick();
+        for (var i = titles.Length - 1; i > 0; i--)
+        {
+            Assert.Equal([titles[i]], titles.Where(t => Step(window, t).Open));
+            Assert.True(back.Visible);
+            back.PerformClick();
+        }
+        Assert.Equal(["World"], titles.Where(t => Step(window, t).Open));
+        Assert.False(back.Visible);
+        foreach (var _ in titles) Called<OreButton>(window, "Continue").PerformClick();
+        Assert.False(back.Visible); // the overview, with Create World
+    });
+
+    [Fact]
+    public void It_opens_at_the_World_step_from_the_top_and_Continue_goes_through_them_all_to_Create_World() => OreTests.OnUiThread(() =>
+    {
+        using var window = Shown(Facts() with { Clash = null }, overview: false);
+        Assert.Equal(Point.Empty, All(window).OfType<ScrollableControl>().First(s => s.AutoScroll).AutoScrollPosition); // the instance on top is in view
+        Assert.Equal("Configure Your World…", All(window).OfType<Label>().First(l => l.Text.StartsWith("Configure")).Text);
+        string[] titles = ["World", "Players", "Load and start"];
+        foreach (var title in titles)
+        {
+            Assert.Equal([title], titles.Where(t => Step(window, t).Open));
+            Called<OreButton>(window, "Continue").PerformClick();
+        }
+        Assert.DoesNotContain(titles, t => Step(window, t).Open);
+        Assert.True(Called<OreButton>(window, "Create World").Enabled);
+        var ready = All(window).OfType<Label>().First(l => l.Text == "Ready to create…");
+        Assert.Equal(Ore.Green, ready.ForeColor);
+    });
 
     [Fact]
     public void A_new_world_starts_with_the_settings_there_are_and_shows_its_instance() => OreTests.OnUiThread(() =>
@@ -114,8 +155,10 @@ public sealed class WorldWindowsTests : IDisposable
         Assert.Equal(2, window.Plan().Players.Count);
         Assert.Equal("2533274800000001", Assert.Single(window.Plan().Allowlist()).Xuid);
 
-        go.PerformClick(); // back to all the steps
-        Assert.False(Step(window, "Players").Open);
+        go.PerformClick(); // on to the next step, the last one
+        Assert.Equal((false, true), (Step(window, "Players").Open, Step(window, "Load and start").Open));
+        go.PerformClick(); // after the last one: back to all the steps
+        Assert.False(Step(window, "Load and start").Open);
         Assert.Equal("Create World", go.Text);
 
         Step(window, "Players").Edit.PerformClick();

@@ -42,7 +42,7 @@ public sealed partial class MainForm
     private Control? _backupFilterRow;
     private Control? _backupBottomRow;
 
-    private readonly OreCheckBox _backupsOnBox = KeepRunningSwitch(T("World backups on"));
+    private readonly OreCheckBox _backupsOnBox = KeepRunningSwitch(T("Enable Backups"));
     private readonly List<Control> _backupSettingRows = [];
     private readonly Label _backupsOffNote = new()
     {
@@ -56,7 +56,8 @@ public sealed partial class MainForm
     /// <summary>Every world backup goes through it, so that no more run at once than was chosen on the Backups page.</summary>
     private BackupQueue Queue => _backupQueue ??= new BackupQueue(() => _main.BackupsAtOnce);
 
-    private readonly OreCheckBox _backupNetworkBox = KeepRunningSwitch(T("Include network settings (ports, public IP, network interface)"));
+    private readonly OreCheckBox _backupNetworkBox = KeepRunningSwitch(T("Back up network settings"));
+    private readonly ToolTip _backupNetworkTip = Ore.NewToolTip();
 
     /// <summary>What goes into a backup of the instance at hand, if the user wants that.</summary>
     private string? NetworkForBackup => _main.BackupNetworkSettings ? InstanceNetwork.Of(_settings).ToText() : null;
@@ -67,7 +68,10 @@ public sealed partial class MainForm
     {
         var grid = Grid(1);
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); // the folder row fits the group's width
-        grid.Controls.Add(Row(_backupsOnBox));
+        _backupNetworkBox.Margin = new Padding(40, 3, 3, 3); // beside the switch for backups, apart from it
+        _backupNetworkBox.AccessibleDescription = T("Ports, public IP and network interface of the instance");
+        _backupNetworkTip.SetToolTip(_backupNetworkBox, _backupNetworkBox.AccessibleDescription);
+        grid.Controls.Add(Row(_backupsOnBox, _backupNetworkBox));
         grid.Controls.Add(_backupsOffNote);
         _backupsOnBox.Checked = _main.BackupsOn;
         _backupsOnBox.CheckedChanged += (_, _) => For(null, () =>
@@ -98,14 +102,12 @@ public sealed partial class MainForm
         _backupSettingRows.Add(folderRow);
 
         var strategyRow = BuildDefaultStrategyRow();
-        var networkRow = Row(_backupNetworkBox);
         grid.Controls.Add(strategyRow);
         grid.Controls.Add(_defaultStrategyNote);
-        grid.Controls.Add(networkRow);
         var atOnceNote = new Label { Text = T("The others wait their turn."), AutoSize = true, ForeColor = Ore.Muted, UseMnemonic = false, Anchor = AnchorStyles.Left, Margin = new Padding(6, 0, 3, 0) };
         var atOnceRow = Row(NameLabel(T("Backups at the same time:")), _backupsAtOnceBox, atOnceNote);
         grid.Controls.Add(atOnceRow);
-        _backupSettingRows.AddRange([strategyRow, _defaultStrategyNote, networkRow, atOnceRow]);
+        _backupSettingRows.AddRange([strategyRow, _defaultStrategyNote, _backupNetworkBox, atOnceRow]);
         for (var n = 1; n <= BackupQueue.Most; n++) _backupsAtOnceBox.Items.Add(n.ToString(System.Globalization.CultureInfo.CurrentCulture));
         _backupsAtOnceBox.SelectedIndex = Math.Clamp(_main.BackupsAtOnce, 1, BackupQueue.Most) - 1;
         _backupsAtOnceBox.SelectedIndexChanged += (_, _) => For(null, () =>

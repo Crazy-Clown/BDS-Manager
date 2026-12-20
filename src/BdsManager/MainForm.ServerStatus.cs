@@ -9,7 +9,7 @@ public sealed partial class MainForm
     private readonly Panel _exeBar = new() { Width = 9, Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left, Margin = new Padding(5, 4, 0, 2), Visible = false, AccessibleRole = AccessibleRole.Graphic };
     private readonly Label _exeState = new() { AutoSize = true, Font = Ore.BodyBold, AutoEllipsis = true, UseMnemonic = false, MaximumSize = new Size(210, 19), Margin = Padding.Empty };
     private readonly Label _exeWorld = new() { AutoSize = true, AutoEllipsis = true, UseMnemonic = false, MaximumSize = new Size(210, 19), Margin = new Padding(0, 1, 0, 0) };
-    private readonly Label _exePlayers = new() { AutoSize = true, ForeColor = Ore.Muted, Margin = new Padding(0, 1, 0, 0) };
+    private readonly LeadColourLabel _exePlayers = new() { AutoSize = true, ForeColor = Ore.Muted, Margin = new Padding(0, 1, 0, 0), LeadColour = Ore.Green };
     private readonly ToolTip _exePlayersTip = Ore.NewToolTip();
     private readonly System.Windows.Forms.Timer _exeStatusTimer = new() { Interval = 2000 };
 
@@ -74,7 +74,6 @@ public sealed partial class MainForm
     private void Notify(int milliseconds, string title, string text, ToolTipIcon icon) =>
         _tray.ShowBalloonTip(milliseconds, AllInstances.Count > 1 && Here.Instance is { } instance ? $"{instance.Name}: {title}" : title, text, icon);
 
-    private readonly Label _runningCount = ValueLabel();
     private readonly InstanceChoice _instanceSelector = new() { OnlyNames = true, Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right, Margin = new Padding(3, 4, 6, 3) };
 
     /// <summary>The selector on the Server page, and whose status is below it.</summary>
@@ -82,13 +81,18 @@ public sealed partial class MainForm
     {
         var running = all.Where(i => i.Running).ToList();
         var (count, total) = (running.Count, all.Count);
-        _runningCount.Text = total == 0 ? "—" : T($"{count} of {total}");
-        _runningCount.ForeColor = count > 0 ? Ore.Green : Ore.Text;
+        // Beside the title of BDS Instance Manager: the label as the names in Status, the number as their values.
+        _instanceManagerSection?.SetBeside([(T("Servers running:"), Ore.Label, Ore.Text),
+            (total == 0 ? "—" : T($"{count} of {total}"), Ore.Body, count > 0 ? Ore.Green : Ore.Text)]);
         _instanceSelector.Show(all);
         if (_statusSection is not { } section) return;
         var shown = total > 1 ? all.FirstOrDefault(i => i.IsOpen) : null;
         section.Text = shown is { Name: var name } ? T($"Status of \"{name}\"") : T("Status");
         section.Mark = shown?.Colour;
+        // The ports of the open instance, as on its card in Instance Management.
+        var open = all.FirstOrDefault(i => i.IsOpen);
+        _tcpPortValue.Text = open?.Tcp ?? "—";
+        _udpPortValue.Text = open?.Udp ?? "—";
         if (_resetSection is not { } reset) return;
         reset.Text = shown is { Name: var server } ? T($"Reset Server Configurations of \"{server}\"") : T("Reset Server Configurations");
     }
@@ -147,6 +151,7 @@ public sealed partial class MainForm
     private readonly Label _runPlayersValue = ValueLabel();
     private readonly Label _runUptimeValue = ValueLabel();
     private readonly Label _privateIpValue = ValueLabel(), _publicIpValue = ValueLabel();
+    private readonly Label _tcpPortValue = ValueLabel(), _udpPortValue = ValueLabel();
     private OrePage _serverTab = null!;
 
     /// <summary>The last seed read, so level.dat isn't read again on every refresh.</summary>
@@ -275,7 +280,7 @@ public sealed partial class MainForm
         PromptPlayers? players = null;
         var several = runs.Count > 1;
         var listed = InstanceNames(runs);
-        var quit = new TaskDialogButton(running ? SingleMode ? T("Stop Server and Quit") : T("Stop Servers and Quit") : T("Quit"));
+        var quit = new TaskDialogButton(running ? QuitText : T("Quit"));
         var page = new TaskDialogPage
         {
             Caption = T("BDS Manager: stop server and quit"),

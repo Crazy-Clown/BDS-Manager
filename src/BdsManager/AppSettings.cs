@@ -25,6 +25,7 @@ public sealed class AppSettings
         public bool LogDeleteForGood = true;
         public bool ConsoleToDiscord = true;
         public List<string> StartAfterUpdate = [];
+        public List<string> RunningNow = [];
         public bool AutoStartAll;
         public bool MetricsOn;
         public bool AdvancedOn;
@@ -92,6 +93,9 @@ public sealed class AppSettings
     /// starts and every <see cref="UpdateCheckInterval"/> while it runs. (The name is kept from earlier versions so the choice carries over.)
     /// </summary>
     public bool CheckForUpdatesOnStartup { get; set; } = true;
+
+    /// <summary>With automatic checks on: also check each time BDS Manager starts. When off, only the time between checks counts.</summary>
+    public bool CheckAtStartup { get; set; } = true;
 
     /// <summary>
     /// Install an update found by the automatic checks without asking, once no players have been online for
@@ -274,6 +278,13 @@ public sealed class AppSettings
     /// <summary>The instances whose servers ran when BDS Manager closed to update itself: they are started again.</summary>
     [AppWide]
     public List<string> StartAfterUpdate { get => _wide.StartAfterUpdate; set => _wide.StartAfterUpdate = value; }
+
+    /// <summary>
+    /// The instances whose servers run under BDS Manager now; emptied when it is closed as usual. Still there at the next start, it
+    /// ended without that, such as in a crash or when Windows went down: with Auto start, those servers are started again.
+    /// </summary>
+    [AppWide]
+    public List<string> RunningNow { get => _wide.RunningNow; set => _wide.RunningNow = value; }
 
     /// <summary>Every instance has Auto start, also one that is added later. Each has it as <see cref="RestartAfterCrash"/>.</summary>
     [AppWide]

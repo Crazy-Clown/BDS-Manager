@@ -80,9 +80,9 @@ internal sealed class BackupStrategiesDialog : OreForm
         _list.Items.Clear();
         foreach (var strategy in _strategies)
         {
-            var (name, minutes, keep) = (strategy.Name, strategy.Minutes, strategy.Keep);
+            var (name, every, keep) = (strategy.Name, BackupInterval.Of(strategy).ToString(), strategy.Keep);
             var users = string.Join(", ", _instances.Where(i => BackupStrategies.Of(_strategies, i) == strategy).Select(i => i.Name));
-            var item = new ListViewItem([strategy == _strategies[0] ? T($"{name} (default)") : name, strategy.Off ? T("No backups") : strategy.Automatic ? T($"Every {minutes} minutes") : T("Off"),
+            var item = new ListViewItem([strategy == _strategies[0] ? T($"{name} (default)") : name, strategy.Off ? T("No backups") : strategy.Automatic ? T($"Every {every}") : T("Off"),
                 strategy.Off ? "—" : T($"The newest {keep} of each world"), strategy.Off ? "—" : strategy.Incremental ? T("Incremental") : T("Full"), users.Length == 0 ? "—" : users]) { Tag = strategy };
             _list.Items.Add(item);
             if (strategy == select) item.Selected = item.Focused = true;
@@ -94,7 +94,8 @@ internal sealed class BackupStrategiesDialog : OreForm
 
     private void UpdateButtons()
     {
-        _edit.Enabled = Selected != null;
+        _edit.Enabled = Selected is { } chosen && !BackupStrategies.IsBuiltIn(chosen);
+        _edit.AccessibleDescription = Selected is { } builtIn && BackupStrategies.IsBuiltIn(builtIn) ? T("This strategy comes with BDS Manager and can't be changed") : null;
         _default.Enabled = Selected is { } strategy && strategy != _strategies[0];
         _delete.Enabled = Selected != null && _strategies.Count > 1;
     }
@@ -115,7 +116,7 @@ internal sealed class BackupStrategiesDialog : OreForm
 
     private void EditSelected()
     {
-        if (Selected is not { } strategy) return;
+        if (Selected is not { } strategy || BackupStrategies.IsBuiltIn(strategy)) return;
         using var dialog = TitleStrip.OnTopOf(new BackupStrategyDialog(_strategies, strategy, Icon!), OreIcons.Backups,
             about: [.. _instances.Where(i => BackupStrategies.Of(_strategies, i) == strategy).Select(i => (i.Name, InstanceColours.Of(i)))]);
         if (dialog.ShowDialog(this) != DialogResult.OK) return;
@@ -153,16 +154,54 @@ internal sealed class BackupStrategiesDialog : OreForm
     }
 }
 
+/// <summary>The number box and minutes / hours / days drop-down for how often a strategy backs up.</summary>
+internal static class IntervalBoxes
+{
+    /// <summary>Its items are in the order of <see cref="DurationUnit"/>.</summary>
+    public static OreComboBox UnitBox()
+    {
+        var box = new OreComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 120, AccessibleName = T("Unit of the backup interval") };
+        box.Items.AddRange([.. Enum.GetValues<DurationUnit>().Select(DurationSetting.UnitName)]);
+        box.SelectedIndex = 0;
+        return box;
+    }
+
+    public static DurationUnit Unit(OreComboBox unit) => unit.SelectedIndex is >= 0 and var i && Enum.IsDefined((DurationUnit)i) ? (DurationUnit)i : DurationUnit.Minutes;
+
+    /// <summary>Shows the interval of a strategy, and from then on keeps the number within what the chosen unit allows: 5 minutes to 30 days.</summary>
+    public static void Show(OreNumberBox value, OreComboBox unit, BackupStrategy strategy)
+    {
+        var interval = BackupInterval.Of(strategy);
+        unit.SelectedIndex = (int)interval.Unit;
+        Limit(value, interval.Unit);
+        value.Value = Math.Clamp(interval.Value, BackupInterval.Minimum(interval.Unit), BackupInterval.Maximum(interval.Unit));
+        unit.SelectedIndexChanged += (_, _) => Limit(value, Unit(unit));
+    }
+
+    private static void Limit(OreNumberBox value, DurationUnit unit)
+    {
+        (value.Minimum, value.Maximum) = (BackupInterval.Minimum(unit), BackupInterval.Maximum(unit)); // may bring the number into range
+        value.Increment = unit == DurationUnit.Minutes ? 5 : 1;
+    }
+
+    /// <summary>"Total snapshots to retain in Backup chain", in the lettering of the switches above it.</summary>
+    public static Label Retain() => new() { Text = T("Total snapshots to retain in Backup chain"), AutoSize = true, Font = Ore.Label, UseMnemonic = false, Margin = new Padding(4, 3, 8, 3) };
+
+    /// <summary>What was entered, in minutes.</summary>
+    public static int Minutes(OreNumberBox value, OreComboBox unit) => (int)value.Value * BackupInterval.Factor(Unit(unit));
+}
+
 /// <summary>New or Edit Backup Strategy: its name and what it does.</summary>
 internal sealed class BackupStrategyDialog : OreForm
 {
     private readonly OreTextBox _name = new() { Width = 320, MaxLength = BackupStrategies.MaxNameLength, AccessibleName = T("Name") };
-    private readonly OreCheckBox _off = new() { Text = T("No backups: the worlds of the instances that use it are never backed up"), AutoSize = true, Switch = true };
-    private readonly OreCheckBox _automatic = new() { Text = T("Back up automatically every"), AutoSize = true, Switch = true };
-    private readonly OreNumberBox _minutes = new() { Minimum = BackupStrategy.MinMinutes, Maximum = BackupStrategy.MaxMinutes, Increment = 5, Width = 120 };
+    private readonly OreCheckBox _off = new() { Text = T("Disable Backups"), AutoSize = true, Switch = true };
+    private readonly OreCheckBox _automatic = new() { Text = T("Automatic Backup every"), AutoSize = true, Switch = true };
+    private readonly OreNumberBox _minutes = new() { Minimum = BackupStrategy.MinMinutes, Maximum = BackupStrategy.MaxMinutes, Increment = 5, Width = 120, AccessibleName = T("Automatic Backup every") };
+    private readonly OreComboBox _unit = IntervalBoxes.UnitBox();
     private readonly OreNumberBox _keep = new() { Minimum = 1, Maximum = BackupStrategy.MaxKeep, Width = 120 };
-    private readonly OreRadioButton _incremental = new() { Text = T("Incremental: only files that changed"), AutoSize = true };
-    private readonly OreRadioButton _full = new() { Text = T("Full backup every time"), AutoSize = true };
+    private readonly OreRadioButton _incremental = new() { Text = T("Full, then incremental per schedule"), AutoSize = true };
+    private readonly OreRadioButton _full = new() { Text = T("Full backups only"), AutoSize = true };
     private readonly Label _problem = new() { AutoSize = true, ForeColor = Ore.Red, UseMnemonic = false, Margin = new Padding(4, 2, 4, 2), MaximumSize = new Size(560, 0) };
     private readonly TableLayoutPanel _grid;
 
@@ -185,7 +224,7 @@ internal sealed class BackupStrategyDialog : OreForm
         _name.Text = start.Name;
         _off.Checked = start.Off;
         _automatic.Checked = start.Automatic;
-        _minutes.Value = start.Minutes;
+        IntervalBoxes.Show(_minutes, _unit, start);
         _keep.Value = start.Keep;
         (start.Incremental ? _incremental : _full).Checked = true;
 
@@ -210,7 +249,7 @@ internal sealed class BackupStrategyDialog : OreForm
                 _name.Focus();
                 return;
             }
-            Strategy = new BackupStrategy { Name = name, Off = _off.Checked, Automatic = _automatic.Checked && !_off.Checked, Minutes = (int)_minutes.Value, Keep = (int)_keep.Value, Incremental = _incremental.Checked };
+            Strategy = new BackupStrategy { Name = name, Off = _off.Checked, Automatic = _automatic.Checked && !_off.Checked, Minutes = IntervalBoxes.Minutes(_minutes, _unit), Unit = IntervalBoxes.Unit(_unit), Keep = (int)_keep.Value, Incremental = _incremental.Checked };
             DialogResult = DialogResult.OK;
         };
         var buttons = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = false, FlowDirection = FlowDirection.RightToLeft, Anchor = AnchorStyles.Right, Margin = new Padding(0, 10, 0, 0) };
@@ -223,7 +262,7 @@ internal sealed class BackupStrategyDialog : OreForm
             Text = T("A world's first backup is always a full one. Incremental backups are smaller and quicker, and BDS Manager puts them together with the full one when a world is restored."),
             AutoSize = true, ForeColor = Ore.Muted, MaximumSize = new Size(740, 0), Margin = new Padding(4, 6, 4, 4),
         };
-        Control[] settings = [Line(_automatic, _minutes, Say(T("minutes while the server is running"))), Line(Say(T("Keep the newest")), _keep, Say(T("backups of each world"))), Line(_incremental, _full), note];
+        Control[] settings = [Line(_automatic, _minutes, _unit, Say(T("while the server is running"))), Line(IntervalBoxes.Retain(), _keep), Line(_incremental, _full), note];
         Control[] rows = [Line(Say(T("Name:")), _name), _problem, Line(_off), .. settings, buttons];
         foreach (var row in rows)
         {

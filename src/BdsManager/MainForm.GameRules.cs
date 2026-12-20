@@ -114,7 +114,7 @@ public sealed partial class MainForm
         if (CanChangeRules)
         {
             var running = RunningWorldName() ?? name ?? "";
-            _rulesSection.SetBeside(T($"Running now: \"{running}\""), Ore.Green);
+            _rulesSection.SetBeside([(T("Running:"), true), (HereName, false), (T("World:"), true), (running, false)], Ore.Green);
             if (ask || _rulesAskedProcess != _server.ProcessId) AskRules();
         }
         else
@@ -164,7 +164,7 @@ public sealed partial class MainForm
             card.ShowValue(_ruleValues.TryGetValue(card.Rule.Id, out var value) ? value : null, CanChangeRules, _ruleChanges.ContainsKey(card.Rule.Id));
         _ruleList.Show(found);
         var count = found.Count;
-        _rulesCount.Text = count == 0 ? T("No rules found") : count == 1 ? T("1 rule") : T($"{count} rules");
+        _rulesCount.Text = count == 0 ? T("No rules found") : ""; // only when a search finds nothing
         _rulesRefresh.Enabled = CanChangeRules;
         _rulesReset.Enabled = CanChangeRules && _rulesReported && changed.Count > 0 && _ruleChanges.Count == 0;
     }

@@ -12,12 +12,6 @@ public sealed partial class MainForm
     private readonly List<(string Group, string Name, Label Value)> _aboutRows = [];
     private readonly Dictionary<string, Label> _aboutValues = new(StringComparer.Ordinal);
     private readonly System.Windows.Forms.Timer _aboutTimer = new() { Interval = 5000 };
-    private readonly OreButton _aboutOpenServerButton = new() { Text = T("Open Server Folder"), AutoSize = true };
-    private readonly OreButton _aboutOpenWorldButton = new() { Text = T("Open World Folder"), AutoSize = true };
-    private readonly OreButton _aboutEditPropertiesButton = new() { Text = T("Open server.properties"), AutoSize = true };
-    private readonly OreButton _aboutRefreshButton = new() { Text = T("Refresh"), AutoSize = true };
-    private readonly OreButton _aboutOpenLogsButton = new() { Text = T("Open Logs"), AutoSize = true };
-    private readonly OreButton _aboutCopyButton = new() { Text = T("Copy Details"), AutoSize = true };
 
     // Slower facts, filled in the background: public IP (kept for a while), firewall rules, folder sizes, backups.
     private string? _aboutPublicIp;
@@ -30,50 +24,13 @@ public sealed partial class MainForm
 
     private OrePage BuildAboutTab()
     {
-        // Two rows of equal-width buttons (as on the Worlds page): folders on top, files and this page underneath.
-        var buttons = new TableLayoutPanel
-        {
-            Dock = DockStyle.Top,
-            ColumnCount = 3,
-            RowCount = 2,
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            Margin = new Padding(0),
-        };
-        for (var c = 0; c < 3; c++) buttons.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f / 3));
-        for (var r = 0; r < 2; r++) buttons.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        OreButton[] buttonOrder =
-        [
-            _aboutOpenServerButton, _aboutOpenWorldButton, _aboutOpenLogsButton,
-            _aboutEditPropertiesButton, _aboutCopyButton, _aboutRefreshButton,
-        ];
-        for (var i = 0; i < buttonOrder.Length; i++)
-        {
-            buttonOrder[i].Anchor = AnchorStyles.Left | AnchorStyles.Right; // full column width, natural height
-            buttons.Controls.Add(buttonOrder[i], i % 3, i / 3);
-        }
-        var buttonsGrid = Grid(1);
-        buttonsGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); // the buttons share the full width
-        buttonsGrid.Controls.Add(buttons, 0, 0);
-
         var page = TabWith(T("About"), OreIcons.About,
-            WithPicture(Group(T("Quick links"), buttonsGrid), OreIcons.Links),
             WithPicture(AboutGroup("BDS Manager", "Version", "Software updates", "Program", "Data folder", "Server update checks", "Administrator"), OreIcons.About),
             Foldable("about-server", AboutGroup("Bedrock Dedicated Server", "Server folder", "Server version", "Status", "Server name", "Ports", "Backups", "All instances"), OreIcons.Server),
             Foldable("about-world", BuildAboutWorld(), OreIcons.Worlds),
             Foldable("about-network", AboutGroup("Network", "Computer name", "Private IP", "Public IP", "Players connect to", "Windows Firewall", "Firewall", "Ports of all instances"), OreIcons.PublicAccess),
             Foldable("about-pc", AboutGroup("This PC", "Windows", "Processor", "Memory", "Disk space", "Running for"), OreIcons.ThisPc));
 
-        _aboutOpenServerButton.Click += (_, _) => OpenServerFolder();
-        _aboutOpenWorldButton.Click += (_, _) => OpenActiveWorldFolder();
-        _aboutEditPropertiesButton.Click += (_, _) => OpenPropertiesInEditor();
-        _aboutRefreshButton.Click += async (_, _) =>
-        {
-            RefreshAbout();
-            await RefreshAboutSlowAsync(forcePublicIp: true);
-        };
-        _aboutCopyButton.Click += (_, _) => CopyAboutDetails();
-        _aboutOpenLogsButton.Click += (_, _) => OpenLogsRoot(); // both the logs of the instances and that of BDS Manager
         _tabs.SelectedIndexChanged += async (_, _) =>
         {
             var shown = _tabs.SelectedTab == _aboutTab;
@@ -102,7 +59,12 @@ public sealed partial class MainForm
             value.UseMnemonic = false; // show "&" in names and paths as typed
             grid.Controls.Add(NameLabel(T($"{T(names[i])}:")), 0, row);
             grid.Controls.Add(value, 1, row);
-            if (names[i] == "Software updates") grid.Controls.Add(BuildAppUpdateControls(), 1, ++row);
+            if (names[i] == "Software updates")
+            {
+                // The switch under the name, on the line of Check Now
+                grid.Controls.Add(_appUpdateBox, 0, ++row);
+                grid.Controls.Add(BuildAppUpdateControls(), 1, row);
+            }
             _aboutRows.Add((title, names[i], value));
             _aboutValues[names[i]] = value;
         }
@@ -189,7 +151,7 @@ public sealed partial class MainForm
         SetAbout("Program", Environment.ProcessPath ?? Application.ExecutablePath);
         SetAbout("Data folder", AppSettings.AppDataDirectory);
         RefreshAppUpdate();
-        SetAbout("Server update checks", (_settings.CheckForUpdatesOnStartup ? T($"Automatic (at start-up and every {_settings.UpdateCheckInterval})") : T("Manual only")) +
+        SetAbout("Server update checks", (!_settings.CheckForUpdatesOnStartup ? T("Manual only") : _settings.CheckAtStartup ? T($"Automatic (at start-up and every {_settings.UpdateCheckInterval})") : T($"Automatic (every {_settings.UpdateCheckInterval})")) +
                                          (AutoInstallOn ? T($", installed automatically after {_settings.AutoInstallQuietTime} with no players") : "") +
                                          (_settings.LastUpdateCheck is { } checkedAt ? T($", last checked {checkedAt:g}") : ""));
         SetAbout("Administrator", FirewallRules.IsAdministrator()
@@ -287,9 +249,6 @@ public sealed partial class MainForm
         SetAbout("Disk space", DiskSpaceText(dir));
         SetAbout("Running for", T($"{SystemSummary.FormatDuration(TimeSpan.FromMilliseconds(Environment.TickCount64))}" + $" since Windows started"));
 
-        _aboutOpenServerButton.Enabled = dir != null && Directory.Exists(dir);
-        _aboutOpenWorldButton.Enabled = worldExists;
-        _aboutEditPropertiesButton.Enabled = PropertiesPath is { } pp && File.Exists(pp);
     }
 
     private Dictionary<string, string> ReadPropertiesForAbout()
@@ -465,56 +424,4 @@ public sealed partial class MainForm
     private string? WorldFolderShown() =>
         ActiveWorldName() is { } world && WorldsDirectory is { } worlds ? Path.Combine(worlds, world) : null;
 
-    // ───────────────────────────── Buttons ─────────────────────────────
-
-    private void OpenActiveWorldFolder()
-    {
-        if (ActiveWorldName() is { } world && WorldsDirectory is { } worlds && Path.Combine(worlds, world) is var folder &&
-            Directory.Exists(folder))
-        {
-            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", $"\"{folder}\"") { UseShellExecute = true });
-        }
-        else
-        {
-            Info(T("The loaded world has no folder yet. The server creates it the next time it starts."));
-        }
-    }
-
-    private void OpenPropertiesInEditor()
-    {
-        if (PropertiesPath is not { } path || !File.Exists(path))
-        {
-            Info(T($"There is no {ServerProperties.FileName} in the server folder yet. Download and install the server first."));
-            return;
-        }
-        try
-        {
-            TextEditor.Open(path, Handle);
-        }
-        catch (Win32Exception ex)
-        {
-            Error(T($"Couldn't open {ServerProperties.FileName} in a text editor: {ex.Message}"));
-        }
-    }
-
-    private void CopyAboutDetails()
-    {
-        var text = new StringBuilder();
-        foreach (var group in _aboutRows.GroupBy(r => r.Group))
-        {
-            if (text.Length > 0) text.AppendLine();
-            text.AppendLine(T(group.Key));
-            foreach (var (_, name, value) in group)
-                text.AppendLine($"  {T(name)}: {value.Text.Replace("\n", "\n    ")}");
-        }
-        try
-        {
-            Clipboard.SetText(text.ToString());
-            Log("Copied the About details to the clipboard.");
-        }
-        catch (System.Runtime.InteropServices.ExternalException ex)
-        {
-            Error(T($"Couldn't copy to the clipboard: {ex.Message}"));
-        }
-    }
 }

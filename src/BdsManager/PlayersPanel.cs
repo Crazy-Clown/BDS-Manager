@@ -60,6 +60,18 @@ internal sealed partial class PlayersPanel : TableLayoutPanel
     /// <summary>How many players the list has.</summary>
     internal int ListedCount => _list.Items.Count;
 
+    /// <summary>How high the list is. It is never lower than at the start.</summary>
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    internal int ListHeight
+    {
+        get => _listFrame.Height;
+        set
+        {
+            var height = Math.Max(LogicalToDeviceUnits(246), value);
+            if (_listFrame.Height != height) _listFrame.Height = height;
+        }
+    }
+
     /// <summary>Makes the list as high as it takes to show this many players without a scroll bar.</summary>
     internal void FitList(int rows)
     {

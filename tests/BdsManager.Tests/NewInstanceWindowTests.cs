@@ -34,7 +34,7 @@ public sealed class NewInstanceWindowTests : IDisposable
         Assert.True(Button(window, "Create Instance").Enabled);
 
         var plan = window.Plan();
-        Assert.Equal((plan.Name, plan.Name), (plan.World, plan.Settings[NewWorldDialog.ServerName]));
+        Assert.Equal(("World 1", plan.Name), (plan.World, plan.Settings[NewWorldDialog.ServerName])); // the world has a name of its own, the server that of the instance
         Assert.Equal((19134, "19300-19400", "19300-19400"), (plan.Ports.Tcp, plan.Ports.Udp.ToString(), plan.Ports.Local.ToString()));
         Assert.True(plan.Firewall);
         Assert.False(plan.Preview);
@@ -73,7 +73,7 @@ public sealed class NewInstanceWindowTests : IDisposable
         Assert.Equal("White", InstanceColours.NameOf(InstanceColours.Default));
         window.Opacity = 0;
         window.Show();
-        Step(window, "Instance").Edit.PerformClick();
+        Assert.True(Step(window, "Instance").Open); // it opens there
         Named<ColourSwatch>(window, "Red").PerformClick();
         Assert.Equal("Red", InstanceColours.NameOf(window.Plan().Colour!.Value));
         Assert.Equal("Red", Assert.Single(All(window).OfType<ColourSwatch>(), s => s.Chosen).AccessibleName);
@@ -81,12 +81,12 @@ public sealed class NewInstanceWindowTests : IDisposable
     });
 
     [Fact]
-    public void The_world_is_called_like_the_instance_until_it_gets_a_name_of_its_own() => OreTests.OnUiThread(() =>
+    public void The_server_is_called_like_the_instance_and_the_world_keeps_its_own_name() => OreTests.OnUiThread(() =>
     {
         using var window = Window();
         var name = Named<OreTextBox>(window, "Instance name");
         name.Text = "Survival";
-        Assert.Equal(("Survival", "Survival"), (window.Plan().World, window.Plan().Settings[NewWorldDialog.ServerName]));
+        Assert.Equal(("World 1", "Survival"), (window.Plan().World, window.Plan().Settings[NewWorldDialog.ServerName]));
         Named<OreTextBox>(window, "World name").Text = "Hills";
         name.Text = "Other";
         Assert.Equal(("Hills", "Other"), (window.Plan().World, window.Plan().Settings[NewWorldDialog.ServerName]));
@@ -136,6 +136,59 @@ public sealed class NewInstanceWindowTests : IDisposable
         Assert.Contains("2.0.0.1", Step(window, "Instance").Summary);
         Assert.DoesNotContain(All(window), c => c.Text.Contains("nothing has to be downloaded"));
         Assert.Contains(All(window), c => c.Text.Contains("is downloaded from minecraft.net"));
+    });
+
+    [Fact]
+    public void It_opens_at_the_first_step_and_Continue_goes_through_them_all_to_Create_Instance() => OreTests.OnUiThread(() =>
+    {
+        using var window = Window();
+        window.Opacity = 0;
+        window.Show();
+        string[] titles = ["Instance", "World", "Players", "Network", "Windows Firewall", "Backups"];
+        foreach (var title in titles)
+        {
+            Assert.Equal([title], titles.Where(t => Step(window, t).Open));
+            Button(window, "Continue").PerformClick();
+        }
+        Assert.DoesNotContain(titles, t => Step(window, t).Open); // the overview, with all of them closed
+        Assert.True(Button(window, "Create Instance").Enabled);
+        Assert.Equal(DialogResult.None, window.DialogResult); // nothing is created before Create Instance is clicked
+    });
+
+    [Fact]
+    public void Back_opens_each_step_before_down_to_the_first_and_is_hidden_there_and_on_the_overview() => OreTests.OnUiThread(() =>
+    {
+        using var window = Window();
+        window.Opacity = 0;
+        window.Show();
+        string[] titles = ["Instance", "World", "Players", "Network", "Windows Firewall", "Backups"];
+        var back = Button(window, "Back");
+        Assert.False(back.Visible); // at the first step
+        for (var i = 1; i < titles.Length; i++) Button(window, "Continue").PerformClick();
+        for (var i = titles.Length - 1; i > 0; i--)
+        {
+            Assert.Equal([titles[i]], titles.Where(t => Step(window, t).Open));
+            Assert.True(back.Visible);
+            back.PerformClick();
+        }
+        Assert.Equal(["Instance"], titles.Where(t => Step(window, t).Open));
+        Assert.False(back.Visible);
+        for (var i = 0; i < titles.Length; i++) Button(window, "Continue").PerformClick();
+        Assert.DoesNotContain(titles, t => Step(window, t).Open);
+        Assert.False(back.Visible); // the overview, with Create Instance
+    });
+
+    [Fact]
+    public void The_world_is_World_1_or_the_next_number_no_world_has_and_keeps_it_when_the_instance_is_renamed() => OreTests.OnUiThread(() =>
+    {
+        Assert.Equal("World 1", WorldNames.Suggest([]));
+        Assert.Equal("World 2", WorldNames.Suggest(["world 1", "Survival Island"]));
+        Assert.Equal("World 3", WorldNames.Suggest(["World 1", "World 2", "World 4"]));
+        using var window = new NewInstanceWindow(new NewInstanceSurroundings([], _root, [], [], Free, _ => false, true, null, _ => Task.FromResult<ServerSource?>(null), [BackupStrategies.First()])
+            { Worlds = ["World 1"] }, SystemIcons.Application);
+        Assert.Equal("World 2", window.Plan().World);
+        Named<OreTextBox>(window, "Instance name").Text = "Skyblock";
+        Assert.Equal(("World 2", "Skyblock"), (window.Plan().World, window.Plan().Name));
     });
 
     [Fact]
@@ -246,6 +299,7 @@ public sealed class NewInstanceWindowTests : IDisposable
         using var window = Window();
         window.Opacity = 0;
         window.Show();
+        Step(window, "Instance").Edit.PerformClick(); // it opens at the first step: back to all of them
         All(window).OfType<OreCheckBox>().First(c => c.Text == "Only players on the allowlist can join").Checked = true;
         var note = All(window).OfType<Label>().First(l => l.Text.StartsWith("Nobody can join while the allowlist is on and empty"));
         Assert.False(note.Visible);
@@ -274,6 +328,46 @@ public sealed class NewInstanceWindowTests : IDisposable
     });
 
     [Fact]
+    public void A_strategy_of_its_own_backs_up_every_so_many_minutes_hours_or_days() => OreTests.OnUiThread(() =>
+    {
+        using var window = Window();
+        Named<OreComboBox>(window, "Backup strategy").SelectedIndex = 2; // Custom (create new)
+        var (every, unit) = (Named<OreNumberBox>(window, "Automatic Backup every"), Named<OreComboBox>(window, "Unit of the backup interval"));
+        Assert.Equal((15m, "minutes"), (every.Value, unit.Text));
+        unit.SelectedIndex = (int)DurationUnit.Hours;
+        every.Value = 6;
+        Assert.Equal((360, DurationUnit.Hours), (window.Plan().OwnStrategy!.Minutes, window.Plan().OwnStrategy!.Unit));
+        unit.SelectedIndex = (int)DurationUnit.Days;
+        Assert.Equal(6m, every.Value);
+        Assert.Equal(30m, every.Maximum); // 30 days at most
+        every.Value = 30;
+        Assert.Equal((30 * 1440, DurationUnit.Days, "Every 30 days"), (window.Plan().OwnStrategy!.Minutes, window.Plan().OwnStrategy!.Unit, window.Plan().OwnStrategy!.Summary().Split("  ·  ")[0]));
+        unit.SelectedIndex = (int)DurationUnit.Minutes;
+        Assert.Equal((5m, 30m * 1440, 30m), (every.Minimum, every.Maximum, every.Value)); // 5 minutes at least; the number stays
+        Assert.Equal(30, window.Plan().OwnStrategy!.Minutes);
+    });
+
+    [Fact]
+    public void A_strategy_shows_its_interval_in_the_unit_it_was_entered_in()
+    {
+        Assert.Equal("Every 120 minutes", new BackupStrategy { Automatic = true, Minutes = 120, Unit = DurationUnit.Minutes }.Summary().Split("  ·  ")[0]);
+        Assert.Equal("Every 2 hours", new BackupStrategy { Automatic = true, Minutes = 120, Unit = DurationUnit.Hours }.Summary().Split("  ·  ")[0]);
+        Assert.Equal(new DurationSetting(90, DurationUnit.Minutes), BackupInterval.Of(new BackupStrategy { Minutes = 90, Unit = DurationUnit.Hours })); // doesn't fit the unit: in minutes
+        Assert.Equal(new DurationSetting(6, DurationUnit.Hours), BackupInterval.Of(new BackupStrategy { Minutes = 360 })); // from before units: the largest unit it fits
+        Assert.Equal(new DurationSetting(2, DurationUnit.Days), BackupInterval.Of(new BackupStrategy { Minutes = 2880 }));
+        Assert.Equal(new DurationSetting(45, DurationUnit.Minutes), BackupInterval.Of(new BackupStrategy { Minutes = 45 }));
+        Assert.Equal(30 * 1440, new BackupStrategy { Minutes = int.MaxValue }.Minutes);
+    }
+
+    [Fact]
+    public void Only_the_strategy_that_comes_with_BDS_Manager_is_built_in()
+    {
+        Assert.True(BackupStrategies.IsBuiltIn(BackupStrategies.DefaultNone()));
+        Assert.False(BackupStrategies.IsBuiltIn(BackupStrategies.First()));
+        Assert.False(BackupStrategies.IsBuiltIn(new BackupStrategy { Name = "Default (No backup)", Automatic = true })); // one that backs up is the user's own
+    }
+
+    [Fact]
     public void Backups_use_a_strategy_of_the_list_or_one_of_their_own() => OreTests.OnUiThread(() =>
     {
         using var window = Window();
@@ -282,7 +376,7 @@ public sealed class NewInstanceWindowTests : IDisposable
         Assert.Equal("Nightly", window.Plan().Strategy);
         strategy.SelectedIndex = 2;
         Named<OreTextBox>(window, "Instance name").Text = "Nightly"; // a strategy is called that already
-        Named<OreNumberBox>(window, "Keep the newest").Value = 5;
+        Named<OreNumberBox>(window, "Total snapshots to retain in Backup chain").Value = 5;
         var plan = window.Plan();
         Assert.Null(plan.Strategy);
         Assert.Equal((15, 5, true, true), (plan.OwnStrategy!.Minutes, plan.OwnStrategy.Keep, plan.OwnStrategy.Automatic, plan.OwnStrategy.Incremental));
@@ -345,19 +439,23 @@ public sealed class NewInstanceWindowTests : IDisposable
         using var window = Window();
         window.Opacity = 0;
         window.Show();
+        Step(window, "Instance").Edit.PerformClick(); // it opens at the first step: back to all of them, with Create Instance
         window.ShowProgress();
         Assert.False(Button(window, "Create Instance").Visible);
         window.Begin(SetupStage.Download);
         window.Status("Downloading…", marquee: false, 40);
         Assert.Equal((SetupState.Working, "Downloading…"), (Stage(window, "Get the server").State, Stage(window, "Get the server").Summary));
 
-        window.Close(); // the set-up goes on
-        Assert.False(window.Visible);
+        // It can't be closed before the set-up has ended: Close is greyed out, and the window stays.
+        Assert.False(Button(window, "Close").Enabled);
+        window.Close();
+        Assert.True(window.Visible);
         Assert.False(window.ClosedAsync().IsCompleted);
         window.End(SetupStage.Download, "Version 1");
         window.Warn(SetupStage.Firewall, "Not set", "Set them later.");
         window.Succeed("Ready");
         Assert.True(window.Visible);
+        Assert.True(Button(window, "Close").Enabled);
         Assert.Contains(All(window), c => c is Label { Visible: true, Text: "Set them later." });
         Button(window, "Start Server").PerformClick();
         Assert.Equal(NewInstanceWindow.After.Start, window.ClosedAsync().Result);
@@ -369,6 +467,7 @@ public sealed class NewInstanceWindowTests : IDisposable
         using var window = Window();
         window.Opacity = 0;
         window.Show();
+        Step(window, "Instance").Edit.PerformClick(); // back to all the steps, with Create Instance
         Named<OreTextBox>(window, "Instance name").Text = "Mine";
         window.ShowProgress();
         window.Begin(SetupStage.Download);

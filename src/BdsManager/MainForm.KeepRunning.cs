@@ -9,7 +9,7 @@ public sealed partial class MainForm
     private const int RestartTimeStep = 30; // minutes between the times in the drop-down
 
     private readonly OreCheckBox _launchStartBox = KeepRunningSwitch(T("Auto Start Instance on BDS Manager Launch"));
-    private readonly OreCheckBox _crashRestartBox = KeepRunningSwitch(T("Auto start all instances after a crash, and when BDS Manager starts with Windows"));
+    private readonly OreCheckBox _crashRestartBox = KeepRunningSwitch(T("Auto start configured instances after a crash, and when BDS Manager starts with Windows"));
     private readonly Label _autoStartNote = new() { Text = T("Auto start is set for each instance on its own now."), AutoSize = true, ForeColor = Ore.Muted, Margin = new Padding(23, 3, 8, 3), Visible = false };
     private readonly OreButton _autoStartButton = new() { Text = T("Open Server Actions…"), AutoSize = true, Visible = false };
     private readonly OreCheckBox _dailyRestartBox = KeepRunningSwitch(T("Restart the server every day at"));

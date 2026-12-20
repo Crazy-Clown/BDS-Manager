@@ -68,6 +68,9 @@ internal sealed class InstancesDialog : OreForm
     /// <summary>Moves an instance up (-1) or down (1) in the list, which is the order everywhere.</summary>
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
     public Action<InstanceRow, int>? MoveRow { private get; init; }
+    /// <summary>Refresh Instances: takes the instances whose server is missing off the list, and finds new ones in the Instances folder.</summary>
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public Action? RefreshInstances { private get; init; }
 
     /// <summary>What to do with <see cref="ChosenFolder"/>.</summary>
     public Choice Action { get; private set; }
@@ -165,12 +168,14 @@ internal sealed class InstancesDialog : OreForm
         // In Manage Instances, Open Instance looks for a server on the disk: the ones in the list are chosen on the Server page, or with a double-click.
         var find = new OreButton { Text = T("Open Instance…"), AutoSize = true, Kind = ButtonKind.Caution, AccessibleDescription = T("Choose the program of a server that isn't in the list") };
         find.Click += (_, _) => BrowseExe();
+        var refresh = new OreButton { Text = T("Refresh Instances"), AutoSize = true, AccessibleDescription = T("Take the instances whose server is missing off the list, and find new ones") };
+        refresh.Click += (_, _) => RefreshList();
         var browse = new OreButton { Text = T("Browse Folder…"), AutoSize = true, AccessibleDescription = T("Choose the folder of a server that isn't in the list") };
         browse.Click += (_, _) => BrowseFolder();
         var exe = new OreButton { Text = T("Choose bedrock_server.exe…"), AutoSize = true, AccessibleDescription = T("Choose the program of a server that isn't in the list") };
         exe.Click += (_, _) => BrowseExe();
         // To manage them: what is done with the selected one first, below it the rest.
-        var left = Flow(FlowDirection.LeftToRight, manage ? [_new, find] : [_open, _new, browse, exe, _locate]);
+        var left = Flow(FlowDirection.LeftToRight, manage ? [_new, find, refresh] : [_open, _new, browse, exe, _locate]);
         FlowLayoutPanel right;
         if (manage)
         {
@@ -290,6 +295,16 @@ internal sealed class InstancesDialog : OreForm
         UpdateButtons();
     }
 
+    /// <summary>Refresh Instances: the missing ones go, new ones come, and the list is shown again as it is now.</summary>
+    private void RefreshList()
+    {
+        if (RefreshInstances == null || Refreshed == null || IsDisposed) return;
+        var selected = Selected?.Folder;
+        RefreshInstances();
+        _rows = Refreshed();
+        Fill(selected);
+    }
+
     private void Colour(ListViewItem item)
     {
         var row = (InstanceRow)item.Tag!;
@@ -323,7 +338,7 @@ internal sealed class InstancesDialog : OreForm
         _problem.Visible = missing > 0 || _rows.Count == 0;
         _problem.ForeColor = missing > 0 ? Ore.Red : Ore.Muted;
         _problem.Text = _rows.Count == 0 ? T("There are no instances yet.")
-            : _manage ? T($"Error: bedrock_server.exe is missing from {missing} instance(s), shown in red. Their folder was moved or deleted, or is on a drive that isn't connected. Select one and use Locate if you know where it is now, or Remove to take it off the list.")
+            : _manage ? T($"Error: bedrock_server.exe is missing from {missing} instance(s), shown in red. Their folder was moved or deleted, or is on a drive that isn't connected. Select one and use Locate if you know where it is now, or Refresh Instances to take all of them off the list.")
             : T($"bedrock_server.exe is missing from {missing} instance(s), shown in red. Their folder was moved or deleted, or is on a drive that isn't connected. Select one and use Locate if you know where it is now.");
         UpdateButtons();
     }

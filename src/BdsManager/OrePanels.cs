@@ -69,16 +69,45 @@ internal sealed class OreSection : GroupBox
         _header?.Invalidate();
     }
 
-    private string _beside = "";
-    private Color _besideColour;
+    private (string Text, Font Font, Color Colour)[] _beside = [];
 
     /// <summary>Shown right beside the title of a section that doesn't fold.</summary>
-    public void SetBeside(string text, Color colour)
+    public void SetBeside(string text, Color colour) => SetBeside([(text, false)], colour);
+
+    /// <summary>The same, in parts that are each plain or bold, such as "<b>Running:</b> Server <b>World:</b> Island".</summary>
+    public void SetBeside(IReadOnlyList<(string Text, bool Bold)> parts, Color colour) =>
+        SetBeside([.. parts.Select(p => (p.Text, p.Bold ? Ore.BodyBold : Ore.Body, colour))]);
+
+    /// <summary>The same, each part in a font and colour of its own, such as a label and its value.</summary>
+    public void SetBeside(IReadOnlyList<(string Text, Font Font, Color Colour)> parts)
     {
-        if ((_beside, _besideColour) == (text, colour)) return;
-        (_beside, _besideColour) = (text, colour);
-        AccessibleDescription = text; // for screen readers
+        (string Text, Font Font, Color Colour)[] shown = [.. parts.Where(p => p.Text.Length > 0)];
+        if (_beside.SequenceEqual(shown)) return;
+        _beside = shown;
+        AccessibleDescription = string.Join(" ", shown.Select(p => p.Text)); // for screen readers
         Invalidate();
+    }
+
+    private Control? _onTitle;
+
+    /// <summary>A control, such as a button, at the right end of the title line of a section that doesn't fold, level with the title.</summary>
+    public void PutOnTitle(Control control)
+    {
+        _onTitle = control;
+        control.VisibleChanged += (_, _) => PerformLayout();
+        var font = control.Font;
+        Controls.Add(control);
+        control.Font = font; // its own, such as that of a button, not the plain one of what is inside
+        control.BringToFront();
+        PerformLayout();
+    }
+
+    private void PlaceOnTitle()
+    {
+        if (_onTitle is not { } c) return;
+        var size = c.GetPreferredSize(Size.Empty);
+        var middle = LogicalToDeviceUnits(8) + (FontHeight + LogicalToDeviceUnits(2)) / 2; // the middle of the title, as PaintTitle draws it
+        c.SetBounds(Width - Padding.Right - c.Margin.Right - size.Width, Math.Max(LogicalToDeviceUnits(3), middle - size.Height / 2), size.Width, size.Height);
     }
 
     private int HeaderHeight => Padding.Top + FontHeight;
@@ -104,6 +133,7 @@ internal sealed class OreSection : GroupBox
         // Below the light edge at the top, and above the dark one at the bottom when folded in.
         var t = LogicalToDeviceUnits(2);
         _header?.SetBounds(0, t, Width, HeaderHeight - t);
+        PlaceOnTitle();
     }
 
     protected override void OnTextChanged(EventArgs e)
@@ -149,8 +179,15 @@ internal sealed class OreSection : GroupBox
             TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
         if (_header != null || _beside.Length == 0) return;
         var left = TitleLeft + TextRenderer.MeasureText(Text, Font, Size.Empty, TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix).Width + LogicalToDeviceUnits(12);
-        Ore.DrawText(g, _beside, Ore.Body, new Rectangle(left, y, Math.Max(0, TitleLeft + room - left), height), _besideColour,
-            TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.VerticalCenter);
+        var end = TitleLeft + room;
+        const TextFormatFlags flags = TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.VerticalCenter;
+        foreach (var (part, font, colour) in _beside)
+        {
+            if (left >= end) break;
+            var width = TextRenderer.MeasureText(part, font, Size.Empty, TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix).Width;
+            Ore.DrawText(g, part, font, new Rectangle(left, y, Math.Min(width, end - left), height), colour, flags);
+            left += width; // the text is measured with its padding, which is the space between the parts
+        }
     }
 
     /// <summary>The title bar of a section that folds: a button as wide as the section, with a chevron at the right (down: folded in, up: folded out).</summary>

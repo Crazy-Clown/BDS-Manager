@@ -100,6 +100,22 @@ public sealed class BackupChainTests : IDisposable
     }
 
     [Fact]
+    public void Backups_are_stored_without_compression()
+    {
+        Write("db/000009.log", new string('a', 100_000)); // would shrink to almost nothing if it were compressed
+        var full = Backup(incremental: true);
+        Write("db/000009.log", new string('b', 100_000));
+        var incremental = Backup(incremental: true);
+
+        foreach (var zip in new[] { full.ArchivePath, incremental.ArchivePath })
+        {
+            using var archive = ZipFile.OpenRead(zip);
+            Assert.All(archive.Entries, e => Assert.Equal(e.Length, e.CompressedLength));
+        }
+        Assert.Equal(BackupType.Incremental, incremental.Type);
+    }
+
+    [Fact]
     public void A_missing_world_fails_without_creating_a_backup_folder()
     {
         var job = new BackupJob { WorldsDirectory = Worlds, WorldName = "No Such World", BackupsRoot = Backups, Keep = 5, Incremental = true };

@@ -22,7 +22,7 @@ public sealed partial class MainForm
         _instanceCards.MoveRequested += MoveInstance;
         _instanceCards.PageClicked += async (i, page) => await ShowPageOfAsync(i, page);
         _instanceCards.UpdateClicked += async i => await UpdateInstanceAsync(i);
-        _instanceCards.RenameClicked += async i => await ForAsync(null, () => RenameInstanceAsync(i));
+        _instanceCards.ManageClicked += async i => await ManageInstancesAsync(i);
         _instanceCards.ColourClicked += i =>
         {
             if (_instanceCards.SwatchOf(i) is { } swatch) ColourPalette.Open(swatch, i.Colour ?? -1, colour => SetInstanceColour(i, colour));
@@ -192,7 +192,11 @@ public sealed partial class MainForm
         For(RunOf(instance), () => SetStartOnLaunch(on));
     }
 
-    /// <summary>At sign-in to Windows: the instances with Auto start. After an update of BDS Manager: the ones that ran before it.</summary>
+    /// <summary>
+    /// At sign-in to Windows, while "Auto start configured instances…" is on: the instances with Auto start, and those whose
+    /// servers ran when BDS Manager last ended without being closed as usual (a crash, or Windows going down). After an update
+    /// of BDS Manager: the ones that ran before it.
+    /// </summary>
     private void StartAfterLaunch()
     {
         var before = AllInstances.Where(i => _main.StartAfterUpdate.Contains(i.Name)).ToList();
@@ -201,10 +205,27 @@ public sealed partial class MainForm
             _main.StartAfterUpdate = [];
             SaveSettings();
         }
-        if (before.Count == 0) before = [.. AllInstances.Where(i => For(RunOf(i), () => _settings.RestartAfterCrash))];
-        if (before.Count == 0) Log("No server was started: none has Auto start on (see Server Actions).");
-        _appLog.Info(before.Count == 0 ? "Auto start: no server has Auto start on" : $"Auto start: starting {before.Count} server(s)");
+        var wereRunning = _main.RunningNow.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (before.Count == 0)
+            before = [.. AllInstances.Where(i => Instances.HasServer(i.Folder) && For(RunOf(i), () => _settings.RestartAfterCrash
+                && (_settings.StartOnLaunch || wereRunning.Contains(i.Name))))];
+        if (before.Count == 0) Log("No server was started: none has Auto start on, and none was running when BDS Manager last ended unexpectedly.");
+        else Log($"Auto start: starting {before.Count} server(s) ({string.Join(", ", before.Select(i => i.Name))}).");
+        _appLog.Info(before.Count == 0 ? "Auto start: no server to start" : $"Auto start: starting {before.Count} server(s)");
         foreach (var each in before) For(RunOf(each), () => StartServer(interactive: false));
+    }
+
+    /// <summary>Whether <see cref="NoteRunning"/> keeps the list: not before the servers that ran last time have been looked at, nor while closing.</summary>
+    private bool _runningNoted;
+
+    /// <summary>Keeps <see cref="AppSettings.RunningNow"/>: the instances whose servers run under BDS Manager now.</summary>
+    private void NoteRunning()
+    {
+        if (!_runningNoted) return;
+        List<string> names = [.. RunningRuns.Select(r => r.Instance!.Name).Order(StringComparer.OrdinalIgnoreCase)];
+        if (names.SequenceEqual(_main.RunningNow, StringComparer.OrdinalIgnoreCase)) return;
+        _main.RunningNow = names;
+        SaveSettings();
     }
 
     /// <summary>"Auto Start Instance on BDS Manager Launch": BDS Manager was opened by hand, and the servers of the instances that have it on are started.</summary>
@@ -228,7 +249,7 @@ public sealed partial class MainForm
     internal static TimeSpan StoppingShownAfter { get; set; } = TimeSpan.Zero;
 
     /// <summary>The window with the dots, while the servers are stopped to quit. Only over a window that is on the screen.</summary>
-    internal bool StoppingShown => _stoppingWindow is { IsDisposed: false, Visible: true };
+    internal bool StoppingShown => _stoppingWindow is { Shown: true };
 
     /// <summary>The same for some of the servers: the others go on running.</summary>
     /// <param name="quitting">BDS Manager closes afterwards: the window is blurred behind a pop-up with moving dots until the servers have stopped, if that takes more than a moment.</param>
@@ -324,6 +345,9 @@ public sealed partial class MainForm
     private void ShowInstances()
     {
         ShowAutoStart(); // one may have been added
+        NoteRunning(); // for Auto start, if BDS Manager ends unexpectedly
+        ShowRefreshInstances();
+        ShowQuitText(); // one instance or more
         var all = AllInfo;
         ShowSidebar(all);
         _instanceCards.Show(all);
@@ -361,6 +385,7 @@ public sealed partial class MainForm
         if (others > 0) parts.Add($"+{others}"); // the line has no room for more; the tip says what it means
         var more = others > 0 ? "\n\n" + T($"+{others} more running") + ":\n" + string.Join("\n", otherNames) : "";
         _exePlayers.Text = string.Join("  •  ", parts);
+        _exePlayers.Lead = parts.Count > 0 && parts[0] == T("Online") ? parts[0] : ""; // in green, as "Up to date" in the instance panel
         _exePlayers.ForeColor = preview ? Ore.Orange : Ore.Muted;
         var names = run.Players.OnlineNames;
         _exePlayersTip.SetToolTip(_exePlayers, ((info?.Players == null ? "" : names.Count == 0 ? T("Nobody is online.") : T("Online now:\n") + string.Join("\n", names)) + more).Trim());

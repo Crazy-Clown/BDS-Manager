@@ -25,7 +25,7 @@ public sealed partial class MainForm
 
     private readonly OreCheckBox _autoInstallBox = new()
     {
-        Text = T("Install them once nobody has been online for"),
+        Text = T("Install updates after no player activity for"),
         AutoSize = true,
         Switch = true,
         Anchor = AnchorStyles.Left,
@@ -137,7 +137,7 @@ public sealed partial class MainForm
     /// <summary>Each duration can be changed while the option it belongs to is ticked.</summary>
     private void EnableUpdateSettings()
     {
-        _checkEveryValue.Enabled = _checkEveryUnit.Enabled = _settings.CheckForUpdatesOnStartup;
+        _checkEveryValue.Enabled = _checkEveryUnit.Enabled = _checkAtStartupBox.Enabled = _settings.CheckForUpdatesOnStartup;
         _autoInstallBox.Enabled = _settings.CheckForUpdatesOnStartup; // automatic installs only follow the automatic checks
         _quietTimeValue.Enabled = _quietTimeUnit.Enabled = AutoInstallOn;
     }

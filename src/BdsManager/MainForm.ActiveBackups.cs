@@ -178,6 +178,7 @@ public sealed partial class MainForm
             InstancePage.Console => _consoleTab, InstancePage.Worlds => _worldsTab, InstancePage.GameRules => _rulesTab, InstancePage.Permissions => _permissionsTab,
             InstancePage.Addons => _addonsTab, InstancePage.Backups => _backupsTab, _ => _logsTab,
         };
+        if (page == InstancePage.Logs) _logsChoice.SelectedIndex = 1; // the log files, not the player history
         if (tab != null) _tabs.SelectedTab = tab;
     }
 
