@@ -86,7 +86,7 @@ public sealed partial class MainForm
         string file;
         using (var dialog = new OpenFileDialog
         {
-            Title = T("Choose a world to import"),
+            Title = T("Import World"),
             Filter = T("Minecraft worlds (*.mcworld;*.zip)|*.mcworld;*.zip|All files (*.*)|*.*"),
             CheckFileExists = true,
             InitialDirectory = _importWorldFrom ?? "",

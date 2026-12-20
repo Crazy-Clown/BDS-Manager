@@ -492,6 +492,7 @@ Choose the strategy of each instance under **World Backup Strategies**, where yo
 - **Import…** takes such a folder, the other PC's own `world_backups` folder, the folder of another instance or of one world in it, or a folder that holds it (such as a copy of the whole BDS-Manager folder). Tick the ones you want. A row that can't be ticked is here already, or can't be restored because the full backup it is built on is missing.
 - If a world with that name is already here, the imported backups go under a name of their own, such as "Survival (imported)", and restoring one makes a world with that name. Tick **Add them to the backups of the world with the same name** if it is the same world and you want them together.
 - Every backup is copied, then read back and checked against its saved hashes. A damaged one is left out, with those built on it, and named at the end. **Cancel** keeps what was already copied completely. The originals are never changed.
+- **Run in Background** hides the progress window while backups are copied: the progress is then shown at the top left of the main window, and clicking it brings the window back. A message says when it's done.
 - **Imported backups are kept until you delete them.** They don't count towards **Total snapshots to retain in Backup chain**, and new incremental backups never build on them.
 - Backups include the server's settings files, such as the allowlist with its player names, so treat an export like the server itself.
 

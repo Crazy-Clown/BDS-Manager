@@ -189,7 +189,7 @@ internal sealed class NewInstanceDialog : OreForm
     {
         using var dialog = new FolderBrowserDialog
         {
-            Description = T("Choose an empty folder for the new instance, or where to create its folder"),
+            Description = T("New Instance Folder"),
             UseDescriptionForTitle = true,
             ShowNewFolderButton = true,
             SelectedPath = Directory.Exists(_place) ? _place : "",

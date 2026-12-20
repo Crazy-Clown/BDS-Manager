@@ -33,6 +33,11 @@ public sealed partial class MainForm
     {
         ShowLanguage();
         _languageButton.Click += (_, _) => ChooseLanguage();
+        // The Language question is made ahead of time a few seconds after start-up, when BDS Manager has settled.
+        var soon = new System.Windows.Forms.Timer { Interval = 3000 };
+        soon.Tick += (_, _) => { soon.Dispose(); PrepareLanguageSoon(); };
+        Shown += (_, _) => soon.Start();
+        Disposed += (_, _) => { soon.Dispose(); _languageReady?.Window.Dispose(); };
 
         Controls.Add(_tabs);
         Controls.Add(_instanceBar); // above the pages
@@ -108,30 +113,73 @@ public sealed partial class MainForm
         _languageTip.SetToolTip(_languageButton, _languageButton.AccessibleName);
     }
 
+    /// <summary>The Language question, made ahead of time so that it opens at once; what it was made for, to see whether it still fits.</summary>
+    private sealed record LanguageQuestion(OreMessage Window, TaskDialogButton Use, TaskDialogButton Folder, List<TaskDialogRadioButton> Buttons,
+        IReadOnlyList<Lang.Choice> Choices, string Key, OreTheme Theme, int Dpi);
+
+    private LanguageQuestion? _languageReady;
+    private bool _languageComing;
+
+    /// <summary>What the question shows depends on these: the languages there are, the one chosen, the language of the texts.</summary>
+    private string LanguageKey(IReadOnlyList<Lang.Choice> choices) =>
+        $"{Lang.Current}|{_settings.Language}|{string.Join(",", choices.Select(c => c.File + "=" + c.Name))}";
+
+    private LanguageQuestion MakeLanguageQuestion()
+    {
+        var choices = Lang.Choices();
+        var automatic = string.IsNullOrWhiteSpace(_settings.Language);
+        var buttons = choices.Select(c => new TaskDialogRadioButton(c.Name)
+        {
+            Checked = !automatic && c.File.Equals(Lang.Current, StringComparison.OrdinalIgnoreCase),
+        }).Prepend(new TaskDialogRadioButton(T($"Same as Windows ({Lang.ForWindows(choices).Name})")) { Checked = automatic }).ToList();
+        if (!buttons.Any(b => b.Checked)) buttons[0].Checked = true;
+        var use = new TaskDialogButton(T("Use This Language"));
+        var folder = new TaskDialogButton(T("Open Languages Folder"));
+        var page = new TaskDialogPage
+        {
+            Heading = T("Language"),
+            Text = T("Each language is a .json file in the languages folder. You can change the texts in it, or add a file for another language.\n\n" +
+                     "The console, the log files and the names of server settings stay in English."),
+            Buttons = { use, folder, TaskDialogButton.Cancel },
+            DefaultButton = use,
+            AllowCancel = true,
+        };
+        foreach (var button in buttons) page.RadioButtons.Add(button);
+        return new LanguageQuestion(Prompt.Prepare(page), use, folder, buttons, choices, LanguageKey(choices), Ore.Theme, DeviceDpi);
+    }
+
+    /// <summary>Makes the next Language question when BDS Manager is next idle, so the globe opens it at once.</summary>
+    private void PrepareLanguageSoon()
+    {
+        if (_languageComing || _languageReady != null) return;
+        _languageComing = true;
+        void Idle(object? sender, EventArgs e)
+        {
+            Application.Idle -= Idle;
+            _languageComing = false;
+            if (IsDisposed || Disposing || _languageReady != null) return;
+            _languageReady = MakeLanguageQuestion();
+        }
+        Application.Idle += Idle;
+    }
+
     private void ChooseLanguage()
     {
         while (true)
         {
-            var choices = Lang.Choices();
-            var automatic = string.IsNullOrWhiteSpace(_settings.Language);
-            var buttons = choices.Select(c => new TaskDialogRadioButton(c.Name)
+            // The one made ahead of time, unless the languages, the theme or the size of the text have changed since.
+            var question = _languageReady;
+            _languageReady = null;
+            if (question == null || question.Key != LanguageKey(Lang.Choices()) || !ReferenceEquals(question.Theme, Ore.Theme) || question.Dpi != DeviceDpi)
             {
-                Checked = !automatic && c.File.Equals(Lang.Current, StringComparison.OrdinalIgnoreCase),
-            }).Prepend(new TaskDialogRadioButton(T($"Same as Windows ({Lang.ForWindows().Name})")) { Checked = automatic }).ToList();
-            if (!buttons.Any(b => b.Checked)) buttons[0].Checked = true;
-            var use = new TaskDialogButton(T("Use This Language"));
-            var folder = new TaskDialogButton(T("Open Languages Folder"));
-            var page = new TaskDialogPage
-            {
-                Heading = T("Language"),
-                Text = T("Each language is a .json file in the languages folder. You can change the texts in it, or add a file for another language.\n\n" +
-                         "The console, the log files and the names of server settings stay in English."),
-                Buttons = { use, folder, TaskDialogButton.Cancel },
-                DefaultButton = use,
-                AllowCancel = true,
-            };
-            foreach (var button in buttons) page.RadioButtons.Add(button);
-            var answer = Prompt.Show(this, page, general: true);
+                question?.Window.Dispose();
+                question = MakeLanguageQuestion();
+            }
+            var (use, folder, buttons, choices) = (question.Use, question.Folder, question.Buttons, question.Choices);
+            TaskDialogButton answer;
+            try { answer = Prompt.ShowPrepared(this, question.Window); }
+            finally { question.Window.Dispose(); }
+            PrepareLanguageSoon(); // the next one
             if (answer == folder)
             {
                 try

@@ -333,30 +333,48 @@ public static partial class Lang
     /// <summary>The languages to choose from: the files in the folder, and the official ones if the folder can't be used.</summary>
     public static IReadOnlyList<Choice> Choices()
     {
-        var found = new Dictionary<string, Choice>(StringComparer.OrdinalIgnoreCase);
-        foreach (var file in Official)
+        lock (ChoiceCache)
         {
-            var root = Parse(ReadOfficial(file)!)!;
-            found[file] = new Choice(file, NameOf(root, file), Text(root, "culture"));
-        }
-        try
-        {
-            foreach (var path in Directory.Exists(Folder) ? Directory.GetFiles(Folder, "*.json") : [])
+            // The official files never change while BDS Manager runs, so they are read once. A file in the languages folder
+            // is read again only when its time or size has changed: reading them all took a moment each time the list opened.
+            _officialChoices ??= [.. Official.Select(file => { var root = Parse(ReadOfficial(file)!)!; return new Choice(file, NameOf(root, file), Text(root, "culture")); })];
+            var found = _officialChoices.ToDictionary(c => c.File, StringComparer.OrdinalIgnoreCase);
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            try
             {
-                var file = Path.GetFileNameWithoutExtension(path);
-                try { if (Parse(File.ReadAllText(path)) is { } root && root["texts"] is JsonObject) found[file] = new Choice(file, NameOf(root, file), Text(root, "culture")); }
-                catch (JsonException) { } // not a language file, or damaged: the official one stays listed
+                foreach (var path in Directory.Exists(Folder) ? Directory.GetFiles(Folder, "*.json") : [])
+                {
+                    seen.Add(path);
+                    var info = new FileInfo(path);
+                    var stamp = (info.LastWriteTimeUtc, info.Length);
+                    if (!ChoiceCache.TryGetValue(path, out var cached) || cached.Stamp != stamp)
+                    {
+                        var file = Path.GetFileNameWithoutExtension(path);
+                        Choice? choice = null;
+                        try { if (Parse(File.ReadAllText(path)) is { } root && root["texts"] is JsonObject) choice = new Choice(file, NameOf(root, file), Text(root, "culture")); }
+                        catch (JsonException) { } // not a language file, or damaged: the official one stays listed
+                        ChoiceCache[path] = cached = (stamp, choice);
+                    }
+                    if (cached.Choice is { } own) found[own.File] = own;
+                }
             }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            foreach (var gone in ChoiceCache.Keys.Where(k => !seen.Contains(k)).ToList()) ChoiceCache.Remove(gone);
+            return [.. found.Values.OrderBy(c => c.File.Equals(English, StringComparison.OrdinalIgnoreCase) ? 0 : 1).ThenBy(c => c.Name, StringComparer.CurrentCultureIgnoreCase)];
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
-        return [.. found.Values.OrderBy(c => c.File.Equals(English, StringComparison.OrdinalIgnoreCase) ? 0 : 1).ThenBy(c => c.Name, StringComparer.CurrentCultureIgnoreCase)];
     }
+
+    private static List<Choice>? _officialChoices;
+    private static readonly Dictionary<string, ((DateTime, long) Stamp, Choice? Choice)> ChoiceCache = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>The language Windows is shown in, as it was when BDS Manager started.</summary>
     private static readonly CultureInfo WindowsLanguage = CultureInfo.CurrentUICulture;
 
     /// <summary>The choice that goes with the language of Windows; English if there is none.</summary>
     public static Choice ForWindows() => ForWindows(Choices(), WindowsLanguage);
+
+    /// <summary>The same, from a list of the choices already read.</summary>
+    public static Choice ForWindows(IReadOnlyList<Choice> choices) => ForWindows(choices, WindowsLanguage);
 
     /// <summary>"pt-BR" is matched first as it is and then as "pt", with a file for "pt" before one for another country.</summary>
     internal static Choice ForWindows(IReadOnlyList<Choice> choices, CultureInfo windows)

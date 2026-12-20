@@ -42,7 +42,7 @@ public sealed partial class MainForm
         // At a start without any instance Single-Instance Mode is highlighted, whatever was chosen before. Otherwise the mode in use,
         // and for someone who has instances but no mode yet, the one that fits them.
         var first = atStart && AllInstances.Count == 0 ? BdsMode.Single : now ?? (EveryInstance.Count > 1 ? BdsMode.Multi : BdsMode.Single);
-        using var dialog = new ModeDialog(first, switching: !atStart, _appIcon, askBeforeClosing: atStart && AllInstances.Count == 0 && RunningRuns.Count == 0); // nothing created, found or running
+        using var dialog = new ModeDialog(first, switching: !atStart, _appIcon, askBeforeClosing: atStart && AllInstances.Count == 0 && RunningRuns.Count == 0) { OpensInstantly = true }; // askBeforeClosing: nothing created, found or running
         var answer = dialog.ShowDialog(this);
         if (dialog.ExitWanted)
         {

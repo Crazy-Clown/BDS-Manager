@@ -344,6 +344,13 @@ internal static class Ore
         ToolStripManager.Renderer = new OreMenuRenderer();
     }
 
+    /// <summary>Turns off the animation Windows shows and hides the window with (DWMWA_TRANSITIONS_FORCEDISABLED).</summary>
+    public static void NoOpenAnimation(Form form)
+    {
+        var off = 1;
+        _ = DwmSetWindowAttribute(form.Handle, 3, ref off, sizeof(int));
+    }
+
     /// <summary>Colours the window's title bar to match (Windows 11; older versions show it dark).</summary>
     public static void ColourTitleBar(Form form)
     {
@@ -483,10 +490,15 @@ public class OreForm : Form
         DoubleBuffered = true;
     }
 
+    /// <summary>Shown at once, without the animation Windows opens a window with: for a window that is asked for often.</summary>
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public bool OpensInstantly { get; init; }
+
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);
         Ore.ColourTitleBar(this);
+        if (OpensInstantly) Ore.NoOpenAnimation(this);
     }
 }
 

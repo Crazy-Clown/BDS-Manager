@@ -53,6 +53,7 @@ internal static class Program
         var startMinimized = args.Any(a => a.Equals("--minimized", StringComparison.OrdinalIgnoreCase));
         if (Environment.ProcessPath is { } exe) _ = Task.Run(() => AppUpdate.CleanUpAsync(exe));
         StayInOwnFolder();
+        _ = Task.Run(Lang.Choices); // read once now, so the Language window opens at once
         Application.Run(new MainForm(startMinimized, updated: args.Contains(AppUpdate.UpdatedArgument),
             startServer: args.Contains(AppUpdate.StartServerArgument)));
     }

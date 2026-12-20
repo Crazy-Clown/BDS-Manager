@@ -25,20 +25,45 @@ internal static class Prompt
     /// <param name="about">The instance it is about, if that can't be told from the question.</param>
     /// <param name="bold">A name in the text that is shown in bold.</param>
     public static TaskDialogButton Show(Form? owner, TaskDialogPage page, PromptInput? input = null, bool general = false, (string Name, Color Colour)? about = null,
-        PromptPlayers? players = null, string? bold = null)
+        PromptPlayers? players = null, string? bold = null, bool instantly = false)
     {
         if (string.IsNullOrEmpty(page.Caption)) page.Caption = Caption;
         about ??= general ? null : AboutInstance?.Invoke(page);
         if (about is { Name: var name } && page.Text is { } text) page.Text = text.Replace(T($"Instance: {name}") + "\n\n", ""); // the line in its colour says it
         owner ??= Application.OpenForms.OfType<MainForm>().FirstOrDefault();
         return owner is { Visible: true, WindowState: not FormWindowState.Minimized }
-            ? Show(page, owner, input, about, players, bold)
-            : Show(page, null, input, about, players, bold);
+            ? Show(page, owner, input, about, players, bold, instantly)
+            : Show(page, null, input, about, players, bold, instantly);
     }
 
-    private static TaskDialogButton Show(TaskDialogPage page, Form? owner, PromptInput? input, (string, Color)? about, PromptPlayers? players, string? bold = null)
+    /// <summary>
+    /// A question made ahead of time, windows and all, for one that is asked often: <see cref="ShowPrepared"/> then only has to
+    /// draw it. It opens without Windows' animation.
+    /// </summary>
+    internal static OreMessage Prepare(TaskDialogPage page)
     {
-        using var message = new OreMessage(page, input, about, players, bold) { ShowInTaskbar = owner == null };
+        if (string.IsNullOrEmpty(page.Caption)) page.Caption = Caption;
+        var message = new OreMessage(page) { ShowInTaskbar = false, OpensInstantly = true };
+        static void Create(Control control)
+        {
+            _ = control.Handle;
+            foreach (Control child in control.Controls) Create(child);
+        }
+        Create(message);
+        return message;
+    }
+
+    /// <summary>Asks a question made with <see cref="Prepare"/>. The caller disposes of it afterwards.</summary>
+    internal static TaskDialogButton ShowPrepared(Form owner, OreMessage message)
+    {
+        message.ShowDialog(owner);
+        return message.Result;
+    }
+
+    private static TaskDialogButton Show(TaskDialogPage page, Form? owner, PromptInput? input, (string, Color)? about, PromptPlayers? players, string? bold = null,
+        bool instantly = false)
+    {
+        using var message = new OreMessage(page, input, about, players, bold) { ShowInTaskbar = owner == null, OpensInstantly = instantly };
         message.ShowDialog(owner);
         return message.Result;
     }

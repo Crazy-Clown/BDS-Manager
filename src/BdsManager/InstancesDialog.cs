@@ -411,7 +411,7 @@ internal sealed class InstancesDialog : OreForm
         var name = row.Name;
         using var dialog = new FolderBrowserDialog
         {
-            Description = T($"Choose the folder where \"{name}\" is now"),
+            Description = T("Locate Instance"),
             UseDescriptionForTitle = true,
             ShowNewFolderButton = false,
             SelectedPath = Directory.Exists(_instancesFolder) ? _instancesFolder : Path.GetDirectoryName(row.Folder) is { } parent && Directory.Exists(parent) ? parent : "",
@@ -534,7 +534,7 @@ internal sealed class InstancesDialog : OreForm
     {
         using var dialog = new FolderBrowserDialog
         {
-            Description = T("Choose the folder that contains bedrock_server.exe"),
+            Description = T("Open Instance"),
             UseDescriptionForTitle = true,
             ShowNewFolderButton = false,
             SelectedPath = Directory.Exists(_instancesFolder) ? _instancesFolder : "",
@@ -546,7 +546,7 @@ internal sealed class InstancesDialog : OreForm
     {
         using var dialog = new OpenFileDialog
         {
-            Title = T("Choose the bedrock_server.exe of the server"),
+            Title = T("Open Instance"),
             Filter = T("Bedrock Dedicated Server|bedrock_server.exe"),
             InitialDirectory = Directory.Exists(_instancesFolder) ? _instancesFolder : "",
         };

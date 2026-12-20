@@ -37,7 +37,7 @@ public sealed partial class MainForm
         if (_busy || BackupRoot is not { } root) return;
         using var picker = new FolderBrowserDialog
         {
-            Description = T($"Choose the folder with the backups: a \"{WorldBackup.FolderName}\" folder, one world's folder in it, or the folder that holds it."),
+            Description = T("Import Backups"),
             UseDescriptionForTitle = true,
             ShowNewFolderButton = false,
         };
@@ -108,7 +108,7 @@ public sealed partial class MainForm
 
         using var picker = new FolderBrowserDialog
         {
-            Description = T($"Choose where to put the backups, such as a USB stick. They go into a \"{WorldBackup.FolderName}\" folder there."),
+            Description = T("Export Backups"),
             UseDescriptionForTitle = true,
             ShowNewFolderButton = true,
         };
@@ -144,12 +144,24 @@ public sealed partial class MainForm
         Exception? failure = null;
         SetBusy(true, process);
         UseWaitCursor = true;
+        // Run in Background hides the window; its progress is then at the top left of the main window, which stays usable.
+        BackupProgressForm Show()
+        {
+            var shown = ShowAddonProgress(title, firstStep, note, cancel.Cancel, canRunInBackground: true);
+            shown.RanInBackground += () =>
+            {
+                UseWaitCursor = false;
+                Log($"{title} goes on in the background. Click the notice at the top of the window to see it again.");
+                FollowImport(shown, title);
+            };
+            return shown;
+        }
         try
         {
-            if (!quick) window = ShowAddonProgress(title, firstStep, note, cancel.Cancel);
+            if (!quick) window = Show();
             var progress = window;
             var task = Task.Run(() => work(progress, cancel.Token));
-            if (quick && await Task.WhenAny(task, Task.Delay(700)) != task) window = ShowAddonProgress(title, firstStep, note, cancel.Cancel);
+            if (quick && await Task.WhenAny(task, Task.Delay(700)) != task) window = Show();
             await task;
             return true;
         }
@@ -157,6 +169,7 @@ public sealed partial class MainForm
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException) { failure = ex; }
         finally
         {
+            FollowImport(null, "");
             window?.Finish();
             window?.Dispose();
             UseWaitCursor = false;

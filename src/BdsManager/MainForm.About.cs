@@ -24,8 +24,10 @@ public sealed partial class MainForm
 
     private OrePage BuildAboutTab()
     {
+        var manager = WithPicture(AboutGroup("BDS Manager", "Version", "Software updates", "Program", "Data folder", "Server update checks", "Administrator"), OreIcons.About);
+        manager.PutOnTitle(BuildCreatedBy());
         var page = TabWith(T("About"), OreIcons.About,
-            WithPicture(AboutGroup("BDS Manager", "Version", "Software updates", "Program", "Data folder", "Server update checks", "Administrator"), OreIcons.About),
+            manager,
             Foldable("about-server", AboutGroup("Bedrock Dedicated Server", "Server folder", "Server version", "Status", "Server name", "Ports", "Backups", "All instances"), OreIcons.Server),
             Foldable("about-world", BuildAboutWorld(), OreIcons.Worlds),
             Foldable("about-network", AboutGroup("Network", "Computer name", "Private IP", "Public IP", "Players connect to", "Windows Firewall", "Firewall", "Ports of all instances"), OreIcons.PublicAccess),
@@ -45,6 +47,28 @@ public sealed partial class MainForm
             if (Visible && WindowState != FormWindowState.Minimized) For(null, () => RefreshAbout());
         };
         return page;
+    }
+
+    private const string ProjectPage = "https://github.com/Crazy-Clown/BDS-Manager";
+
+    /// <summary>"Created by Crazy-Clown:" and a green link to the project's GitHub page, at the right of the BDS Manager box's title.</summary>
+    private Control BuildCreatedBy()
+    {
+        var row = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = false, Margin = Padding.Empty, Padding = Padding.Empty, Font = Ore.Body };
+        var by = new Label { Text = T("Created by Crazy-Clown:"), AutoSize = true, ForeColor = Ore.Muted, Font = Ore.Body, Margin = new Padding(0, 0, 4, 0), UseMnemonic = false };
+        var link = new Label
+        {
+            Text = T("GitHub Project Home Page"), AutoSize = true, ForeColor = Ore.Green, Font = new Font(Ore.Body, FontStyle.Underline),
+            Cursor = Cursors.Hand, Margin = Padding.Empty, UseMnemonic = false, TabStop = true,
+            AccessibleRole = AccessibleRole.Link, AccessibleDescription = ProjectPage,
+        };
+        link.Click += (_, _) => OpenWebPage(ProjectPage);
+        var tip = Ore.NewToolTip();
+        tip.SetToolTip(link, ProjectPage);
+        tip.SetToolTip(by, T("...and Claude Code"));
+        Disposed += (_, _) => tip.Dispose();
+        row.Controls.AddRange([by, link]);
+        return row;
     }
 
     private OreSection AboutGroup(string title, params string[] names)

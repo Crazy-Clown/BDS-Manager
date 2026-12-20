@@ -376,7 +376,7 @@ public sealed partial class MainForm
     {
         using var dialog = new OpenFileDialog
         {
-            Title = T("Choose resource or behavior packs"),
+            Title = T("Import Add-ons"),
             Filter = T("Minecraft add-ons (*.mcaddon;*.mcpack;*.zip)|*.mcaddon;*.mcpack;*.zip|All files (*.*)|*.*"),
             Multiselect = true, // several add-ons are imported in one go
             CheckFileExists = true,

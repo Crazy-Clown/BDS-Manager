@@ -299,7 +299,7 @@ public sealed partial class MainForm
     {
         using var dialog = new FolderBrowserDialog
         {
-            Description = T($"Choose where to keep the backups of all instances. A \"{WorldBackup.FolderName}\" folder is created inside it, with a folder for each instance."),
+            Description = T("Backup Location"),
             UseDescriptionForTitle = true,
             ShowNewFolderButton = true,
             SelectedPath = BackupLocation,
