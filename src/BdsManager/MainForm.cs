@@ -442,6 +442,7 @@ public sealed partial class MainForm : OreForm
         };
         _commandBox.KeyDown += (_, e) =>
         {
+            if (e.KeyData is Keys.Up or Keys.Down) { ShowCommandFromHistory(e); return; }
             if (e.KeyCode != Keys.Enter) return;
             e.SuppressKeyPress = true;
             // Choosing a suggestion, with a click or the arrow keys, only fills it in: Windows presses Enter for a click by itself.
@@ -1483,9 +1484,11 @@ public sealed partial class MainForm : OreForm
     {
         var typed = _commandBox.Text.Trim();
         if (typed.Length == 0) return;
+        var entered = typed;
         if (_commandKind == CommandKind.Console && ConsoleInput.Setting(typed, _advancedKnown) is var (option, value))
         {
             SetFromConsole(option, value);
+            _commandHistory.Add(entered);
             return;
         }
         var kind = _commandKind;
@@ -1509,6 +1512,7 @@ public sealed partial class MainForm : OreForm
         {
             Log("No players are online, so the message was not sent to the game.");
             DiscordConsoleCommand(kind == CommandKind.Whisper ? ConsoleInput.Command(CommandKind.Say, typed, colour) : command);
+            _commandHistory.Add(entered);
             _commandBox.Clear();
             return;
         }
@@ -1518,6 +1522,7 @@ public sealed partial class MainForm : OreForm
             return;
         }
         Log($"> {command}");
+        _commandHistory.Add(entered);
         // On Discord a tellraw or a title reads like a "say": the words, without the colour. A message for one player stays between the two.
         if (to == null) DiscordConsoleCommand(kind == CommandKind.Whisper ? ConsoleInput.Command(CommandKind.Say, typed, colour) : command);
         _commandBox.Clear();

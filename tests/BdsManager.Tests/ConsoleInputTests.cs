@@ -43,6 +43,18 @@ public sealed class ConsoleInputTests
     }
 
     [Fact]
+    public void In_a_tellraw_the_colour_ends_with_its_text()
+    {
+        var runs = ConsoleInput.Runs("> tellraw @a {\"rawtext\":[{\"text\":\"§aHe said \\\"hi\\\"\"}]}\n> w \"Alex\" §chi \"there\"");
+        Assert.Equal(["> tellraw @a {\"rawtext\":[{\"text\":\"", "He said \\\"hi\\\"", "\"}]}\n", "> w \"Alex\" ", "hi \"there\""], runs.Select(r => r.Text));
+        Assert.Null(runs[0].Colour);
+        Assert.Equal(System.Drawing.Color.FromArgb(85, 255, 85), runs[1].Colour);
+        Assert.Null(runs[2].Colour);
+        Assert.Null(runs[3].Colour);
+        Assert.Equal(System.Drawing.Color.FromArgb(255, 85, 85), runs[4].Colour); // not JSON: the colour goes to the end of the line
+    }
+
+    [Fact]
     public void A_setting_line_is_told_from_a_command()
     {
         var options = ServerOptions.All();

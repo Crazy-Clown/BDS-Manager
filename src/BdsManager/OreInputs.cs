@@ -284,6 +284,7 @@ internal class OreComboBox : ComboBox
         base.OnHandleCreated(e);
         ScaleItems();
         RemoveListBorder();
+        FollowHeight();
         _edit?.ReleaseHandle();
         var info = new ComboBoxInfo { Size = Marshal.SizeOf<ComboBoxInfo>() };
         _edit = DropDownStyle == ComboBoxStyle.DropDown && GetComboBoxInfo(Handle, ref info) && info.Item != 0 ? new EditWindow(info.Item, this) : null;
@@ -372,6 +373,31 @@ internal class OreComboBox : ComboBox
 
     protected override void OnDpiChangedAfterParent(EventArgs e) { base.OnDpiChangedAfterParent(e); ScaleItems(); }
     protected override void OnResize(EventArgs e) { base.OnResize(e); PlaceEdit(); }
+
+    private int _laidOutHeight;
+
+    /// <summary>
+    /// Windows sets the real height of the box only when it makes it, which can be after the line it is on was laid out
+    /// (at some display scalings): the line must grow with it, or the bottom of the box is cut off.
+    /// </summary>
+    protected override void OnSizeChanged(EventArgs e)
+    {
+        base.OnSizeChanged(e);
+        FollowHeight();
+    }
+
+    protected override void OnVisibleChanged(EventArgs e)
+    {
+        base.OnVisibleChanged(e);
+        if (Visible) FollowHeight();
+    }
+
+    private void FollowHeight()
+    {
+        if (!IsHandleCreated || Height == _laidOutHeight) return;
+        _laidOutHeight = Height;
+        Parent?.PerformLayout(this, nameof(Height));
+    }
 
     /// <summary>Takes away the line around the open list, which Windows draws in its accent colour (blue).</summary>
     private void RemoveListBorder()

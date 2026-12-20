@@ -35,8 +35,19 @@ internal static partial class ConsoleInput
             if (part.Length > 0) runs.Add((part.ToString(), colour));
             part.Clear();
         }
+        // In a tellraw the colour is inside a text of the JSON: it ends with that text, and the rest of the JSON keeps the usual colour.
+        var json = false;
+        var inString = false;
+        var escaped = false;
+        var colourInString = false;
         for (var i = 0; i < text.Length; i++)
         {
+            if (i == 0 || text[i - 1] == '\n')
+            {
+                var lineEnd = text.IndexOf('\n', i);
+                json = text.AsSpan(i, (lineEnd < 0 ? text.Length : lineEnd) - i).Contains("\"rawtext\"", StringComparison.Ordinal);
+                inString = escaped = colourInString = false;
+            }
             if (text[i] == '\n')
             {
                 part.Append('\n');
@@ -44,6 +55,13 @@ internal static partial class ConsoleInput
                 colour = null; // a colour ends with its line
                 continue;
             }
+            if (json && text[i] == '"' && !escaped)
+            {
+                if (inString && colourInString) { End(); colour = null; }
+                inString = !inString;
+                colourInString = false;
+            }
+            escaped = json && inString && text[i] == '\\' && !escaped;
             if (text[i] != Sign || i + 1 >= text.Length || text[i + 1] == '\n')
             {
                 part.Append(text[i]);
@@ -51,7 +69,7 @@ internal static partial class ConsoleInput
             }
             var code = char.ToLowerInvariant(text[++i]);
             var known = Colours.FirstOrDefault(c => c.Code == code);
-            if (known.Code == code) { End(); colour = known.Shown; }
+            if (known.Code == code) { End(); colour = known.Shown; colourInString = inString; }
             else if (code == 'r') { End(); colour = null; }
             // Styles such as bold are left out.
         }

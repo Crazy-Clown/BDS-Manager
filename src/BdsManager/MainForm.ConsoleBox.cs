@@ -5,6 +5,19 @@ public sealed partial class MainForm
     private CommandKind _commandKind;
     private bool _commandKeyTyped;  // a key that changes the text was pressed, and the change is still to come
     private bool _commandFromList;  // the text in the box was last changed by choosing a suggestion, not by typing
+    private readonly CommandHistory _commandHistory = new();
+
+    /// <summary>Up brings back the commands sent before, newest first, and Down goes the other way, while the box is empty or shows one.</summary>
+    private void ShowCommandFromHistory(KeyEventArgs e)
+    {
+        var text = _commandBox.Text;
+        if (!_commandHistory.Owns(text)) return; // the arrow keys are for the list of suggestions then
+        e.Handled = e.SuppressKeyPress = true;
+        if ((e.KeyData == Keys.Up ? _commandHistory.Older(text) : _commandHistory.Newer(text)) is not { } shown) return;
+        _commandBox.Text = shown;
+        _commandFromList = false; // filled in, but Enter sends it
+        _commandBox.SelectionStart = _commandBox.TextLength;
+    }
     private readonly OreButton _commandKindButton = new() { AutoSize = true };
     private readonly ContextMenuStrip _commandKindMenu = new();
     private char? _commandColour;
