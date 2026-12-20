@@ -52,7 +52,29 @@ internal static class Program
         Ore.UseLanguage(Lang.CurrentCulture); // its fonts, before any window is made
         var startMinimized = args.Any(a => a.Equals("--minimized", StringComparison.OrdinalIgnoreCase));
         if (Environment.ProcessPath is { } exe) _ = Task.Run(() => AppUpdate.CleanUpAsync(exe));
+        StayInOwnFolder();
         Application.Run(new MainForm(startMinimized, updated: args.Contains(AppUpdate.UpdatedArgument),
             startServer: args.Contains(AppUpdate.StartServerArgument)));
+    }
+
+    /// <summary>
+    /// A folder or file picker makes the chosen folder the current folder of BDS Manager, and Windows won't delete a
+    /// folder a program is in ("Folder In Use"), such as one backups were exported to. So whenever BDS Manager is idle,
+    /// its current folder goes back to its own.
+    /// </summary>
+    private static void StayInOwnFolder()
+    {
+        var own = Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory);
+        void Back()
+        {
+            try
+            {
+                if (!string.Equals(Path.TrimEndingDirectorySeparator(Environment.CurrentDirectory), own, StringComparison.OrdinalIgnoreCase))
+                    Environment.CurrentDirectory = own;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
+        Back();
+        Application.Idle += (_, _) => Back();
     }
 }

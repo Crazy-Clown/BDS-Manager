@@ -871,7 +871,7 @@
     "addons.in-two-files": "（在多个文件中：只导入一次，来自 {file}）",
     "addons.imported-before": "这些文件在此之前已导入，并保留在世界中：",
     "addons.cancelled-some": "{file} 的导入已取消。已复制的文件已从世界文件夹和服务器文件夹中移除。",
-    "addons.show-import": "显示导入",
+    "addons.show-import": "再次显示进度窗口",
     "worlds.sa-restart-all": "全部重启",
     "worlds.restarting-servers": "正在重启服务器",
     "worlds.dw-show": "显示删除进度",

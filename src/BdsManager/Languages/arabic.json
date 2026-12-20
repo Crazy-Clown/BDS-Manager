@@ -871,7 +871,7 @@
     "addons.in-two-files": "(في أكثر من ملف: يُستورد مرة واحدة، من {file})",
     "addons.imported-before": "تم استيراد هذه الملفات قبل ذلك، وتبقى في العالم:",
     "addons.cancelled-some": "أُلغي استيراد {file}. أُزيلت ملفاته المنسوخة حتى الآن من مجلد العالم ومجلد الخادم.",
-    "addons.show-import": "إظهار الاستيراد",
+    "addons.show-import": "إظهار نافذة التقدم مرة أخرى",
     "worlds.sa-restart-all": "إعادة تشغيل الكل",
     "worlds.restarting-servers": "جارٍ إعادة تشغيل الخوادم",
     "worlds.dw-show": "إظهار عملية الحذف",

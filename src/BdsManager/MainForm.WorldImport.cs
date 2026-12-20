@@ -225,7 +225,12 @@ public sealed partial class MainForm
         var folder = "";
         using var cancel = new CancellationTokenSource();
         var window = ShowAddonProgress(T($"Importing \"{name}\""), T("Reading the world…"),
-            T("This can take a few minutes for a large world. Cancel stops it and removes what was copied so far."), cancel.Cancel);
+            T("This can take a few minutes for a large world. Cancel stops it and removes what was copied so far."), cancel.Cancel, canRunInBackground: true);
+        window.RanInBackground += () =>
+        {
+            Log($"Importing \"{name}\" goes on in the background. Click the notice at the top of the window to see it again.");
+            FollowImport(window, T($"Importing \"{name}\""));
+        };
         try
         {
             folder = await Task.Run(() => WorldImport.Import(file, world, name, dir, worlds, DiscardFolder, window, cancel.Token));
@@ -240,6 +245,7 @@ public sealed partial class MainForm
         }
         finally
         {
+            FollowImport(null, "");
             window.Finish();
             window.Dispose();
             if (folder.Length > 0) NoteImportedWorld(folder, world);
@@ -487,7 +493,12 @@ public sealed partial class MainForm
         SetBusy(true, "Export world");
         Log($"Exporting \"{world}\"…");
         var window = ShowAddonProgress(T($"Exporting \"{world}\""), T("Reading the world…"),
-            T("This can take a few minutes for a large world."), cancel.Cancel);
+            T("This can take a few minutes for a large world."), cancel.Cancel, canRunInBackground: true);
+        window.RanInBackground += () =>
+        {
+            Log($"Exporting \"{world}\" goes on in the background. Click the notice at the top of the window to see it again.");
+            FollowImport(window, T($"Exporting \"{world}\""));
+        };
         try
         {
             await Task.Run(() => WorldExport.Write(worlds, world, dir, target, window, cancel.Token));
@@ -502,6 +513,7 @@ public sealed partial class MainForm
         }
         finally
         {
+            FollowImport(null, "");
             window.Finish();
             window.Dispose();
             SetBusy(false);

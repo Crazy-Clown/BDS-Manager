@@ -13,6 +13,7 @@ public sealed partial class MainForm
     private readonly ContextMenuStrip _commandToMenu = new();
     private readonly OreButton _commandColourButton = new() { AutoSize = true, HasSwatch = true };
     private readonly ContextMenuStrip _commandColourMenu = new();
+    private readonly FlowLayoutPanel _commandButtons = new() { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = false, Margin = Padding.Empty, Anchor = AnchorStyles.Left };
 
     /// <summary>The button to the left of the console's box, and what the box suggests while typing.</summary>
     private void BuildCommandKind()
@@ -167,6 +168,7 @@ public sealed partial class MainForm
         _commandToButton.AccessibleName = T("Who the message is for");
         _commandToButton.Visible = _commandKind is not (CommandKind.Console or CommandKind.Say); // a "say" is always for all
         _commandColourButton.Visible = _commandKind != CommandKind.Console; // a command is sent as typed
+        _commandButtons.PerformLayout(); // also while the Console page is hidden, so it is right when the page shows
         _commandBox.PlaceholderText = _commandKind switch
         {
             CommandKind.Say => T("Message for the chat of all players"),

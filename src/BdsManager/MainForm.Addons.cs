@@ -561,7 +561,7 @@ public sealed partial class MainForm
         window.RanInBackground += () =>
         {
             Log($"Importing {what} goes on in the background. Click the notice at the top of the window to see it again.");
-            FollowImport(window, what);
+            FollowImport(window, T($"Importing {what}"));
         };
         try
         {
@@ -667,14 +667,14 @@ public sealed partial class MainForm
 
     // ───────────────────────────── An import in the background ─────────────────────────────
 
-    private readonly BackupNotice _importNotice = new() { AccessibleDescription = T("Show the import") };
+    private readonly BackupNotice _importNotice = new() { AccessibleDescription = T("Show the progress window again") };
     private readonly System.Windows.Forms.Timer _importTimer = new() { Interval = 150 };
     private BackupProgressForm? _importWindow;
-    private string _importWhat = "";
+    private string _importWhat = ""; // the notice's text, such as "Importing \"World\""
 
     /// <summary>
-    /// While an import runs in the background its notice is at the top of the window, where the one of the backups is,
-    /// with its progress. Clicking it shows the import again. Null: the import has ended.
+    /// While an import or export runs in the background its notice is at the top of the window, where the one of the backups is,
+    /// with its progress. Clicking it shows its window again. Null: it has ended. <paramref name="what"/> is the text of the notice.
     /// </summary>
     private void FollowImport(BackupProgressForm? window, string what)
     {
@@ -708,7 +708,7 @@ public sealed partial class MainForm
     {
         if (_importWindow is not { IsDisposed: false } window || window.Visible) return;
         var percent = window.Shown is { Total: > 0 } progress ? progress.Percent : 0;
-        _importNotice.ShowWork(HereColour, T($"Importing {_importWhat}"), percent);
+        _importNotice.ShowWork(HereColour, _importWhat, percent);
     }
 
     /// <summary>

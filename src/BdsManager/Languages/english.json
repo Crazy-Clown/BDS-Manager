@@ -871,7 +871,7 @@
     "addons.in-two-files": "(in more than one file: imported once, from {file})",
     "addons.imported-before": "These files were imported before that, and stay in the world:",
     "addons.cancelled-some": "The import of {file} was cancelled. Its files copied so far were removed from the world folder and the server's folder.",
-    "addons.show-import": "Show the import",
+    "addons.show-import": "Show the progress window again",
     "worlds.sa-restart-all": "Restart All",
     "worlds.restarting-servers": "Restarting the servers",
     "worlds.dw-show": "Show the deletion",

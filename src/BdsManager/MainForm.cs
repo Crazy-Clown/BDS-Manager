@@ -311,9 +311,7 @@ public sealed partial class MainForm : OreForm
         BuildShell();
 
         // Log and console
-        var logGrid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 6, RowCount = 2 };
-        logGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        logGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        var logGrid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 4, RowCount = 2 };
         logGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         logGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         logGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -322,14 +320,14 @@ public sealed partial class MainForm : OreForm
         logGrid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         var logFrame = new OreFrame(_logBox);
         logGrid.Controls.Add(logFrame, 0, 0);
-        logGrid.SetColumnSpan(logFrame, 6);
+        logGrid.SetColumnSpan(logFrame, 4);
         BuildCommandKind();
-        logGrid.Controls.Add(_commandKindButton, 0, 1);
-        logGrid.Controls.Add(_commandColourButton, 1, 1);
-        logGrid.Controls.Add(_commandToButton, 2, 1);
-        logGrid.Controls.Add(_commandBox, 3, 1);
-        logGrid.Controls.Add(_sendButton, 4, 1);
-        logGrid.Controls.Add(_discordPostBox, 5, 1);
+        // The buttons left of the box share one cell that shrinks with them, so the box always starts right after the last one shown.
+        _commandButtons.Controls.AddRange([_commandKindButton, _commandColourButton, _commandToButton]);
+        logGrid.Controls.Add(_commandButtons, 0, 1);
+        logGrid.Controls.Add(_commandBox, 1, 1);
+        logGrid.Controls.Add(_sendButton, 2, 1);
+        logGrid.Controls.Add(_discordPostBox, 3, 1);
         MatchConsoleToTheme();
         _darkConsoleBox.Checked = _settings.DarkConsole;
         ApplyConsoleColours();
