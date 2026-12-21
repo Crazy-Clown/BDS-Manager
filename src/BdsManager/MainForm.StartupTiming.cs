@@ -10,6 +10,7 @@ public sealed partial class MainForm
 {
     private static readonly DateTime ProcessStarted = StartOfThisProcess();
     private bool _startupWatched;
+    private DateTime _lastStartupStep = DateTime.Now;
 
     private static DateTime StartOfThisProcess()
     {
@@ -20,7 +21,23 @@ public sealed partial class MainForm
     private static string Seconds(double seconds) => seconds.ToString("0.0", CultureInfo.InvariantCulture) + " s";
 
     /// <summary>"Startup: what at 2.3 s", counted from the start of the process.</summary>
-    private void NoteStartup(string what) => _appLog.Info($"Startup: {what} at {Seconds((DateTime.Now - ProcessStarted).TotalSeconds)}");
+    private void NoteStartup(string what)
+    {
+        _appLog.Info($"Startup: {what} at {Seconds((DateTime.Now - ProcessStarted).TotalSeconds)}");
+        _lastStartupStep = DateTime.Now;
+    }
+
+    /// <summary>
+    /// A part of making the window is done: logged if it took a quarter of a second or more since the last one, so a slow
+    /// part stands out without a line for every part.
+    /// </summary>
+    private void StartupStepDone(string what)
+    {
+        var now = DateTime.Now;
+        var took = (now - _lastStartupStep).TotalSeconds;
+        _lastStartupStep = now;
+        if (took >= 0.25) _appLog.Info($"Startup: {what} took {Seconds(took)}");
+    }
 
     /// <summary>A step at start-up, logged if it takes a second or more.</summary>
     private async Task TimeStartupAsync(string what, Func<Task> step)

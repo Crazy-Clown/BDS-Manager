@@ -75,6 +75,7 @@ public sealed partial class MainForm : OreForm
         if (startMinimized) _appLog.Info("Started with Windows");
         if (updated) _appLog.Info("Started after updating BDS Manager");
         var instancesLog = LoadInstances();
+        StartupStepDone("loading the instances");
         // Start in the tray only when there is a server to look after; otherwise show the window so it can be set up.
         _allowShow = !startMinimized || ServerNeedsSetup;
 
@@ -96,19 +97,24 @@ public sealed partial class MainForm : OreForm
         TitleStrip.AllColours = () => [.. AllInstances.Select(InstanceColours.Of)];
         BuildLayout();
         ResumeLayout(performLayout: true);
+        StartupStepDone("laying out the window");
         FoldSections(); // once everything inside has its size
+        StartupStepDone("folding its sections");
         _tray = BuildTray();
         WireEvents();
         ShowWhenStartedAgain();
         SetUpAutoInstall();
         SetUpActiveBackups();
+        StartupStepDone("the tray, events, updates and backups");
 
         if (string.IsNullOrWhiteSpace(_settings.InstalledVersion) && !string.IsNullOrWhiteSpace(_settings.ServerDirectory))
             _settings.InstalledVersion = DetectInstalledVersion(_settings.ServerDirectory);
         FindPendingDownload();
+        StartupStepDone("the installed version and downloads");
 
         LangForms.Remember(this, _tray.ContextMenuStrip!, _worldMenu, _worldListMenu, _adapterMenu);
         RefreshAll();
+        StartupStepDone("filling in every page");
         ApplyBackupSchedule();
         var settingsFolders = AllInstances.Select(Store.FolderOf).ToList();
         Task.Run(() =>
@@ -126,6 +132,7 @@ public sealed partial class MainForm : OreForm
         _ = ReadProtectionAsync();
         OpenHistory();
         _ = FillHistoryFromLogsAsync();
+        StartupStepDone("the log and the player history");
         if (Lang.StartNote is { } languageNote) Log(languageNote);
         if (_pending != null)
             Log($"Version {_pending.Release.DisplayText} is downloaded but not installed. Use \"Install downloaded {_pending.Release.DisplayText}\" when ready.");
@@ -298,23 +305,36 @@ public sealed partial class MainForm : OreForm
 
         folderGroup.Picture = OreIcons.Instances;
         statusGroup.Picture = OreIcons.Status;
+        StartupStepDone("the instance manager and status");
         _tabs.Add(_serverTab = TabWith(T("Server"), OreIcons.Server, folderGroup, Foldable("status", statusGroup, OreIcons.Status, openAtFirst: true),
             Foldable("updater", updateGroup, OreIcons.Updater), Foldable("instance-monitor", BuildInstanceMonitor(), OreIcons.Instances, openAtFirst: true),
             Foldable("keep-running", BuildKeepRunningGroup(), OreIcons.KeepRunning),
             Foldable("discord", BuildDiscordGroup(), OreIcons.Notifications), BuildAdvancedGroup(), Foldable("core-settings", BuildSettingsGroup(), OreIcons.Settings)));
+        StartupStepDone("the Server page");
         _tabs.Add(_consoleTab = new OrePage(T("Console"), OreIcons.Console));
         _tabs.Add(_worldsTab = BuildWorldsTab());
+        StartupStepDone("the Worlds page");
         _tabs.Add(BuildGameRulesTab());
+        StartupStepDone("the Game Rules page");
         _tabs.Add(_permissionsTab = TabWith(T("Permissions"), OreIcons.Permissions, BuildPermissionsGroups()));
         FillPlayersToBottom(_permissionsTab);
+        StartupStepDone("the Permissions page");
         _tabs.Add(_addonsTab = BuildAddonsTab());
+        StartupStepDone("the Add-Ons page");
         _tabs.Add(_networkTab = TabWith(T("Network Settings"), OreIcons.Network, BuildRunningPortsGroup(), BuildNetworkSettingsGroup(), BuildAdaptersGroup(), BuildRouterGroup()));
+        StartupStepDone("the Network Settings page");
         _tabs.Add(BuildWebManagementTab());
+        StartupStepDone("the Web Management page");
         _tabs.Add(BuildBackupsTab());
+        StartupStepDone("the Backups page");
         _tabs.Add(BuildMetricsTab());
+        StartupStepDone("the Metrics page");
         _tabs.Add(BuildLogsTab());
+        StartupStepDone("the Logs page");
         _tabs.Add(_aboutTab = BuildAboutTab());
+        StartupStepDone("the About page");
         BuildShell();
+        StartupStepDone("the window around the pages");
 
         // Log and console
         var logGrid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 4, RowCount = 2 };
