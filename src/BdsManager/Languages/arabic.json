@@ -951,7 +951,7 @@
     "web.port-range": "أدخل منفذًا من 1 إلى 65535.",
     "web.discord-problems": "مشكلات واجهة إدارة الويب",
     "web.https-section": "شهادة HTTPS",
-    "web.https-set-up": "إعداد Let's Encrypt…",
+    "web.https-switch": "استخدام نطاقي الخاص بشهادة موثوقة (Let's Encrypt)",
     "web.https-renew-now": "التجديد الآن",
     "web.https-getting": "جارٍ الحصول على شهادة من Let's Encrypt…",
     "web.https-self-signed": "شهادة موقّعة ذاتيًا: تحذّر المتصفحات منها، مرة واحدة على كل جهاز. يمنح Let's Encrypt شهادة موثوقة لاسم على نطاقك الخاص، إذا كان النطاق على Cloudflare.",

@@ -951,7 +951,7 @@
     "web.port-range": "请输入 1 到 65535 之间的端口。",
     "web.discord-problems": "网页管理界面问题",
     "web.https-section": "HTTPS 证书",
-    "web.https-set-up": "设置 Let's Encrypt…",
+    "web.https-switch": "使用我自己的域名和受信任的证书（Let's Encrypt）",
     "web.https-renew-now": "立即续期",
     "web.https-getting": "正在从 Let's Encrypt 获取证书…",
     "web.https-self-signed": "自签名证书：浏览器会对它发出警告，每台设备一次。如果你的域名在 Cloudflare 上，Let's Encrypt 可以为该域名下的一个名称提供受信任的证书。",

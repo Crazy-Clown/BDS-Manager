@@ -951,7 +951,7 @@
     "web.port-range": "請輸入 1 到 65535 之間的連接埠。",
     "web.discord-problems": "網頁管理介面問題",
     "web.https-section": "HTTPS 憑證",
-    "web.https-set-up": "設定 Let's Encrypt…",
+    "web.https-switch": "使用我自己的網域和受信任的憑證（Let's Encrypt）",
     "web.https-renew-now": "立即續約",
     "web.https-getting": "正在從 Let's Encrypt 取得憑證…",
     "web.https-self-signed": "自我簽署憑證：瀏覽器會對它發出警告，每台裝置一次。如果你的網域在 Cloudflare 上，Let's Encrypt 可以為該網域下的一個名稱提供受信任的憑證。",

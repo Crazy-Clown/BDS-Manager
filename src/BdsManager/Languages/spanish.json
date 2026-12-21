@@ -951,7 +951,7 @@
     "web.port-range": "Introduce un puerto del 1 al 65535.",
     "web.discord-problems": "Problemas de la interfaz de gestión web",
     "web.https-section": "Certificado HTTPS",
-    "web.https-set-up": "Configurar Let's Encrypt…",
+    "web.https-switch": "Usar mi propio dominio con un certificado de confianza (Let's Encrypt)",
     "web.https-renew-now": "Renovar ahora",
     "web.https-getting": "Obteniendo un certificado de Let's Encrypt…",
     "web.https-self-signed": "Certificado autofirmado: los navegadores avisan sobre él, una vez en cada dispositivo. Let's Encrypt da un certificado de confianza para un nombre en tu propio dominio, si el dominio está en Cloudflare.",

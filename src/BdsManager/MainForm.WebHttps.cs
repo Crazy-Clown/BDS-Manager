@@ -12,10 +12,11 @@ namespace BdsManager;
 public sealed partial class MainForm
 {
     private readonly Label _httpsStatus = new() { AutoSize = true, MaximumSize = new Size(760, 0), Margin = new Padding(3, 2, 3, 6), UseMnemonic = false };
-    private readonly OreButton _httpsSetUp = new() { Text = T("Set Up Let's Encrypt…"), AutoSize = true, Kind = ButtonKind.Primary };
+    // Off: the self-signed certificate, on this PC's address (browsers warn once). On: a trusted one for a name on the user's own domain.
+    private readonly OreCheckBox _httpsSwitch = new() { Text = T("Use my own domain with a trusted certificate (Let's Encrypt)"), AutoSize = true, Switch = true };
+    private bool _httpsShowing; // the switch is being set to match the settings, not clicked
     private readonly OreButton _httpsRenew = new() { Text = T("Renew Now"), AutoSize = true };
     private readonly OreButton _httpsChange = new() { Text = T("Change Setup…"), AutoSize = true };
-    private readonly OreButton _httpsOff = new() { Text = T("Remove…"), AutoSize = true, Kind = ButtonKind.Destructive };
     private readonly System.Windows.Forms.Timer _httpsTimer = new() { Interval = 60 * 60 * 1000 };
     private readonly System.Windows.Forms.Timer _httpsAddressTimer = new() { Interval = 15_000 };
     private WebHttpsWindow? _httpsSetup;
@@ -26,11 +27,11 @@ public sealed partial class MainForm
         var grid = Grid(1);
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         grid.Controls.Add(_httpsStatus);
-        grid.Controls.Add(Row(_httpsSetUp, _httpsRenew, _httpsChange, _httpsOff));
-        _httpsSetUp.Click += async (_, _) => await SetUpWebHttpsAsync();
+        grid.Controls.Add(Row(_httpsSwitch));
+        grid.Controls.Add(Row(_httpsRenew, _httpsChange));
+        _httpsSwitch.CheckedChanged += async (_, _) => await HttpsSwitchedAsync();
         _httpsChange.Click += async (_, _) => await SetUpWebHttpsAsync();
         _httpsRenew.Click += async (_, _) => await RenewWebCertificateAsync(force: true);
-        _httpsOff.Click += async (_, _) => await UseSelfSignedCertificateAsync();
 
         // Once an hour, and a little after BDS Manager starts: a renewal that is due, and an address that changed.
         _httpsTimer.Tick += async (_, _) => await CheckWebHttpsAsync();
@@ -91,9 +92,23 @@ public sealed partial class MainForm
         }
         _httpsStatus.Text = text;
         _httpsStatus.ForeColor = colour;
-        _httpsSetUp.Visible = https == null;
-        _httpsRenew.Visible = _httpsChange.Visible = _httpsOff.Visible = https != null;
-        _httpsSetUp.Enabled = _httpsRenew.Enabled = _httpsChange.Enabled = _httpsOff.Enabled = !_httpsBusy;
+        _httpsShowing = true;
+        try { _httpsSwitch.Checked = https != null; }
+        finally { _httpsShowing = false; }
+        _httpsRenew.Visible = _httpsChange.Visible = https != null;
+        _httpsSwitch.Enabled = _httpsRenew.Enabled = _httpsChange.Enabled = !_httpsBusy;
+    }
+
+    /// <summary>
+    /// The switch: on opens the setup wizard, and stays on only if it got as far as a certificate; off asks first, then goes
+    /// back to the self-signed certificate. Either way the web UI keeps answering on this PC's address.
+    /// </summary>
+    private async Task HttpsSwitchedAsync()
+    {
+        if (_httpsShowing || _httpsBusy) return;
+        if (_httpsSwitch.Checked && _main.WebUiHttps == null) await SetUpWebHttpsAsync();
+        else if (!_httpsSwitch.Checked && _main.WebUiHttps != null) await UseSelfSignedCertificateAsync();
+        ShowWebHttps(); // what came of it: back on or off if the wizard was closed or the question answered No
     }
 
     // ───────────────────────────── The setup ─────────────────────────────
