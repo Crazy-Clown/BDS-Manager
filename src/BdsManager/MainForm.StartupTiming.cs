@@ -61,6 +61,51 @@ public sealed partial class MainForm
     }
 
     /// <summary>
+    /// For the first minute and a half: each piece of work that comes back to the window after a wait (the rest of an async
+    /// method, mostly) is timed, and named in the log if it holds the window a quarter of a second or more.
+    /// </summary>
+    private void TimeWindowWorkAtStartup()
+    {
+        if (SynchronizationContext.Current is not WindowsFormsSynchronizationContext window) return;
+        SynchronizationContext.SetSynchronizationContext(new TimedWindowContext(window, _appLog, ProcessStarted + TimeSpan.FromSeconds(90)));
+    }
+
+    /// <summary>The window's own context, with the work posted to it timed until the given time.</summary>
+    private sealed class TimedWindowContext(SynchronizationContext window, AppLog log, DateTime until) : SynchronizationContext
+    {
+        public override void Send(SendOrPostCallback d, object? state) => window.Send(d, state);
+
+        public override void Post(SendOrPostCallback d, object? state)
+        {
+            if (DateTime.Now >= until) { window.Post(d, state); return; }
+            window.Post(s =>
+            {
+                var watch = Stopwatch.StartNew();
+                try { d(s); }
+                finally
+                {
+                    if (watch.Elapsed.TotalSeconds >= 0.25)
+                        log.Info($"Startup: {NameOf(d, s)} held the window for {Seconds(watch.Elapsed.TotalSeconds)}, from {Seconds((DateTime.Now - watch.Elapsed - ProcessStarted).TotalSeconds)}");
+                }
+            }, state);
+        }
+
+        public override SynchronizationContext CreateCopy() => this;
+
+        /// <summary>The method the work belongs to: for the rest of an async method, the method itself.</summary>
+        private static string NameOf(SendOrPostCallback d, object? state)
+        {
+            var target = state is Delegate { Target: { } t } ? t : d.Target;
+            var type = target?.GetType();
+            var machine = type?.GetGenericArguments().LastOrDefault(a => a.Name.StartsWith("<", StringComparison.Ordinal)) ?? type;
+            if (machine == null) return d.Method.Name;
+            var name = machine.Name;
+            var method = name.StartsWith("<", StringComparison.Ordinal) && name.IndexOf(">", StringComparison.Ordinal) is > 1 and var end ? name[1..end] : name;
+            return $"{machine.DeclaringType?.Name ?? ""}.{method}";
+        }
+    }
+
+    /// <summary>
     /// Asks the window four times a second, for the first minute and a half, whether it answers: a wait of a second or more
     /// is logged, with when it began. Once only; the window's handle must exist.
     /// </summary>

@@ -20,7 +20,7 @@ public sealed partial class MainForm
         if (_webBridgeWired) return;
         _webBridgeWired = true;
         _webUi.MessageReceived += message => RunOnUi(() => _ = AnswerWebAsync(message));
-        _webStatusTimer.Tick += (_, _) => SendWebInstances();
+        _webStatusTimer.Tick += (_, _) => HeldAtStartup("sending the web server what changed", SendWebInstances);
         Disposed += (_, _) => _webStatusTimer.Dispose();
     }
 

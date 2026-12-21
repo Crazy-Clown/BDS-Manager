@@ -72,6 +72,7 @@ public sealed partial class MainForm : OreForm
         _activityLog.DaysToKeep = _appLog.DaysToKeep = _settings.LogDays;
         _appLog.Start();
         NoteStartup("making the window");
+        TimeWindowWorkAtStartup(); // what comes back to the window after a wait, logged when it holds the window
         CheckWebRuleWhileStarting(); // in the background, while the window is made
         if (startMinimized) _appLog.Info("Started with Windows");
         if (updated) _appLog.Info("Started after updating BDS Manager");
