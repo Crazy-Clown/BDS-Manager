@@ -136,8 +136,18 @@ function card(instance, full) {
     ...(full ? [["webui.auto-start", instance.autoStart ? t("webui.on") : t("webui.off")], ["webui.tcp", instance.tcp], ["webui.udp", instance.udp]] : []),
   ].filter(([, v]) => v);
   const index = instances.indexOf(instance);
-  return el("article", { class: "card" + (same(instance.name, chosen) ? " chosen" : ""), style: "--accent:" + instance.colour },
+  const viewing = same(instance.name, chosen);
+  const folded = full && foldedCards().includes(instance.name.toLowerCase());
+  // On the Instances page a click on the card (not on its buttons) makes it the instance the other pages show.
+  const pick = full && !viewing ? (e) => { if (!e.target.closest("button, a, select, .palette")) { choose(instance.name); say(""); } } : null;
+  return el("article", { class: "card" + (viewing ? " chosen" : "") + (pick ? " pickable" : "") + (folded ? " folded" : ""), style: "--accent:" + instance.colour,
+      onclick: pick, title: pick ? t("webui.view-instance") : null, tabindex: pick ? "0" : null,
+      onkeydown: pick ? (e) => { if ((e.key === "Enter" || e.key === " ") && e.target === e.currentTarget) { e.preventDefault(); pick(e); } } : null },
+    full && instances.length > 1 && viewing ? el("span", { class: "viewing" }, t("webui.viewing")) : null,
     el("div", { class: "card-head" },
+      full ? el("button", { class: "fold", type: "button", "aria-expanded": folded ? "false" : "true",
+        title: t(folded ? "webui.unfold" : "webui.fold"), "aria-label": t(folded ? "webui.unfold" : "webui.fold"),
+        onclick: () => { fold(instance.name, !folded); render(); } }, folded ? "▸" : "▾") : null,
       full
         ? el("button", { class: "swatch swatch-button", type: "button", title: t("webui.colour"), "aria-label": t("webui.colour"),
             onclick: () => { paletteFor = same(paletteFor, instance.name) ? null : instance.name; render(); } })
@@ -161,6 +171,15 @@ function card(instance, full) {
           onclick: () => ask(instance, "do", { key: "moveUp" }, "move") }, "▲"),
         el("button", { class: "btn small", type: "button", disabled: index >= instances.length - 1, title: t("webui.move-down"), "aria-label": t("webui.move-down"),
           onclick: () => ask(instance, "do", { key: "moveDown" }, "move") }, "▼")) : null));
+}
+
+/** What is folded shut, remembered in this browser (names in lower case): "bdsm-folded" the instance cards, "bdsm-folded-worlds" the world tiles ("instance/world"). */
+function folds(store) { try { return JSON.parse(localStorage.getItem(store) ?? "[]"); } catch { return []; } }
+function foldedCards() { return folds("bdsm-folded"); }
+function fold(name, shut, store = "bdsm-folded") {
+  const all = new Set(folds(store));
+  if (shut) all.add(name.toLowerCase()); else all.delete(name.toLowerCase());
+  try { localStorage.setItem(store, JSON.stringify([...all])); } catch { /* only for this page */ }
 }
 
 /** The slim bar over the console: the instance's state, and Start or Stop and Restart. */
@@ -221,13 +240,13 @@ function field(instance, f) {
   }
 }
 
-/** A section of the Server page: folds open and shut like BDS Manager's, and remembers which are shut in this browser. */
+/** A section of the Server page: folds open and shut like BDS Manager's. All are shut when the page opens; edged in the instance's colour. */
+const openSections = new Set();
 function section(instance, s) {
-  const shut = closedSections().includes(s.key);
   const buttons = s.fields.filter((f) => f.kind === "button");
   const controls = s.fields.filter((f) => f.kind !== "button");
-  const box = el("details", { class: "section", open: !shut,
-    ontoggle: (e) => rememberSection(s.key, !e.target.open) },
+  const box = el("details", { class: "section", open: openSections.has(s.key), style: "--accent:" + instance.colour,
+    ontoggle: (e) => { if (e.target.open) openSections.add(s.key); else openSections.delete(s.key); } },
     el("summary", {}, el("span", { class: "section-name" }, s.title), s.summary ? el("span", { class: "section-summary" }, s.summary) : null),
     el("div", { class: "section-body" },
       s.rows.length ? el("dl", { class: "rows" }, s.rows.map((r) => [el("dt", {}, r.label), el("dd", { class: r.tone ? "tone-" + r.tone : null }, r.value)])) : null,
@@ -235,23 +254,25 @@ function section(instance, s) {
       controls.length ? el("div", { class: "controls" }, controls.map((f) => field(instance, f))) : null));
   return box;
 }
-function closedSections() { try { return JSON.parse(localStorage.getItem("bdsm-closed") ?? "[]"); } catch { return []; } }
-function rememberSection(key, closed) {
-  const all = new Set(closedSections());
-  if (closed) all.add(key); else all.delete(key);
-  try { localStorage.setItem("bdsm-closed", JSON.stringify([...all])); } catch { /* only for this page */ }
-}
 
 
 // ─── The Summary page: a tile for each page, with what is going on there ───
 const glyphs = { instances: "▦", server: "⚙", console: ">_", worlds: "◈" };
-function summaryTile(name, lines) {
-  return el("a", { class: "tile", href: "/" + name + (chosen ? "?i=" + encodeURIComponent(chosen) : "") },
+/** A tile: all of it opens the page, except a control in it (the instance picker). */
+function summaryTile(name, lines, control) {
+  const href = "/" + name + (chosen ? "?i=" + encodeURIComponent(chosen) : "");
+  return el("div", { class: "tile", onclick: (e) => { if (!e.target.closest("select, a")) location.href = href; } },
     el("span", { class: "tile-glyph", "aria-hidden": "true" }, glyphs[name]),
     el("span", { class: "tile-text" },
-      el("span", { class: "tile-title" }, t("webui.menu-" + name)),
+      el("span", { class: "tile-head" }, el("a", { class: "tile-title", href }, t("webui.menu-" + name)), control),
       el("span", { class: "tile-about" }, t("webui.summary-" + name)),
       lines.filter(Boolean).map((l) => (typeof l === "string" ? el("span", { class: "tile-line" }, l) : l))));
+}
+/** The instance the Server and Console tiles (and pages) are about. */
+function summaryPicker() {
+  return el("select", { class: "field tile-picker", "aria-label": t("webui.instance"), title: t("webui.instance"),
+    onchange: (e) => { choose(e.target.value); e.target.blur(); } },
+    instances.map((i) => el("option", { value: i.name, selected: same(i.name, chosen) }, i.name)));
 }
 function summary() {
   const instance = current();
@@ -261,7 +282,7 @@ function summary() {
   const dots = el("span", { class: "tile-dots" }, instances.map((i) =>
     el("span", { class: "swatch" + (i.running ? "" : " dim"), style: "--accent:" + i.colour, title: i.name + ": " + i.state })));
   return el("div", { class: "tiles" },
-    summaryTile("instances", [t("webui.running-of", { running: running.length, total: instances.length }), dots]),
+    summaryTile("instances", [t("webui.running-of", { running: running.length, total: instances.length }), dots], summaryPicker()),
     summaryTile("server", [
       el("span", { class: "tile-line" }, el("span", { class: "swatch", style: "--accent:" + instance.colour }), " ", instance.name),
       instance.version ? t("webui.version") + ": " + instance.version : null,
@@ -287,24 +308,42 @@ async function startWorld(instance, world) {
   }
   await ask(instance, "do", { key: "startWorld", value: world.name }, "world/" + world.name);
 }
+/** Stops the world's server; asks first when players are online, as the Stop of an instance does. */
+const stopWorld = (instance) => ask(instance, "stop", undefined, "stop", "webui.confirm-stop");
 function worldTile(instance, world) {
-  const busy = isBusy(instance, "world/" + world.name);
+  const busy = isBusy(instance, "world/" + world.name) || (world.running && isBusy(instance, "stop"));
   // Coming up: the active world while its instance starts or restarts.
   const starting = world.active && (instance.starting || instance.restarting || (instance.running && !instance.canRestart));
   const live = world.running && !starting;
   const canPlay = !live && !starting && !busy && (instance.canStart || instance.canStop);
-  return el("article", { class: "world" + (live ? " live" : " offline"), style: "--accent:" + instance.colour },
+  const startLabel = t("webui.start-world", { world: world.name });
+  const stopLabel = t("webui.stop-world", { world: world.name });
+  const id = instance.name + "/" + world.name;
+  const folded = folds("bdsm-folded-worlds").includes(id.toLowerCase());
+  return el("article", { class: "world" + (live ? " live" : " offline") + (folded ? " folded" : ""), style: "--accent:" + instance.colour },
     el("div", { class: "world-banner" },
       live ? el("span", { class: "world-live" }, world.status)
         : starting || busy ? el("span", { class: "world-wait" }, busy ? t("webui.busy") : instance.state)
-        : el("button", { class: "play", type: "button", disabled: !canPlay, title: t("webui.start-world", { world: world.name }),
-            "aria-label": t("webui.start-world", { world: world.name }), onclick: () => startWorld(instance, world) }, "▶")),
+        : el("button", { class: "play", type: "button", disabled: !canPlay, title: startLabel, "aria-label": startLabel,
+            onclick: () => startWorld(instance, world) }, "▶"),
+      live ? el("button", { class: "banner-stop", type: "button", disabled: !instance.canStop || busy, title: stopLabel, "aria-label": stopLabel,
+        onclick: () => stopWorld(instance) }, "■") : null),
     el("div", { class: "world-body" },
       el("div", { class: "card-head" },
+        el("button", { class: "fold", type: "button", "aria-expanded": folded ? "false" : "true",
+          title: t(folded ? "webui.unfold" : "webui.fold"), "aria-label": t(folded ? "webui.unfold" : "webui.fold"),
+          onclick: () => { fold(id, !folded, "bdsm-folded-worlds"); render(); } }, folded ? "▸" : "▾"),
+        folded ? el("span", { class: "swatch", title: instance.name }) : null,
         el("h2", {}, world.name),
-        world.status && !live ? el("span", { class: "chip" }, world.status) : null),
+        world.status && (!live || folded) ? el("span", { class: "chip" + (live ? " green" : "") }, world.status) : null),
       el("p", { class: "world-instance" }, el("span", { class: "swatch", "aria-hidden": "true" }), instance.name),
-      world.rows.length ? el("dl", {}, world.rows.map((r) => [el("dt", {}, r.label), el("dd", {}, r.value)])) : null));
+      world.rows.length ? el("dl", {}, world.rows.map((r) => [el("dt", {}, r.label), el("dd", {}, r.value)])) : null,
+      el("div", { class: "actions" },
+        live || (starting && world.active)
+          ? el("button", { class: "btn small red", type: "button", disabled: !instance.canStop || busy, "aria-label": stopLabel,
+              onclick: () => stopWorld(instance) }, "■ " + (busy ? t("webui.busy") : t("webui.stop")))
+          : el("button", { class: "btn small green", type: "button", disabled: !canPlay, "aria-label": startLabel,
+              onclick: () => startWorld(instance, world) }, "▶ " + (busy ? t("webui.busy") : t("webui.start"))))));
 }
 function worldsPage() {
   if (worldsOf.length === 0) return el("p", { class: "notice" }, t("webui.waiting"));
@@ -317,7 +356,19 @@ function worldsPage() {
   tiles.sort((a, b) => rank(a) - rank(b) || instances.indexOf(a.instance) - instances.indexOf(b.instance));
   const legend = instances.length > 1 ? el("div", { class: "legend" }, instances.map((i) =>
     el("span", { class: "legend-item" + (i.running ? "" : " dim") }, el("span", { class: "swatch", style: "--accent:" + i.colour }), i.name))) : null;
-  return [legend, tiles.length ? el("div", { class: "worlds" }, tiles.map(({ instance, w }) => worldTile(instance, w)))
+  // Fold all or unfold all: a compact list of the worlds, or every tile with its picture and facts.
+  const ids = tiles.map(({ instance, w }) => (instance.name + "/" + w.name).toLowerCase());
+  const shut = folds("bdsm-folded-worlds");
+  const foldAll = (fold) => {
+    const all = new Set(shut);
+    for (const id of ids) if (fold) all.add(id); else all.delete(id);
+    try { localStorage.setItem("bdsm-folded-worlds", JSON.stringify([...all])); } catch { /* only for this page */ }
+    render();
+  };
+  const tools = tiles.length > 1 ? el("span", { class: "fold-all" },
+    el("button", { class: "btn small", type: "button", disabled: ids.every((id) => shut.includes(id)), onclick: () => foldAll(true) }, "▸ " + t("webui.fold-all")),
+    el("button", { class: "btn small", type: "button", disabled: !ids.some((id) => shut.includes(id)), onclick: () => foldAll(false) }, "▾ " + t("webui.unfold-all"))) : null;
+  return [el("div", { class: "worlds-bar" }, legend, tools), tiles.length ? el("div", { class: "worlds" }, tiles.map(({ instance, w }) => worldTile(instance, w)))
     : el("p", { class: "notice" }, t("webui.no-worlds"))];
 }
 
