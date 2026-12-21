@@ -151,9 +151,9 @@ public sealed partial class MainForm : OreForm
             startupCheck.Dispose();
             WatchStartup(); // in the tray, the window is never shown: watched from here
             _ = TimeStartupAsync("reading the backups", ReadBackupsAfterStartAsync);
-            _ = AutoCheckAppUpdateAsync(); // in the background: it never opens a window
-            if (startServer) StartAfterLaunch();
-            else if (!modeFirst) StartOnLaunch();
+            _ = HeldAtStartup("the BDS Manager update check", AutoCheckAppUpdateAsync); // in the background: it never opens a window
+            if (startServer) HeldAtStartup("starting the servers", StartAfterLaunch);
+            else if (!modeFirst) HeldAtStartup("starting the servers", StartOnLaunch);
             _runningNoted = true; // the servers that ran last time have been looked at: from now on, what runs is noted
             _ = TimeStartupAsync("the public address", () => ForAsync(null, () => KeepPublicIpsAsync(force: true))); // quick and silent
             // The first start, or the first one of a version with modes: Single-Instance or Multi-Instance Mode, before anything else is asked.

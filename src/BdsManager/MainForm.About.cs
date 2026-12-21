@@ -156,11 +156,11 @@ public sealed partial class MainForm
         {
             timer.Stop();
             timer.Dispose();
-            await ForAsync(null, () =>
+            await TimeStartupAsync("filling in the About page", () => ForAsync(null, () =>
             {
                 RefreshAbout(evenIfHidden: true);
                 return RefreshAboutSlowAsync(forcePublicIp: false, evenIfHidden: true);
-            });
+            }));
         };
         timer.Start();
     }

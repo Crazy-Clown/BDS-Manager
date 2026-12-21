@@ -35,7 +35,7 @@ public sealed partial class MainForm
         _languageButton.Click += (_, _) => ChooseLanguage();
         // The Language question is made ahead of time a few seconds after start-up, when BDS Manager has settled.
         var soon = new System.Windows.Forms.Timer { Interval = 3000 };
-        soon.Tick += (_, _) => { soon.Dispose(); PrepareLanguageSoon(); };
+        soon.Tick += (_, _) => { soon.Dispose(); HeldAtStartup("making the Language window ahead", PrepareLanguageSoon); };
         Shown += (_, _) => soon.Start();
         Disposed += (_, _) => { soon.Dispose(); _languageReady?.Window.Dispose(); };
 

@@ -551,7 +551,7 @@ public sealed partial class MainForm
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { } // said when the list is filled
             }
         });
-        if (!_exiting && !IsDisposed) RefreshBackupList();
+        if (!_exiting && !IsDisposed) HeldAtStartup("filling in the backups", RefreshBackupList);
     }
 
     private void ReadBackupList()

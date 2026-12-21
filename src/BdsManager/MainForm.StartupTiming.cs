@@ -39,11 +39,24 @@ public sealed partial class MainForm
         if (took >= 0.25) _appLog.Info($"Startup: {what} took {Seconds(took)}");
     }
 
-    /// <summary>A step at start-up, logged if it takes a second or more.</summary>
+    /// <summary>
+    /// Work on the window's thread at start-up, logged if it held the window a quarter of a second or more (the window can't
+    /// answer meanwhile). For a step that goes on in the background, the part before it lets go.
+    /// </summary>
+    private T HeldAtStartup<T>(string what, Func<T> work)
+    {
+        var watch = Stopwatch.StartNew();
+        try { return work(); }
+        finally { if (watch.Elapsed.TotalSeconds >= 0.25) _appLog.Info($"Startup: {what} held the window for {Seconds(watch.Elapsed.TotalSeconds)}"); }
+    }
+
+    private void HeldAtStartup(string what, Action work) => HeldAtStartup(what, () => { work(); return 0; });
+
+    /// <summary>A step at start-up, logged if it takes a second or more, and if its first part held the window.</summary>
     private async Task TimeStartupAsync(string what, Func<Task> step)
     {
         var watch = Stopwatch.StartNew();
-        try { await step(); }
+        try { await HeldAtStartup(what, step); }
         finally { if (watch.Elapsed.TotalSeconds >= 1) _appLog.Info($"Startup: {what} took {Seconds(watch.Elapsed.TotalSeconds)}"); }
     }
 

@@ -231,7 +231,7 @@ public sealed partial class MainForm
             if (!_webUi.Running) return; // it crashed: WebUiCrashed says so
             _webLocalOnly = ruleMissing;
             ShowWebUiRunning();
-            WebServerStarted(); // the instances and consoles, for its pages
+            HeldAtStartup("sending the web server its pages", WebServerStarted); // the instances and consoles, for its pages
             Log($"Web Management UI is running at {WebUiUrl()}.");
         }
         finally
