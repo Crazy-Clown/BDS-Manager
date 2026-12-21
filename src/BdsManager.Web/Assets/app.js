@@ -16,7 +16,7 @@ const app = document.getElementById("app");
 let instances = [];
 let palette = [];
 let sections = []; // the Server page of the chosen instance, as BDS Manager sends it
-let worldsOf = [];  // the worlds of every instance: [{ name, worlds }], on the Worlds and Summary pages
+let worldsOf = [];  // the worlds of every instance: [{ name, worlds }], on the Worlds, Summary and Instances pages
 let playersOf = []; // the players of every instance: [{ name, players }], on the Players and Summary pages
 let consoleHelp = null; // the console box's kinds, colours, suggestions and words, in BDS Manager's language
 let connected = false;
@@ -174,7 +174,7 @@ function card(instance, full) {
         onclick: () => ask(instance, "do", { key: "installUpdate" }, "installUpdate", "webui.confirm-update") },
         t("webui.update-to", { version: instance.update })) : null,
       full ? el("a", { class: "btn", href: "/console?i=" + encodeURIComponent(instance.name), onclick: () => choose(instance.name, true) }, t("webui.console")) : null,
-      full ? el("a", { class: "btn", href: "/worlds?i=" + encodeURIComponent(instance.name), onclick: () => choose(instance.name, true) }, t("webui.menu-worlds")) : null,
+      full ? el("button", { class: "btn", type: "button", "aria-haspopup": "dialog", onclick: () => openWorlds(instance) }, t("webui.menu-worlds")) : null,
       full && instances.length > 1 ? el("span", { class: "move" },
         el("button", { class: "btn small", type: "button", disabled: index <= 0, title: t("webui.move-up"), "aria-label": t("webui.move-up"),
           onclick: () => ask(instance, "do", { key: "moveUp" }, "move") }, "▲"),
@@ -356,12 +356,16 @@ async function startWorld(instance, world) {
 }
 /** Stops the world's server; asks first when players are online, as the Stop of an instance does. */
 const stopWorld = (instance) => ask(instance, "stop", undefined, "stop", "webui.confirm-stop");
-function worldTile(instance, world) {
+/** Where a world is: busy (asked, no answer yet), starting (the active world while its instance starts or restarts), live, and whether it can be started. */
+function worldState(instance, world) {
   const busy = isBusy(instance, "world/" + world.name) || (world.running && isBusy(instance, "stop"));
-  // Coming up: the active world while its instance starts or restarts.
   const starting = world.active && (instance.starting || instance.restarting || (instance.running && !instance.canRestart));
   const live = world.running && !starting;
   const canPlay = !live && !starting && !busy && (instance.canStart || instance.canStop);
+  return { busy, starting, live, canPlay };
+}
+function worldTile(instance, world) {
+  const { busy, starting, live, canPlay } = worldState(instance, world);
   const startLabel = t("webui.start-world", { world: world.name });
   const stopLabel = t("webui.stop-world", { world: world.name });
   const id = instance.name + "/" + world.name;
@@ -416,6 +420,55 @@ function worldsPage() {
     el("button", { class: "btn small", type: "button", disabled: !ids.some((id) => shut.includes(id)), onclick: () => foldAll(false) }, "▾ " + t("webui.unfold-all"))) : null;
   return [el("div", { class: "worlds-bar" }, legend, tools), tiles.length ? el("div", { class: "worlds" }, tiles.map(({ instance, w }) => worldTile(instance, w)))
     : el("p", { class: "notice" }, t("webui.no-worlds"))];
+}
+
+// ─── The Worlds pop-up of an instance card (Instances page): the instance's worlds, to start one or stop the one running ───
+const worldsDialog = el("dialog", { class: "worlds-dialog", "aria-labelledby": "worlds-dialog-title" });
+let worldsDialogFor = null; // the instance it is open for
+worldsDialog.addEventListener("close", () => { worldsDialogFor = null; });
+worldsDialog.addEventListener("click", (e) => { if (e.target === worldsDialog) worldsDialog.close(); }); // a click on the shade around it
+function openWorlds(instance) {
+  worldsDialogFor = instance.name;
+  showWorldsDialog();
+  if (!worldsDialog.open) worldsDialog.showModal();
+  worldsDialog.querySelector(".world-row .btn:not([disabled])")?.focus();
+}
+function worldRow(instance, world) {
+  const { busy, starting, live, canPlay } = worldState(instance, world);
+  const stop = live || (starting && world.active);
+  const key = "world:" + world.name;
+  return el("li", { class: "world-row" + (live ? " live" : "") },
+    el("div", { class: "world-row-name" },
+      el("span", { class: "world-row-title" }, world.name),
+      world.status ? el("span", { class: "chip" + (live ? " green" : "") }, world.status) : null),
+    stop
+      ? el("button", { class: "btn small red", type: "button", "data-key": key, disabled: !instance.canStop || busy,
+          "aria-label": t("webui.stop-world", { world: world.name }), onclick: () => stopWorld(instance) }, "■ " + (busy ? t("webui.busy") : t("webui.stop")))
+      : el("button", { class: "btn small green", type: "button", "data-key": key, disabled: !canPlay,
+          "aria-label": t("webui.start-world", { world: world.name }), onclick: () => startWorld(instance, world) }, "▶ " + (busy ? t("webui.busy") : t("webui.start"))));
+}
+/** Fills the pop-up in again (whenever the instances or their worlds change), keeping the focus on the same button. */
+function showWorldsDialog() {
+  if (!worldsDialogFor) return;
+  const instance = instances.find((i) => same(i.name, worldsDialogFor));
+  if (!instance) { worldsDialog.close(); return; }
+  const focused = worldsDialog.contains(document.activeElement) ? document.activeElement.dataset.key : null;
+  const worlds = worldsOf.find((w) => same(w.name, instance.name))?.worlds;
+  const stateClass = instance.canRestart ? "state on" : instance.running || instance.starting || instance.restarting ? "state busy" : "state";
+  // Running first, then the active world, then the rest as BDS Manager lists them.
+  const rank = (w) => (w.running ? 0 : w.active ? 1 : 2);
+  worldsDialog.style.setProperty("--accent", instance.colour);
+  worldsDialog.replaceChildren(el("div", { class: "dialog-box" },
+    el("div", { class: "dialog-head" },
+      el("span", { class: "swatch", "aria-hidden": "true" }),
+      el("h2", { id: "worlds-dialog-title" }, t("webui.worlds-of", { name: instance.name })),
+      el("button", { class: "btn small dialog-close", type: "button", "data-key": "close", title: t("webui.close"), "aria-label": t("webui.close"),
+        onclick: () => worldsDialog.close() }, "✕")),
+    el("p", { class: stateClass + " dialog-state" }, instance.state),
+    worlds === undefined ? el("p", { class: "notice" }, t("webui.waiting"))
+      : worlds.length === 0 ? el("p", { class: "notice" }, t("webui.no-worlds"))
+      : el("ul", { class: "world-list" }, [...worlds].sort((a, b) => rank(a) - rank(b)).map((w) => worldRow(instance, w)))));
+  if (focused) (worldsDialog.querySelector(`[data-key="${CSS.escape(focused)}"]:not([disabled])`) ?? worldsDialog.querySelector(".dialog-close")).focus();
 }
 
 // ─── The pages ───
@@ -524,6 +577,7 @@ function render() {
     content.replaceChildren(summary());
   } else if (page === "instances") {
     content.replaceChildren(el("div", { class: "cards" }, instances.map((i) => card(i, true))));
+    showWorldsDialog();
   } else if (page === "server") {
     content.replaceChildren(el("div", { class: "server-page" },
       sections.length ? sections.map((s) => section(instance, s)) : el("p", { class: "notice" }, t("webui.waiting"))));
@@ -577,6 +631,7 @@ function build() {
     app.append(el("div", { class: "title" }, title), bar, notice, el("div", { class: "console-page" }, content, log, form));
   } else {
     app.append(el("div", { class: "title" }, title), bar, notice, content);
+    if (page === "instances") document.body.append(worldsDialog);
   }
   if (chosen) choose(chosen, true);
   render();
@@ -626,7 +681,7 @@ function listen() {
   events?.close();
   listeningFor = want;
   events = new EventSource("/api/events" + (want ? "?instance=" + encodeURIComponent(want) + "&page=" + page
-    : page === "worlds" || page === "summary" || page === "players" ? "?page=" + page : ""));
+    : page === "worlds" || page === "summary" || page === "players" || page === "instances" ? "?page=" + page : ""));
   events.addEventListener("settings", (e) => {
     const data = JSON.parse(e.data);
     palette = data.palette ?? [];

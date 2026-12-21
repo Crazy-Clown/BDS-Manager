@@ -28,7 +28,7 @@ internal static class Api
 
         // What BDS Manager says, as it says it (server-sent events): "settings" (the palette) and "instances" whenever they change;
         // with ?instance=name&page=server that instance's Server page ("page") whenever it changes, and with page=console its
-        // console: all of it first, then each new line; with page=worlds or page=summary the worlds of every instance ("worlds"),
+        // console: all of it first, then each new line; with page=worlds, summary or instances the worlds of every instance ("worlds"),
         // with page=players or page=summary the players of every instance ("players"),
         // whenever they change. The browser reconnects by itself if it breaks.
         api.MapGet("/events", Events);
@@ -74,7 +74,7 @@ internal static class Api
     {
         var console = page == "console" ? instance : null;
         var pageOf = page is "server" ? instance : null;
-        var worlds = page is "worlds" or "summary"; // the worlds of every instance
+        var worlds = page is "worlds" or "summary" or "instances"; // the worlds of every instance (on Instances, for the cards' Worlds pop-up)
         var players = page is "players" or "summary"; // the players of every instance
         context.Response.ContentType = "text/event-stream";
         context.Response.Headers.CacheControl = "no-cache";

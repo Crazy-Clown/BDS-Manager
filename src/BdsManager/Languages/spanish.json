@@ -1079,6 +1079,8 @@
     "webui.players-online": "Conectados",
     "webui.players-allowlisted": "En la lista de permitidos, desconectados",
     "webui.no-users": "No hay usuarios conectados",
+    "webui.worlds-of": "Mundos de {name}",
+    "webui.close": "Cerrar",
     "webui.confirm-switch-world": "{name} está ejecutando otro mundo. ¿Detenerlo e iniciarlo con {world}?",
     "webui.confirm-switch-players": "Hay jugadores conectados en {name} ({players}). Se desconectarán. ¿Detener el servidor e iniciarlo con {world}?",
     "webui.signin": "Iniciar sesión",

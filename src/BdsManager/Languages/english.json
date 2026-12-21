@@ -1079,6 +1079,8 @@
     "webui.players-online": "Online",
     "webui.players-allowlisted": "On the allowlist, offline",
     "webui.no-users": "No users connected",
+    "webui.worlds-of": "Worlds of {name}",
+    "webui.close": "Close",
     "webui.confirm-switch-world": "{name} is running another world. Stop it and start it with {world}?",
     "webui.confirm-switch-players": "Players are online on {name} ({players}). They will be disconnected. Stop the server and start it with {world}?",
     "webui.signin": "Sign In",

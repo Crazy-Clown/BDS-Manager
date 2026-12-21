@@ -1079,6 +1079,8 @@
     "webui.players-online": "在线",
     "webui.players-allowlisted": "在允许列表中，离线",
     "webui.no-users": "没有用户连接",
+    "webui.worlds-of": "{name} 的世界",
+    "webui.close": "关闭",
     "webui.confirm-switch-world": "{name} 正在运行另一个世界。停止它并用 {world} 启动吗？",
     "webui.confirm-switch-players": "{name} 上有玩家在线（{players}）。他们将被断开连接。停止服务器并用 {world} 启动吗？",
     "webui.signin": "登录",
