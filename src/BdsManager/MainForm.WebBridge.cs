@@ -29,6 +29,7 @@ public sealed partial class MainForm
     {
         _webInstancesSent = _webSettingsSent = null;
         _webPagesSent.Clear();
+        _webWorldsSeen.Clear();
         SendWebInstances();
         foreach (var instance in AllInstances)
         {
@@ -43,6 +44,7 @@ public sealed partial class MainForm
         _webStatusTimer.Stop();
         _webInstancesSent = _webSettingsSent = null;
         _webPagesSent.Clear();
+        _webWorldsSeen.Clear();
     }
 
     private string? _webSettingsSent;
@@ -50,14 +52,14 @@ public sealed partial class MainForm
     /// <summary>The theme and the language, sent when they changed since the last time (looked at with the instances).</summary>
     private void SendWebSettings()
     {
-        var message = WebSettingsOf(Ore.Theme, Lang.Current);
+        var message = WebSettingsOf(Ore.Theme, Lang.Current, _settings.DarkConsole);
         var encoded = WebBridge.Encode(message);
         if (encoded == _webSettingsSent) return;
         if (_webUi.Send(message)) _webSettingsSent = encoded;
     }
 
     /// <summary>The theme's colours as CSS custom properties, its pixel font and the language, for the web pages.</summary>
-    internal static WebMessage WebSettingsOf(OreTheme theme, string language)
+    internal static WebMessage WebSettingsOf(OreTheme theme, string language, bool darkConsole = true)
     {
         static string C(Color c) => $"#{c.R:x2}{c.G:x2}{c.B:x2}";
         var css = new System.Text.StringBuilder(":root {");
@@ -79,6 +81,7 @@ public sealed partial class MainForm
         return new WebMessage(WebMessage.Settings)
         {
             Css = css.ToString(), Language = language, Font = theme.OwnFont ?? "PixelifySans.ttf", Flat = theme.Flat,
+            ConsoleHelp = WebConsoleHelpOf(darkConsole),
             Palette = [.. InstanceColours.Shown.Select(i => new WebColour(i, Hex(InstanceColours.All[i]), InstanceColours.NameOf(i)))],
         };
     }
@@ -88,7 +91,8 @@ public sealed partial class MainForm
     {
         if (!_webUi.Running || _exiting || IsDisposed) return;
         SendWebSettings();
-        var list = AllInfo.Select(WebInstanceOf).ToList();
+        SendWebWorlds(); // looked at every time: a world can change without the cards changing
+        var list = AllInfo.Select(i => WebInstanceOf(i) with { Online = RunOf(i.Instance).Players.OnlineNames }).ToList();
         var message = new WebMessage(WebMessage.Instances) { List = list };
         var encoded = WebBridge.Encode(message);
         if (encoded == _webInstancesSent) return;
@@ -189,18 +193,13 @@ public sealed partial class MainForm
 
             case WebBridge.Do:
                 if (request.Key is not { Length: > 0 } button) return No("BDS Manager doesn't know that button.");
+                if (button == "startWorld") return await StartWorldFromWebAsync(run, request.Value, who);
                 return await DoFromWebAsync(run, button, who);
 
-            default: // WebBridge.Command
+            default: // WebBridge.Command: a command as typed, or a message (Key: its kind, Value: its colour, To: for whom)
                 if (WebBridge.CommandProblem(request.Command) is { } problem) return No(problem);
                 if (!run.Server.IsRunning) return No("The server isn't running under BDS Manager, so the command wasn't sent.");
-                var command = request.Command!.Trim();
-                return For(run, () =>
-                {
-                    if (!_server.SendCommand(command)) return No("The server isn't running under BDS Manager, so the command wasn't sent.");
-                    Log($"> {command}   ({who}, Web Management UI)");
-                    return done;
-                });
+                return For(run, () => WebCommand(request, who));
         }
     }
 }

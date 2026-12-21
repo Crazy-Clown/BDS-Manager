@@ -96,7 +96,7 @@ body.flat .btn.small { padding: 5px 10px; }
 /* ─── The console ─── */
 .console-page { display: flex; flex-direction: column; gap: 12px; }
 #log {
-  margin: 0; height: calc(100vh - 360px); min-height: 280px; overflow-y: auto; padding: 10px 12px;
+  margin: 0; height: calc(100vh - 410px); min-height: 280px; overflow-y: auto; padding: 10px 12px;
   background: var(--field-shade); color: var(--text); border: 2px solid var(--outline);
   font: 13px/1.45 ui-monospace, "Cascadia Mono", Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere;
 }
@@ -131,7 +131,7 @@ body.alone { display: grid; place-items: center; padding: 16px; background: var(
   .cards { grid-template-columns: 1fr; }
   .btn { min-height: 44px; font-size: 17px; flex: 1 1 auto; }
   .instance-bar select { flex: 1; }
-  #log { height: calc(100vh - 380px); font-size: 12px; }
+  #log { height: calc(100vh - 470px); font-size: 12px; }
   /* The command box stays at the bottom of the screen, above the phone's keyboard. */
   .command { position: sticky; bottom: 0; padding: 8px 0; background: var(--page); }
   .command .btn { flex: none; } /* the box gets the room, not the button */
@@ -210,4 +210,114 @@ input.switch:focus-visible { outline: 2px solid var(--focus); outline-offset: 2p
 .console-bar-buttons { display: flex; gap: 8px; margin-left: auto; }
 @media (max-width: 760px) {
   .console-bar-buttons { width: 100%; margin-left: 0; }
+}
+
+/* ─── The Summary page: a tile for each page ─── */
+.tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; max-width: 1200px; }
+.tile {
+  display: flex; gap: 18px; align-items: flex-start; padding: 18px 20px 22px; text-decoration: none; color: var(--text); min-height: 170px;
+  background: var(--panel); border: 2px solid var(--outline); box-shadow: inset 0 -4px 0 var(--panel-dark);
+}
+body.flat .tile { box-shadow: inset 2px 2px 0 var(--panel-light), inset -2px -2px 0 var(--panel-dark); }
+.tile:hover { background: var(--panel-hover); }
+.tile:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.tile-glyph {
+  flex: none; width: 64px; height: 64px; display: grid; place-items: center; font: 30px/1 "BDS Pixel", sans-serif;
+  color: var(--btn-green-ink); background: var(--btn-green-face); border: 2px solid var(--outline);
+  box-shadow: inset 0 2px 0 var(--btn-green-light), inset 0 -4px 0 var(--btn-green-lip);
+}
+.tile-text { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.tile-title { font: 22px/1.2 "BDS Pixel", sans-serif; }
+.tile-about { color: var(--muted); margin-bottom: 6px; }
+.tile-line { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.tile-dots { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 2px; }
+.swatch.dim, .legend-item.dim .swatch { opacity: .4; }
+
+/* ─── The Worlds page: tiles in their instance's colour; one that isn't running is dimmed, with a play button ─── */
+.legend { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: -4px 0 14px; }
+.legend-item { display: inline-flex; align-items: center; gap: 6px; font-family: "BDS Pixel", sans-serif; }
+.legend-item.dim { color: var(--muted); }
+.worlds { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; }
+.world {
+  position: relative; background: var(--panel); border: 2px solid var(--outline); border-top: 6px solid var(--accent);
+  box-shadow: inset 0 -4px 0 var(--panel-dark), inset 4px 0 0 color-mix(in srgb, var(--accent) 35%, transparent);
+}
+body.flat .world { box-shadow: inset 2px 2px 0 var(--panel-light), inset -2px -2px 0 var(--panel-dark); }
+.world-body { padding: 12px 14px 16px; display: flex; flex-direction: column; gap: 8px; }
+.world h2 { margin: 0; font-size: 19px; overflow-wrap: anywhere; flex: 0 1 auto; }
+.world .chip { margin-left: auto; flex: none; }
+.world-instance { margin: 0; display: flex; align-items: center; gap: 6px; color: var(--muted); font-family: "BDS Pixel", sans-serif; font-size: 13px; }
+/* The banner: the instance's colour, with a pixel pattern and a strip of ground, like a picture of the world. */
+.world-banner {
+  height: 96px; display: grid; place-items: center; border-bottom: 2px solid var(--outline); position: relative; isolation: isolate;
+}
+.world-banner > * { position: relative; }
+.world-banner::before {
+  content: ""; position: absolute; inset: 0; z-index: -1;
+  background:
+    linear-gradient(to bottom, transparent 78%, color-mix(in srgb, var(--accent) 45%, #000) 78% 84%, color-mix(in srgb, var(--accent) 30%, #000) 84%),
+    repeating-conic-gradient(rgb(255 255 255 / .07) 0 25%, transparent 0 50%) 0 0 / 16px 16px,
+    linear-gradient(to bottom, color-mix(in srgb, var(--accent) 70%, #fff), var(--accent));
+}
+.world.offline .world-banner::before { filter: grayscale(.65) brightness(.55); }
+.world.offline .world-body { opacity: .6; }
+.world-live {
+  font-family: "BDS Pixel", sans-serif; padding: 4px 12px; color: var(--btn-green-ink); background: var(--btn-green-face);
+  border: 2px solid var(--outline); box-shadow: inset 0 -3px 0 var(--btn-green-lip);
+}
+.world-live::before { content: "● "; }
+.play {
+  width: 64px; height: 64px; padding: 0 0 4px 4px; font-size: 28px; cursor: pointer;
+  color: var(--btn-green-ink); background: var(--btn-green-face); border: 2px solid var(--outline);
+  box-shadow: inset 0 2px 0 var(--btn-green-light), inset 0 -5px 0 var(--btn-green-lip), 0 4px 14px rgb(0 0 0 / .35);
+  opacity: .9; transition: transform .08s, opacity .08s;
+}
+body.flat .play { box-shadow: inset 2px 2px 0 var(--btn-green-light), inset -2px -2px 0 var(--btn-green-lip), 0 4px 14px rgb(0 0 0 / .35); }
+.world:hover .play:not(:disabled), .play:focus-visible { opacity: 1; transform: scale(1.08); }
+.play:hover:not(:disabled) { background: var(--btn-green-hover-face); }
+.play:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+.play:disabled { cursor: default; opacity: .5; color: var(--btn-off-ink); background: var(--btn-off-face);
+  box-shadow: inset 0 2px 0 var(--btn-off-light), inset 0 -5px 0 var(--btn-off-lip); }
+.world-wait { padding: 6px 14px; font-family: "BDS Pixel", sans-serif; color: var(--orange); background: var(--panel); border: 2px solid var(--outline); }
+
+/* ─── The console's box: the kind of input, its colour and who it is for, then the box ─── */
+.command { flex-direction: column; }
+.command .tools { display: flex; flex-wrap: wrap; gap: 8px; }
+.command .line { display: flex; gap: 8px; }
+.command .line input { flex: 1; }
+.tool { min-width: 140px; }
+.tool-button { gap: 8px; }
+.colour-pick { position: relative; }
+.colours {
+  position: absolute; bottom: calc(100% + 6px); left: 0; z-index: 4; display: grid; grid-template-columns: repeat(8, 28px); gap: 6px;
+  padding: 8px; background: var(--page); border: 2px solid var(--outline); box-shadow: 0 6px 18px rgb(0 0 0 / .35);
+}
+.colours .colour { width: 28px; height: 28px; padding: 0; border: 2px solid var(--outline); cursor: pointer; }
+.colours .colour.on, .colours .colour:hover { outline: 2px solid var(--text); outline-offset: 1px; }
+.colour-none { grid-column: 1 / -1; font: inherit; padding: 4px; color: var(--text); background: var(--panel); border: 2px solid var(--outline); cursor: pointer; }
+.colour-none.on { outline: 2px solid var(--text); outline-offset: 1px; }
+.colour-swatch { width: 14px; height: 14px; border: 2px solid var(--outline); }
+/* As BDS Manager's console: black or white, whatever the theme. */
+#log { background: #000; color: #fff; }
+#log.light { background: #fff; color: #000; }
+/* Minecraft's colours (§0 … §f), for text and for the colour buttons. */
+.mc-0 { color: #000000; } .mc-1 { color: #0000aa; } .mc-2 { color: #00aa00; } .mc-3 { color: #00aaaa; }
+.mc-4 { color: #aa0000; } .mc-5 { color: #aa00aa; } .mc-6 { color: #ffaa00; } .mc-7 { color: #aaaaaa; }
+.mc-8 { color: #555555; } .mc-9 { color: #5555ff; } .mc-a { color: #55ff55; } .mc-b { color: #55ffff; }
+.mc-c { color: #ff5555; } .mc-d { color: #ff55ff; } .mc-e { color: #ffff55; } .mc-f { color: #ffffff; }
+.mc-bg-0 { background: #000000; } .mc-bg-1 { background: #0000aa; } .mc-bg-2 { background: #00aa00; } .mc-bg-3 { background: #00aaaa; }
+.mc-bg-4 { background: #aa0000; } .mc-bg-5 { background: #aa00aa; } .mc-bg-6 { background: #ffaa00; } .mc-bg-7 { background: #aaaaaa; }
+.mc-bg-8 { background: #555555; } .mc-bg-9 { background: #5555ff; } .mc-bg-a { background: #55ff55; } .mc-bg-b { background: #55ffff; }
+.mc-bg-c { background: #ff5555; } .mc-bg-d { background: #ff55ff; } .mc-bg-e { background: #ffff55; } .mc-bg-f { background: #ffffff; }
+
+@media (max-width: 1100px) {
+  .tiles { grid-template-columns: 1fr; }
+}
+@media (max-width: 760px) {
+  .tile { min-height: 0; padding: 14px; gap: 14px; }
+  .tile-glyph { width: 48px; height: 48px; font-size: 22px; }
+  .worlds { grid-template-columns: 1fr; }
+  .command .tools > * { flex: 1 1 auto; }
+  .colour-pick .btn { width: 100%; }
+  .command .line .btn { flex: none; }
 }

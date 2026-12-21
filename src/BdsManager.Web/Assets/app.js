@@ -1,5 +1,5 @@
 // The pages of the Web Management UI. The frame (bar, menu) comes from the web server; this fills in the page it says it is
-// (body data-page): "server", "console" or "worlds". The instance a page is about is chosen in its instance bar, kept in
+// (body data-page): "summary", "instances", "server", "console" or "worlds". The instance a page is about is chosen in its instance bar, kept in
 // the address (?i=name) and remembered in this browser; it never changes what is open in BDS Manager on the PC.
 // What BDS Manager says comes as a stream of events (/api/events): the instances, the palette, the sections of the Server
 // page and console lines. What is asked goes as a POST with the anti-forgery token, and BDS Manager answers. Texts come
@@ -16,6 +16,8 @@ const app = document.getElementById("app");
 let instances = [];
 let palette = [];
 let sections = []; // the Server page of the chosen instance, as BDS Manager sends it
+let worldsOf = [];  // the worlds of every instance: [{ name, worlds }], on the Worlds and Summary pages
+let consoleHelp = null; // the console box's kinds, colours, suggestions and words, in BDS Manager's language
 let connected = false;
 const working = new Set(); // "name/what" while a request is on its way
 
@@ -240,15 +242,175 @@ function rememberSection(key, closed) {
   try { localStorage.setItem("bdsm-closed", JSON.stringify([...all])); } catch { /* only for this page */ }
 }
 
+
+// ─── The Summary page: a tile for each page, with what is going on there ───
+const glyphs = { instances: "▦", server: "⚙", console: ">_", worlds: "◈" };
+function summaryTile(name, lines) {
+  return el("a", { class: "tile", href: "/" + name + (chosen ? "?i=" + encodeURIComponent(chosen) : "") },
+    el("span", { class: "tile-glyph", "aria-hidden": "true" }, glyphs[name]),
+    el("span", { class: "tile-text" },
+      el("span", { class: "tile-title" }, t("webui.menu-" + name)),
+      el("span", { class: "tile-about" }, t("webui.summary-" + name)),
+      lines.filter(Boolean).map((l) => (typeof l === "string" ? el("span", { class: "tile-line" }, l) : l))));
+}
+function summary() {
+  const instance = current();
+  const running = instances.filter((i) => i.running);
+  const worldCount = worldsOf.reduce((n, i) => n + i.worlds.length, 0);
+  const runningWorlds = worldsOf.flatMap((i) => i.worlds.filter((w) => w.running).map((w) => ({ w, i: instances.find((x) => same(x.name, i.name)) })));
+  const dots = el("span", { class: "tile-dots" }, instances.map((i) =>
+    el("span", { class: "swatch" + (i.running ? "" : " dim"), style: "--accent:" + i.colour, title: i.name + ": " + i.state })));
+  return el("div", { class: "tiles" },
+    summaryTile("instances", [t("webui.running-of", { running: running.length, total: instances.length }), dots]),
+    summaryTile("server", [
+      el("span", { class: "tile-line" }, el("span", { class: "swatch", style: "--accent:" + instance.colour }), " ", instance.name),
+      instance.version ? t("webui.version") + ": " + instance.version : null,
+      instance.update ? el("span", { class: "tile-line tone-green" }, t("webui.update-to", { version: instance.update }))
+        : instance.upToDate ? t("webui.up-to-date") : null]),
+    summaryTile("console", [
+      el("span", { class: "tile-line" }, el("span", { class: "swatch", style: "--accent:" + instance.colour }), " ", instance.name + ": ",
+        el("span", { class: instance.canRestart ? "tone-green" : "" }, instance.state)),
+      instance.players ? t("webui.players") + ": " + instance.players : null]),
+    summaryTile("worlds", [
+      t("webui.worlds-count", { count: worldCount }),
+      runningWorlds.map(({ w, i }) => el("span", { class: "tile-line" },
+        el("span", { class: "swatch", style: "--accent:" + (i?.colour ?? "") }), " ", w.name)),
+    ]));
+}
+
+// ─── The Worlds page: a tile for each world of each instance, in the instance's colour ───
+/** Starts the instance with this world: another world is loaded first, and a running server is stopped for that. */
+async function startWorld(instance, world) {
+  if (instance.running) {
+    const key = playersOnline(instance) > 0 ? "webui.confirm-switch-players" : "webui.confirm-switch-world";
+    if (!confirm(t(key, { name: instance.name, world: world.name, players: instance.players }))) return;
+  }
+  await ask(instance, "do", { key: "startWorld", value: world.name }, "world/" + world.name);
+}
+function worldTile(instance, world) {
+  const busy = isBusy(instance, "world/" + world.name);
+  // Coming up: the active world while its instance starts or restarts.
+  const starting = world.active && (instance.starting || instance.restarting || (instance.running && !instance.canRestart));
+  const live = world.running && !starting;
+  const canPlay = !live && !starting && !busy && (instance.canStart || instance.canStop);
+  return el("article", { class: "world" + (live ? " live" : " offline"), style: "--accent:" + instance.colour },
+    el("div", { class: "world-banner" },
+      live ? el("span", { class: "world-live" }, world.status)
+        : starting || busy ? el("span", { class: "world-wait" }, busy ? t("webui.busy") : instance.state)
+        : el("button", { class: "play", type: "button", disabled: !canPlay, title: t("webui.start-world", { world: world.name }),
+            "aria-label": t("webui.start-world", { world: world.name }), onclick: () => startWorld(instance, world) }, "▶")),
+    el("div", { class: "world-body" },
+      el("div", { class: "card-head" },
+        el("h2", {}, world.name),
+        world.status && !live ? el("span", { class: "chip" }, world.status) : null),
+      el("p", { class: "world-instance" }, el("span", { class: "swatch", "aria-hidden": "true" }), instance.name),
+      world.rows.length ? el("dl", {}, world.rows.map((r) => [el("dt", {}, r.label), el("dd", {}, r.value)])) : null));
+}
+function worldsPage() {
+  if (worldsOf.length === 0) return el("p", { class: "notice" }, t("webui.waiting"));
+  // Running worlds first, then by instance, each instance's active world first.
+  const tiles = worldsOf.flatMap(({ name, worlds }) => {
+    const instance = instances.find((i) => same(i.name, name));
+    return instance ? worlds.map((w) => ({ instance, w })) : [];
+  });
+  const rank = ({ w }) => (w.running ? 0 : w.active ? 1 : 2);
+  tiles.sort((a, b) => rank(a) - rank(b) || instances.indexOf(a.instance) - instances.indexOf(b.instance));
+  const legend = instances.length > 1 ? el("div", { class: "legend" }, instances.map((i) =>
+    el("span", { class: "legend-item" + (i.running ? "" : " dim") }, el("span", { class: "swatch", style: "--accent:" + i.colour }), i.name))) : null;
+  return [legend, tiles.length ? el("div", { class: "worlds" }, tiles.map(({ instance, w }) => worldTile(instance, w)))
+    : el("p", { class: "notice" }, t("webui.no-worlds"))];
+}
+
 // ─── The pages ───
 const bar = el("div");      // the instance bar, or nothing (not "top": window.top can't be declared again, and the script would stop)
 const content = el("div");  // what the page shows
 const log = el("pre", { id: "log", "aria-live": "off" });
+
+// The console's box, as BDS Manager's: what kind of input (a command, or a message for the players), its colour, who it is for.
 const commandBox = el("input", { class: "field", type: "text", name: "command", autocomplete: "off", spellcheck: "false", maxlength: "500",
-  placeholder: t("webui.command-placeholder"), "aria-label": t("webui.command") });
+  list: "suggestions", placeholder: t("webui.command-placeholder"), "aria-label": t("webui.command") });
+const suggestions = el("datalist", { id: "suggestions" });
 const sendButton = el("button", { class: "btn green", type: "submit" }, t("webui.send"));
-const commandHistory = []; // not "history": that is the browser's, which keeps the address
-let historyAt = 0;
+const kindList = el("select", { class: "field tool", "aria-label": t("webui.command") });
+const toList = el("select", { class: "field tool" });
+const colourButton = el("button", { class: "btn tool-button", type: "button", "aria-haspopup": "true" });
+const colourMenu = el("div", { class: "colours hidden", role: "listbox" });
+const stored = (key, fallback) => { try { return localStorage.getItem(key) ?? fallback; } catch { return fallback; } };
+const store = (key, value) => { try { localStorage.setItem(key, value); } catch { /* only for this page */ } };
+let kind = stored("bdsm-kind", "console");
+let colour = stored("bdsm-colour", "");
+let to = null; // a player who is online, or everyone
+const commandHistory = (() => { try { return JSON.parse(localStorage.getItem("bdsm-history") ?? "[]"); } catch { return []; } })(); // not "history": the browser's
+let historyAt = commandHistory.length;
+const kindOf = () => consoleHelp?.kinds.find((k) => k.key === kind) ?? consoleHelp?.kinds[0];
+
+/** The kinds, colours and words, once BDS Manager sent them (and again when its language changes). */
+function showConsoleTools() {
+  if (page !== "console" || !consoleHelp) return;
+  log.classList.toggle("light", !consoleHelp.dark); // as BDS Manager's console: dark or light, as chosen on its Logs page
+  if (!consoleHelp.kinds.some((k) => k.key === kind)) kind = "console";
+  kindList.replaceChildren(...consoleHelp.kinds.map((k) => el("option", { value: k.key, selected: k.key === kind, title: k.about }, k.name)));
+  kindList.title = consoleHelp.words.kind;
+  kindList.setAttribute("aria-label", consoleHelp.words.kind);
+  toList.title = consoleHelp.words.toAbout;
+  toList.setAttribute("aria-label", consoleHelp.words.toAbout);
+  colourButton.title = consoleHelp.words.colourOf;
+  colourMenu.setAttribute("aria-label", consoleHelp.words.colourOf);
+  colourMenu.replaceChildren(
+    el("button", { class: "colour-none" + (colour ? "" : " on"), type: "button", onclick: () => pickColour("") }, consoleHelp.words.noColour),
+    ...consoleHelp.colours.map((c) => {
+      const code = c.index.toString(16);
+      return el("button", { class: "colour mc-bg-" + code + (code === colour ? " on" : ""), type: "button", title: c.name, "aria-label": c.name,
+        onclick: () => pickColour(code) });
+    }));
+  showKind();
+}
+function pickColour(code) {
+  colour = code;
+  store("bdsm-colour", code);
+  colourMenu.classList.add("hidden");
+  showConsoleTools();
+  commandBox.focus();
+}
+/** The chosen kind in the box: its hint, whether it has a colour and a "To:", and what is suggested while typing. */
+function showKind() {
+  const k = kindOf();
+  if (!k) return;
+  commandBox.placeholder = k.placeholder;
+  colourButton.classList.toggle("hidden", !k.hasColour);
+  toList.classList.toggle("hidden", !k.hasTo);
+  if (!k.hasColour) colourMenu.classList.add("hidden");
+  const named = consoleHelp.colours.find((c) => c.index.toString(16) === colour);
+  colourButton.replaceChildren(...[named ? el("span", { class: "colour-swatch mc-bg-" + colour }) : null,
+    (named ? named.name : consoleHelp.words.colour) + " ▾"].filter(Boolean));
+  showPlayers();
+}
+/** Who is online, for "To:" and the suggestions. Not while the list is open. */
+let playersShown = null;
+function showPlayers() {
+  const instance = current();
+  const k = kindOf();
+  if (!k || !instance) return;
+  const online = instance.online ?? [];
+  if (to && !online.includes(to)) to = null; // gone
+  const key = JSON.stringify([kind, online, to]);
+  if (key === playersShown) return;
+  playersShown = key;
+  if (document.activeElement !== toList) {
+    toList.replaceChildren(
+      el("option", { value: "", selected: !to }, consoleHelp.words.to.replace("{to}", consoleHelp.words.everyone)),
+      ...online.map((n) => el("option", { value: n, selected: n === to }, consoleHelp.words.to.replace("{to}", n))),
+      ...(online.length ? [] : [el("option", { value: "", disabled: true }, consoleHelp.words.nobody)]));
+  }
+  // A command gets the game rules and the commands for a player suggested; a message the players after an "@".
+  const offered = k.key === "console"
+    ? [...consoleHelp.suggestions, ...online.flatMap((n) => {
+        const target = n.includes(" ") ? `"${n}"` : n;
+        return [`w ${target} `, `tell ${target} `, `msg ${target} `, `title ${target} title `];
+      })]
+    : online.map((n) => "@" + n + " ");
+  suggestions.replaceChildren(...offered.map((s) => el("option", { value: s })));
+}
 
 function render() {
   // A control that is being used keeps its place: the next change from BDS Manager redraws it.
@@ -256,11 +418,13 @@ function render() {
   if (!connected) { bar.replaceChildren(); content.replaceChildren(el("p", { class: "notice" }, t("webui.waiting"))); return; }
   if (instances.length === 0) { bar.replaceChildren(); content.replaceChildren(el("p", { class: "notice" }, t("webui.no-instances"))); return; }
   if (!current()) choose(instances[0].name, true); // the remembered one is gone (deleted, renamed): the first one
-  // The Instances page is about all of them: no instance bar there.
-  bar.replaceChildren(page === "instances" ? el("p", { class: "running-of" }, t("webui.running-of",
-    { running: instances.filter((i) => i.running).length, total: instances.length })) : instanceBar());
+  // The Summary, Instances and Worlds pages are about all of them: no instance bar there.
+  bar.replaceChildren(page === "instances" || page === "worlds" ? el("p", { class: "running-of" }, t("webui.running-of",
+    { running: instances.filter((i) => i.running).length, total: instances.length })) : page === "summary" ? "" : instanceBar());
   const instance = current();
-  if (page === "instances") {
+  if (page === "summary") {
+    content.replaceChildren(summary());
+  } else if (page === "instances") {
     content.replaceChildren(el("div", { class: "cards" }, instances.map((i) => card(i, true))));
   } else if (page === "server") {
     content.replaceChildren(el("div", { class: "server-page" },
@@ -269,30 +433,46 @@ function render() {
     content.replaceChildren(consoleBar(instance));
     commandBox.disabled = !instance.running;
     sendButton.disabled = !instance.running || isBusy(instance, "command");
+    showPlayers();
   } else {
-    content.replaceChildren(el("p", { class: "notice" }, t("webui.worlds-coming")));
+    content.replaceChildren(...worldsPage().filter(Boolean));
   }
 }
 
 function build() {
   const title = el("h1", {}, t("webui.menu-" + page));
   if (page === "console") {
-    const form = el("form", { class: "command" }, commandBox, sendButton);
+    kindList.addEventListener("change", () => { kind = kindList.value; store("bdsm-kind", kind); playersShown = null; showKind(); commandBox.focus(); });
+    toList.addEventListener("change", () => { to = toList.value || null; playersShown = null; commandBox.focus(); });
+    toList.addEventListener("blur", () => { playersShown = null; showPlayers(); }); // what changed while it was open
+    colourButton.addEventListener("click", () => colourMenu.classList.toggle("hidden"));
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape") colourMenu.classList.add("hidden"); });
+    const form = el("form", { class: "command" },
+      el("div", { class: "tools" }, kindList, el("span", { class: "colour-pick" }, colourButton, colourMenu), toList),
+      el("div", { class: "line" }, commandBox, sendButton), suggestions);
     form.addEventListener("submit", async (e) => {
       e.preventDefault();
       const command = commandBox.value.trim();
       const instance = current();
       if (!command || !instance) return;
-      if (await ask(instance, "command", { command })) {
-        commandHistory.push(command);
+      const k = kindOf();
+      const data = { command, kind: k?.key ?? "console", colour: k?.hasColour && colour ? colour : null, to: k?.hasTo ? to : null };
+      if (await ask(instance, "command", data)) {
+        if (commandHistory[commandHistory.length - 1] !== command) commandHistory.push(command);
+        while (commandHistory.length > 50) commandHistory.shift();
+        try { localStorage.setItem("bdsm-history", JSON.stringify(commandHistory)); } catch { /* only for this page */ }
         historyAt = commandHistory.length;
         commandBox.value = "";
       }
       commandBox.focus();
     });
+    // Up and Down bring back what was sent before, while the box is empty or shows one of those.
     commandBox.addEventListener("keydown", (e) => {
-      if (e.key === "ArrowUp" && historyAt > 0) { commandBox.value = commandHistory[--historyAt]; e.preventDefault(); }
-      else if (e.key === "ArrowDown" && historyAt < commandHistory.length) { commandBox.value = commandHistory[++historyAt] ?? ""; e.preventDefault(); }
+      if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+      if (commandBox.value && !commandHistory.includes(commandBox.value)) return; // the arrows are for the suggestions then
+      e.preventDefault();
+      if (e.key === "ArrowUp" && historyAt > 0) commandBox.value = commandHistory[--historyAt];
+      else if (e.key === "ArrowDown" && historyAt < commandHistory.length) commandBox.value = commandHistory[++historyAt] ?? "";
     });
     app.append(el("div", { class: "title" }, title), bar, notice, el("div", { class: "console-page" }, content, log, form));
   } else {
@@ -302,12 +482,36 @@ function build() {
   render();
 }
 
-// Minecraft's colour codes (§ and a letter) are left out here.
-const plain = (line) => line.replace(/§./g, "");
+// Minecraft's colour codes: § and a letter colours the rest of the line (in a tellraw, the rest of its text), §r ends it.
+// Styles such as bold are left out. As BDS Manager's console shows them (ConsoleInput.Runs).
+const colourCodes = "0123456789abcdef";
+function runs(line) {
+  const out = [];
+  let part = "", colour = null;
+  const end = () => { if (part) out.push([part, colour]); part = ""; };
+  const json = line.includes('"rawtext"');
+  let inString = false, escaped = false, colourInString = false;
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i];
+    if (json && c === '"' && !escaped) {
+      if (inString && colourInString) { end(); colour = null; }
+      inString = !inString;
+      colourInString = false;
+    }
+    escaped = json && inString && c === "\\" && !escaped;
+    if (c !== "§" || i + 1 >= line.length) { part += c; continue; }
+    const code = line[++i].toLowerCase();
+    if (colourCodes.includes(code)) { end(); colour = code; colourInString = inString; }
+    else if (code === "r") { end(); colour = null; }
+  }
+  end();
+  return out;
+}
+const lineOf = (line) => el("span", {}, runs(line).map(([text, code]) => (code ? el("span", { class: "mc-" + code }, text) : text)), "\n");
 function addLines(lines, reset) {
   const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
   if (reset) log.textContent = "";
-  log.append(lines.map((l) => plain(l) + "\n").join(""));
+  log.append(...lines.map(lineOf));
   while (log.childNodes.length > 1500) log.firstChild.remove();
   if (atBottom || reset) log.scrollTop = log.scrollHeight;
 }
@@ -315,22 +519,29 @@ function addLines(lines, reset) {
 // ─── The stream of events ───
 let events = null;
 let listeningFor = undefined;
+const wanted = () => (page === "server" || page === "console" ? chosen : null); // the pages that need one instance's page or console
 function listen() {
-  const want = page === "server" || page === "console" ? chosen : null; // the pages that need one instance's page or console
+  const want = wanted();
   if (events && listeningFor === want) return;
   events?.close();
   listeningFor = want;
-  events = new EventSource("/api/events" + (want ? "?instance=" + encodeURIComponent(want) + "&page=" + page : ""));
-  events.addEventListener("settings", (e) => { palette = JSON.parse(e.data).palette ?? []; });
+  events = new EventSource("/api/events" + (want ? "?instance=" + encodeURIComponent(want) + "&page=" + page
+    : page === "worlds" || page === "summary" ? "?page=" + page : ""));
+  events.addEventListener("settings", (e) => {
+    const data = JSON.parse(e.data);
+    palette = data.palette ?? [];
+    if (JSON.stringify(data.consoleHelp) !== JSON.stringify(consoleHelp)) { consoleHelp = data.consoleHelp ?? null; showConsoleTools(); }
+  });
   events.addEventListener("instances", (e) => {
     const data = JSON.parse(e.data);
     connected = data.connected;
     instances = data.instances;
     if (notice.textContent === t("webui.lost")) say("");
     render();
-    if (listeningFor !== (page === "server" || page === "console" ? chosen : null)) listen(); // the first instance, once the instances say which one that is
+    if (listeningFor !== wanted()) listen(); // the first instance, once the instances say which one that is
   });
   events.addEventListener("page", (e) => { sections = JSON.parse(e.data).sections ?? []; render(); });
+  events.addEventListener("worlds", (e) => { worldsOf = JSON.parse(e.data).instances ?? []; render(); });
   events.addEventListener("console", (e) => {
     const data = JSON.parse(e.data);
     addLines(data.lines, data.reset);

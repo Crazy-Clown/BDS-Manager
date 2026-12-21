@@ -16,6 +16,8 @@ public sealed class WebPagesTests
         // Whole keys only, not a prefix such as "webui.warning-" that the script completes.
         var keys = sources.SelectMany(s => Regex.Matches(s, @"""(webui\.[a-z0-9-]*[a-z0-9])""").Select(m => m.Groups[1].Value)).ToHashSet();
         keys.UnionWith(["webui.start", "webui.stop", "webui.restart", "webui.warning-firewall"]);
+        // The Summary page's tiles: "webui.summary-" and the page.
+        keys.UnionWith(new[] { "instances", "server", "console", "worlds" }.Select(p => "webui.summary-" + p));
         return keys;
     }
 
@@ -61,4 +63,38 @@ public sealed class WebPagesTests
     public void An_instance_is_shown_with_its_colour_as_css() =>
         Assert.Equal("#ff8000", MainForm.WebInstanceOf(new InstanceInfo(new Instance { Name = "A" }, "A", System.Drawing.Color.FromArgb(255, 128, 0), "", "—",
             new InstancePorts(19132, null, null, null, false), "Offline", System.Drawing.Color.Gray, false, true, false, null, null, false, null)).Colour);
+
+    [Fact]
+    public void The_console_box_gets_the_desktop_s_kinds_colours_and_suggestions()
+    {
+        var help = MainForm.WebConsoleHelpOf(dark: false);
+        Assert.Equal(WebBridge.Kinds, help.Kinds.Select(k => k.Key));
+        Assert.False(help.Kinds[0].HasColour); // a command is sent as typed
+        Assert.False(help.Kinds[1].HasTo);     // a "say" is for everyone
+        Assert.True(help.Kinds[2].HasTo && help.Kinds[2].HasColour);
+        Assert.Equal(Enumerable.Range(0, 16), help.Colours.Select(c => c.Index));
+        Assert.Equal("#ffaa00", help.Colours[6].Hex);
+        Assert.Contains("gamerule", help.Suggestions);
+        Assert.DoesNotContain(help.Suggestions, s => s.Contains('=')); // the Advanced page's settings aren't on the web
+        Assert.Contains("{to}", help.Words["to"]);
+        Assert.False(help.Dark);
+    }
+
+    [Fact]
+    public void Worlds_and_a_message_s_kind_colour_and_player_go_through()
+    {
+        var worlds = new WebMessage(WebMessage.Worlds)
+        {
+            Instance = "A",
+            WorldList = [new WebWorld("Bedrock level", "Running", true, true, true, [new WebRow("Seed", "123")])],
+        };
+        var back = WebBridge.Decode(WebBridge.Encode(worlds))!;
+        Assert.Equal("Bedrock level", back.WorldList![0].Name);
+        Assert.True(back.WorldList[0].Running);
+        Assert.Equal("123", back.WorldList[0].Rows[0].Value);
+
+        var request = new WebMessage(WebMessage.Request) { Action = WebBridge.Command, Command = "hello", Key = "whisper", Value = "c", To = "Steve" };
+        var asked = WebBridge.Decode(WebBridge.Encode(request))!;
+        Assert.Equal(("whisper", "c", "Steve"), (asked.Key, asked.Value, asked.To));
+    }
 }

@@ -37,6 +37,16 @@ internal sealed class Bridge(TextWriter toBdsManager, ILogger<Bridge> log)
     public event Action<string, string>? PageChanged;
 
     private readonly Dictionary<(string Instance, string Page), IReadOnlyList<WebSection>> _pages = new(new PageKey());
+    private readonly Dictionary<string, IReadOnlyList<WebWorld>> _worlds = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The worlds of an instance changed: its name.</summary>
+    public event Action<string>? WorldsChanged;
+
+    /// <summary>The worlds of every instance, as BDS Manager last sent them, in the order of the instances.</summary>
+    public IReadOnlyList<(string Instance, IReadOnlyList<WebWorld> Worlds)> Worlds()
+    {
+        lock (_lock) return [.. _instances.Select(i => (i.Name, _worlds.TryGetValue(i.Name, out var w) ? w : (IReadOnlyList<WebWorld>)[]))];
+    }
 
     /// <summary>The sections of a page of an instance, as BDS Manager last sent them; empty if it hasn't yet.</summary>
     public IReadOnlyList<WebSection> Page(string instance, string page)
@@ -77,6 +87,8 @@ internal sealed class Bridge(TextWriter toBdsManager, ILogger<Bridge> log)
                     // The consoles of instances that are gone (deleted, renamed) are forgotten.
                     foreach (var gone in _consoles.Keys.Where(k => _instances.All(i => !string.Equals(i.Name, k, StringComparison.OrdinalIgnoreCase))).ToList())
                         _consoles.Remove(gone);
+                    foreach (var gone in _worlds.Keys.Where(k => _instances.All(i => !string.Equals(i.Name, k, StringComparison.OrdinalIgnoreCase))).ToList())
+                        _worlds.Remove(gone);
                 }
                 InstancesChanged?.Invoke();
                 break;
@@ -92,6 +104,10 @@ internal sealed class Bridge(TextWriter toBdsManager, ILogger<Bridge> log)
             case WebMessage.Page when message.Instance is { } of && message.PageName is { } name:
                 lock (_lock) _pages[(of, name)] = message.Sections ?? [];
                 PageChanged?.Invoke(of, name);
+                break;
+            case WebMessage.Worlds when message.Instance is { } owner:
+                lock (_lock) _worlds[owner] = message.WorldList ?? [];
+                WorldsChanged?.Invoke(owner);
                 break;
             case WebMessage.Settings:
                 lock (_lock) Settings = message;
@@ -111,14 +127,14 @@ internal sealed class Bridge(TextWriter toBdsManager, ILogger<Bridge> log)
     /// request again before doing anything.
     /// </summary>
     public async Task<WebMessage> AskAsync(string user, string action, string instance, string? command = null, CancellationToken ct = default,
-        string? key = null, string? value = null)
+        string? key = null, string? value = null, string? to = null)
     {
         var id = Interlocked.Increment(ref _nextId);
         var waiting = new TaskCompletionSource<WebMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
         _waiting[id] = waiting;
         try
         {
-            var line = WebBridge.Encode(new WebMessage(WebMessage.Request) { Id = id, User = user, Action = action, Instance = instance, Command = command, Key = key, Value = value });
+            var line = WebBridge.Encode(new WebMessage(WebMessage.Request) { Id = id, User = user, Action = action, Instance = instance, Command = command, Key = key, Value = value, To = to });
             lock (toBdsManager) { toBdsManager.WriteLine(line); toBdsManager.Flush(); }
             return await waiting.Task.WaitAsync(ReplyTimeout, ct);
         }

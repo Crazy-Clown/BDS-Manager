@@ -13,6 +13,8 @@ namespace BdsManager;
 //   BDS Manager → web server   settings   the theme (as CSS colours), its font and the language, whenever they change
 //                              instances  every instance and what it is doing, whenever that changes
 //                              console    new lines of an instance's console (Reset: these are all of them, from the start)
+//                              page       the sections of a page of an instance (its Server page), whenever they change
+//                              worlds     the worlds of an instance, whenever they change
 //                              reply      the answer to a request
 //   web server → BDS Manager   request    start, stop, restart or a console command, for an instance, by a signed-in account
 //
@@ -34,7 +36,25 @@ public sealed record WebInstance(string Name, string Colour, string State, bool 
     public bool CanUpdate { get; init; }
     public bool Starting { get; init; }
     public bool Restarting { get; init; }
+    /// <summary>The players who are online, for the console's "To:" list and the names after an "@".</summary>
+    public IReadOnlyList<string>? Online { get; init; }
 }
+
+/// <summary>
+/// One world of an instance, as a tile of the Worlds page shows it. Status is BDS Manager's word for it ("Running", "Loaded",
+/// "Not loaded yet") or empty; Rows are its facts (seed, last played, backups). Both in BDS Manager's language.
+/// </summary>
+public sealed record WebWorld(string Name, string Status, bool Active, bool Running, bool Exists, IReadOnlyList<WebRow> Rows);
+
+/// <summary>A kind of console input (WebBridge.Kinds): its name, what it does, the box's hint, and whether it has a "To:" and a colour.</summary>
+public sealed record WebCommandKind(string Key, string Name, string About, string Placeholder, bool HasTo, bool HasColour);
+
+/// <summary>
+/// What the console's box needs, in BDS Manager's language: the kinds of input, Minecraft's 16 colours (Index is the code's
+/// number, 0-15), the suggestions while typing a command, a few words ("everyone", "to", …) and whether the console is dark.
+/// </summary>
+public sealed record WebConsoleHelp(IReadOnlyList<WebCommandKind> Kinds, IReadOnlyList<WebColour> Colours, IReadOnlyList<string> Suggestions,
+    IReadOnlyDictionary<string, string> Words, bool Dark);
 
 /// <summary>One line of a section: a label and its value, as BDS Manager shows them (in its language).</summary>
 /// <param name="Tone">null, or "green", "orange", "red": the value's colour.</param>
@@ -69,7 +89,16 @@ public sealed record WebSection(string Key, string Title, string? Summary, IRead
 /// <summary>One message between BDS Manager and its web server. <see cref="Type"/> says which fields are used.</summary>
 public sealed record WebMessage(string Type)
 {
-    public const string Instances = "instances", Console = "console", Reply = "reply", Request = "request", Settings = "settings", Page = "page";
+    public const string Instances = "instances", Console = "console", Reply = "reply", Request = "request", Settings = "settings", Page = "page", Worlds = "worlds";
+
+    /// <summary>worlds: the worlds of the instance (in <see cref="Instance"/>), in the order of its list.</summary>
+    public IReadOnlyList<WebWorld>? WorldList { get; init; }
+
+    /// <summary>settings: what the console's box needs.</summary>
+    public WebConsoleHelp? ConsoleHelp { get; init; }
+
+    /// <summary>request "command": who a message is for (a player who is online); null for everyone.</summary>
+    public string? To { get; init; }
 
     /// <summary>page: which page of the instance (in <see cref="Instance"/>) these sections are, such as "server".</summary>
     public string? PageName { get; init; }
@@ -77,10 +106,10 @@ public sealed record WebMessage(string Type)
     /// <summary>page: its sections, in their order.</summary>
     public IReadOnlyList<WebSection>? Sections { get; init; }
 
-    /// <summary>request "set" and "do": the control (WebField.Key).</summary>
+    /// <summary>request "set" and "do": the control (WebField.Key). "command": the kind of input (WebBridge.Kinds); none is "console".</summary>
     public string? Key { get; init; }
 
-    /// <summary>request "set": its new value.</summary>
+    /// <summary>request "set": its new value. "command": the colour of a message, a code letter (0-9, a-f). "do": the world, for "startWorld".</summary>
     public string? Value { get; init; }
 
     /// <summary>reply: done, with something to say, in BDS Manager's language ("Version 1.26.80 is available.").</summary>
@@ -143,6 +172,9 @@ public static class WebBridge
     public const string Start = "start", Stop = "stop", Restart = "restart", Command = "command", Set = "set", Do = "do";
 
     public static readonly IReadOnlySet<string> Actions = new HashSet<string>(StringComparer.Ordinal) { Start, Stop, Restart, Command, Set, Do };
+
+    /// <summary>The kinds of console input: a command as typed, or a message for the players.</summary>
+    public static readonly IReadOnlyList<string> Kinds = ["console", "say", "whisper", "tellraw", "title"];
 
     /// <summary>The longest console command passed on.</summary>
     public const int MaxCommandLength = 500;
