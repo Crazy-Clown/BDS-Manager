@@ -141,6 +141,28 @@ public sealed partial class MainForm
     /// <summary>At start-up: with the switch on, the web server starts too. No prompt: a missing firewall rule is only shown.</summary>
     private Task StartWebUiAtLaunchAsync() => _main.WebUiOn ? StartWebUiAsync(askFirewall: false) : Task.CompletedTask;
 
+    /// <summary>The firewall rule, looked at as BDS Manager starts (for that port), so the web server needn't wait for it.</summary>
+    private (int Port, Task<WebRule> Rule)? _webRuleAtStart;
+
+    /// <summary>
+    /// With the switch on: reads the web UI's firewall rule in the background while the window is made. Reading it starts
+    /// PowerShell, which takes a few seconds on some PCs, and the web server needs the answer before it starts.
+    /// </summary>
+    private void CheckWebRuleWhileStarting()
+    {
+        if (!_main.WebUiOn) return;
+        var port = _main.WebUiPort;
+        _webRuleAtStart = (port, Task.Run(() => WebFirewallRuleAsync(port)));
+    }
+
+    /// <summary>The rule for this port: the one read at start-up the first time, read again after that.</summary>
+    private Task<WebRule> WebRuleForStartAsync(int port)
+    {
+        var early = _webRuleAtStart;
+        _webRuleAtStart = null;
+        return early is { } e && e.Port == port ? e.Rule : WebFirewallRuleAsync(port);
+    }
+
     private void ShowWebUi(string text, Color colour)
     {
         _webStatus.Text = text;
@@ -183,7 +205,7 @@ public sealed partial class MainForm
                 return;
             }
             // A rule from before that lets only the local network in still works: it is widened when the switch is turned on.
-            var rule = await WebFirewallRuleAsync(port);
+            var rule = await WebRuleForStartAsync(port);
             var ruleMissing = rule == WebRule.Missing;
             if (rule != WebRule.Right && askFirewall)
             {

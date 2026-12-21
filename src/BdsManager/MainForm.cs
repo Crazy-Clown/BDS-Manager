@@ -72,6 +72,7 @@ public sealed partial class MainForm : OreForm
         _activityLog.DaysToKeep = _appLog.DaysToKeep = _settings.LogDays;
         _appLog.Start();
         NoteStartup("making the window");
+        CheckWebRuleWhileStarting(); // in the background, while the window is made
         if (startMinimized) _appLog.Info("Started with Windows");
         if (updated) _appLog.Info("Started after updating BDS Manager");
         var instancesLog = LoadInstances();
@@ -155,7 +156,6 @@ public sealed partial class MainForm : OreForm
             else if (!modeFirst) StartOnLaunch();
             _runningNoted = true; // the servers that ran last time have been looked at: from now on, what runs is noted
             _ = TimeStartupAsync("the public address", () => ForAsync(null, () => KeepPublicIpsAsync(force: true))); // quick and silent
-            _ = TimeStartupAsync("starting the web UI", () => ForAsync(null, StartWebUiAtLaunchAsync)); // with the Web Management UI switched on
             // The first start, or the first one of a version with modes: Single-Instance or Multi-Instance Mode, before anything else is asked.
             // Also whenever there is no instance at all, whatever mode was chosen before: the mode comes first, then the welcome.
             if ((_main.Mode == null || AllInstances.Count == 0) && (Visible || ServerNeedsSetup))
@@ -175,6 +175,15 @@ public sealed partial class MainForm : OreForm
             NoteStartup("the checks at start-up are done");
         };
         startupCheck.Start();
+        // With the Web Management UI switched on, the web server starts as soon as the window is made, not with the checks.
+        var webStart = new System.Windows.Forms.Timer { Interval = 1 };
+        webStart.Tick += (_, _) =>
+        {
+            webStart.Stop();
+            webStart.Dispose();
+            _ = TimeStartupAsync("starting the web UI", () => ForAsync(null, StartWebUiAtLaunchAsync));
+        };
+        webStart.Start();
         NoteStartup("the window is made");
         PreloadAbout();
         _checkTimer.Interval = (int)AutoCheckTimerTick.TotalMilliseconds;
