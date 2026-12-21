@@ -75,6 +75,7 @@ body.flat .card { box-shadow: inset 2px 2px 0 var(--panel-light), inset -2px -2p
 .state { margin-left: auto; flex: 1 1 auto; min-width: 0; font-size: 14px; color: var(--muted); text-align: right; }
 .state.on { color: var(--green); }
 .state.busy { color: var(--orange); }
+.card-state { margin: 0; text-align: left; }
 dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; font-size: 14px; }
 dt { color: var(--muted); font-size: 13px; }
 dd { margin: 0; overflow-wrap: anywhere; }
@@ -376,7 +377,7 @@ body.flat .banner-stop { box-shadow: inset 2px 2px 0 var(--btn-red-light), inset
 .fold:hover { color: var(--text); border-color: var(--outline); }
 .fold:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 .card.folded { padding-bottom: 12px; align-self: start; }
-.card.folded > :not(.card-head):not(.viewing) { display: none; }
+.card.folded > :not(.card-head):not(.viewing):not(.card-state) { display: none; }
 
 /* ─── World tiles fold shut to one line: the compact view ─── */
 .worlds-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 18px; margin: -4px 0 14px; }

@@ -162,11 +162,11 @@ function card(instance, full) {
             onclick: () => { paletteFor = same(paletteFor, instance.name) ? null : instance.name; render(); } })
         : el("span", { class: "swatch", "aria-hidden": "true" }),
       el("h2", {}, instance.name),
-      instance.upToDate ? el("span", { class: "chip green" }, t("webui.up-to-date")) : null,
-      el("span", { class: stateClass }, instance.state)),
+      instance.upToDate ? el("span", { class: "chip green" }, t("webui.up-to-date")) : null),
     full ? paletteOf(instance) : null,
     instance.tags ? el("p", { class: "tags" }, instance.tags) : null,
     facts.length ? el("dl", {}, facts.map(([k, v]) => [el("dt", {}, t(k)), el("dd", {}, v)])) : null,
+    el("p", { class: stateClass + " card-state" }, instance.state),
     el("div", { class: "actions" },
       instance.running ? button("stop", "red", instance.canStop, "webui.confirm-stop") : button("start", "green", instance.canStart),
       button("restart", "", instance.canRestart, "webui.confirm-restart"),
