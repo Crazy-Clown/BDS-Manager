@@ -23,12 +23,14 @@ public sealed class WebUiTests
     }
 
     [Fact]
-    public void The_firewall_rule_is_changed_in_place_and_only_for_the_local_network()
+    public void The_firewall_rule_is_changed_in_place_and_open_to_any_address()
     {
         var script = FirewallRules.BuildWebUiScript(@"C:\BDS\Data\webui\BDS-Manager-Web.exe", 8443, @"C:\Temp\e.txt");
         Assert.Contains("Set-NetFirewallPortFilter -Protocol TCP -LocalPort 8443", script);
         Assert.Contains(@"Set-NetFirewallApplicationFilter -Program 'C:\BDS\Data\webui\BDS-Manager-Web.exe'", script);
-        Assert.Contains("-RemoteAddress LocalSubnet", script);
+        Assert.Contains("Set-NetFirewallAddressFilter -RemoteAddress Any", script);
+        Assert.Contains("-RemoteAddress Any -Profile", script);
+        Assert.DoesNotContain("LocalSubnet", script);
         Assert.Contains($"-DisplayName '{FirewallRules.WebUiRuleName}'", script);
         Assert.DoesNotContain("Remove-NetFirewallRule", script); // never taken away and made again
         Assert.DoesNotContain("UDP", script);

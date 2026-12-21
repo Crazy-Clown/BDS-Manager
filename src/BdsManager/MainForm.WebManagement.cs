@@ -63,7 +63,7 @@ public sealed partial class MainForm
     /// </summary>
     private async Task SetUpWebUiAsync()
     {
-        var ruleThere = await WebFirewallRuleOkAsync(_main.WebUiPort);
+        var ruleThere = await WebFirewallRuleAsync(_main.WebUiPort) == WebRule.Right;
         using var window = new WebUiSetupWindow(_webUsers.Users(), _main.WebUiPort, ruleThere, _appIcon)
         {
             Run = plan => RunWebUiSetupAsync(plan),
@@ -105,14 +105,14 @@ public sealed partial class MainForm
         window.End(WebUiSetupStage.Port, T($"Port {plan.Port}"));
 
         window.Begin(WebUiSetupStage.Firewall, T("Waiting for permission…"));
-        if (await WebFirewallRuleOkAsync(plan.Port)) window.End(WebUiSetupStage.Firewall, T("The rule is there already"));
+        if (await WebFirewallRuleAsync(plan.Port) == WebRule.Right) window.End(WebUiSetupStage.Firewall, T("The rule is there already"));
         else
         {
             var result = await FirewallRules.ApplyWebUiAsync(WebUiHost.ExePath, plan.Port);
             if (result.Outcome == FirewallOutcome.Updated)
             {
-                _appLog.Info($"Web UI: firewall rule allows TCP {plan.Port} from the local network.");
-                window.End(WebUiSetupStage.Firewall, T($"TCP port {plan.Port} is open to your local network"));
+                _appLog.Info($"Web UI: firewall rule allows TCP {plan.Port} from any address.");
+                window.End(WebUiSetupStage.Firewall, T($"TCP port {plan.Port} is open for BDS Manager's web server"));
             }
             else
             {
@@ -131,7 +131,7 @@ public sealed partial class MainForm
             window.Fail(T("The Web Management UI was not set up"), _webStatus.Text);
             return;
         }
-        var local = !await WebFirewallRuleOkAsync(plan.Port);
+        var local = await WebFirewallRuleAsync(plan.Port) == WebRule.Missing;
         var address = $"https://{(local ? "localhost" : WebUiAddress())}:{plan.Port}";
         window.End(WebUiSetupStage.Start, T($"Running at {address}"));
         window.Succeed(T("The Web Management UI Is Ready"),
@@ -182,11 +182,13 @@ public sealed partial class MainForm
                 ShowWebUi(T("Stopped: its certificate could not be made."), Ore.Red);
                 return;
             }
-            var ruleMissing = !await WebFirewallRuleOkAsync(port);
-            if (ruleMissing && askFirewall)
+            // A rule from before that lets only the local network in still works: it is widened when the switch is turned on.
+            var rule = await WebFirewallRuleAsync(port);
+            var ruleMissing = rule == WebRule.Missing;
+            if (rule != WebRule.Right && askFirewall)
             {
                 var result = await FirewallRules.ApplyWebUiAsync(WebUiHost.ExePath, port);
-                if (result.Outcome == FirewallOutcome.Updated) { ruleMissing = false; _appLog.Info($"Web UI: firewall rule allows TCP {port} from the local network."); }
+                if (result.Outcome == FirewallOutcome.Updated) { ruleMissing = false; _appLog.Info($"Web UI: firewall rule allows TCP {port} from any address."); }
                 else if (result.Outcome == FirewallOutcome.Failed) _appLog.Warning($"Web UI: the firewall rule could not be made: {result.Error}");
             }
             _webLogId = _appLog.Begin("Web UI");
@@ -308,13 +310,20 @@ public sealed partial class MainForm
         }
     }
 
-    /// <summary>Whether the web UI's firewall rule is there and right for this port and program. Read without administrator rights.</summary>
-    private static async Task<bool> WebFirewallRuleOkAsync(int port)
+    private enum WebRule { Missing, LocalNetworkOnly, Right }
+
+    /// <summary>
+    /// Whether the web UI's firewall rule is there for this port and program, and whether it lets any address in (or, as it
+    /// was made before, only the local network). Read without administrator rights.
+    /// </summary>
+    private static async Task<WebRule> WebFirewallRuleAsync(int port)
     {
         var rules = await FirewallRules.QueryAsync(null);
-        return rules != null && rules.Any(r => r.Name == FirewallRules.WebUiRuleName && r.Enabled && r.Inbound && r.Allow
+        var rule = rules?.FirstOrDefault(r => r.Name == FirewallRules.WebUiRuleName && r.Enabled && r.Inbound && r.Allow
             && r.Protocol.Equals("TCP", StringComparison.OrdinalIgnoreCase) && FirewallRules.Covers(r.LocalPort, port)
             && string.Equals(r.Program, WebUiHost.ExePath, StringComparison.OrdinalIgnoreCase));
+        return rule == null ? WebRule.Missing
+            : string.Equals(rule.RemoteAddress, "Any", StringComparison.OrdinalIgnoreCase) ? WebRule.Right : WebRule.LocalNetworkOnly;
     }
 
     /// <summary>The web server listens on this PC only: its firewall rule is missing.</summary>

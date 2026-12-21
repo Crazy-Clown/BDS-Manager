@@ -88,7 +88,7 @@ internal sealed class WebUiSetupWindow : WizardWindow<WebUiSetupStage>
         _portStep.Show(port != null ? SetupState.Problem : SetupState.Ready, port ?? T($"Port {Port}"));
         _firewallStep.Show(SetupState.Ready, _ruleThere && Port == _rulePort
             ? T("The rule is there already")
-            : T($"One UAC prompt adds a rule: TCP port {Port}, for BDS Manager's web server, from your local network only"));
+            : T($"One UAC prompt adds a rule: TCP port {Port}, for BDS Manager's web server, from any address"));
         _startStep.Show(SetupState.Ready, T("Starts now, and whenever BDS Manager starts. It is checked from this PC."));
         ShowButton();
     }

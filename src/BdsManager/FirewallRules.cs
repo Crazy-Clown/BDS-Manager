@@ -10,7 +10,7 @@ public sealed record FirewallResult(FirewallOutcome Outcome, string? Error = nul
 
 /// <summary>One Windows Firewall rule, as read back from Windows.</summary>
 public sealed record FirewallRuleInfo(string Name, string? Group, bool Enabled, bool Inbound, bool Allow, string Protocol,
-    string LocalPort, string? Program, string? Interface = null)
+    string LocalPort, string? Program, string? Interface = null, string? RemoteAddress = null)
 {
     /// <summary>True if the rule counts on every adapter. Otherwise <see cref="Interface"/> has the names of those it is for, with | between them.</summary>
     public bool EveryAdapter => string.IsNullOrEmpty(Interface) || Interface.Equals("Any", StringComparison.OrdinalIgnoreCase);
@@ -112,7 +112,8 @@ public static class FirewallRules
 
     /// <summary>
     /// The script that makes the web UI's rule, or changes the one there is (its port, program and reach) in place:
-    /// it is never taken away and made again. Only TCP, only for the web server's program, only from the local network.
+    /// it is never taken away and made again. Only TCP and only for the web server's program, from any address (the web
+    /// server asks for a password; a router decides whether the internet reaches it).
     /// </summary>
     public static string BuildWebUiScript(string program, int port, string errorFile)
     {
@@ -123,11 +124,11 @@ public static class FirewallRules
         script.AppendLine("  if ($rule) {");
         script.AppendLine($"    $rule | Get-NetFirewallPortFilter | Set-NetFirewallPortFilter -Protocol TCP -LocalPort {port}");
         script.AppendLine($"    $rule | Get-NetFirewallApplicationFilter | Set-NetFirewallApplicationFilter -Program {Quote(program)}");
-        script.AppendLine("    $rule | Get-NetFirewallAddressFilter | Set-NetFirewallAddressFilter -RemoteAddress LocalSubnet");
+        script.AppendLine("    $rule | Get-NetFirewallAddressFilter | Set-NetFirewallAddressFilter -RemoteAddress Any");
         script.AppendLine("    $rule | Set-NetFirewallRule -Enabled True -Direction Inbound -Action Allow");
         script.AppendLine("  } else {");
         script.AppendLine($"    New-NetFirewallRule -DisplayName {Quote(WebUiRuleName)} -Group {Quote(GroupName)} -Direction Inbound -Action Allow " +
-                          $"-Protocol TCP -LocalPort {port} -Program {Quote(program)} -RemoteAddress LocalSubnet -Profile {AllProfiles} | Out-Null");
+                          $"-Protocol TCP -LocalPort {port} -Program {Quote(program)} -RemoteAddress Any -Profile {AllProfiles} | Out-Null");
         script.AppendLine("  }");
         script.AppendLine("  exit 0");
         script.AppendLine("} catch {");
@@ -199,12 +200,12 @@ public static class FirewallRules
         if (!string.IsNullOrEmpty(programPath))
             script.AppendLine($"$rules += Get-NetFirewallApplicationFilter -Program {Quote(programPath)} | Get-NetFirewallRule");
         script.AppendLine("$out = @($rules | Where-Object { $_ } | Sort-Object Name -Unique | ForEach-Object {");
-        script.AppendLine("  $pf = $_ | Get-NetFirewallPortFilter; $af = $_ | Get-NetFirewallApplicationFilter; $if = $_ | Get-NetFirewallInterfaceFilter");
+        script.AppendLine("  $pf = $_ | Get-NetFirewallPortFilter; $af = $_ | Get-NetFirewallApplicationFilter; $if = $_ | Get-NetFirewallInterfaceFilter; $ad = $_ | Get-NetFirewallAddressFilter");
         script.AppendLine("  [pscustomobject]@{ Name = [string]$_.DisplayName; Group = [string]$_.Group;");
         script.AppendLine("    Enabled = ([string]$_.Enabled -eq 'True'); Inbound = ([string]$_.Direction -eq 'Inbound');");
         script.AppendLine("    Allow = ([string]$_.Action -eq 'Allow'); Protocol = [string]$pf.Protocol;");
         script.AppendLine("    LocalPort = (@($pf.LocalPort) -join ','); Program = [string]$af.Program;");
-        script.AppendLine("    Interface = (@($if.InterfaceAlias) -join '|') }");
+        script.AppendLine("    Interface = (@($if.InterfaceAlias) -join '|'); RemoteAddress = (@($ad.RemoteAddress) -join ',') }");
         script.AppendLine("})");
         script.AppendLine("ConvertTo-Json -InputObject $out -Compress");
         return script.ToString();
