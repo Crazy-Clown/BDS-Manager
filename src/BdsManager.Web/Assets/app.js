@@ -53,6 +53,14 @@ function choose(name, quiet = false) {
   if (changed && !quiet) { sections = []; render(); listen(); }
 }
 
+// ─── The colour of the instance the pages show: the menu wears it (remembered, so a page opens in it at once) ───
+function showChosenColour(colour) {
+  if (!colour) return;
+  document.documentElement.style.setProperty("--chosen", colour);
+  try { localStorage.setItem("bdsm-chosen-colour", colour); } catch { /* only for this page */ }
+}
+try { const c = localStorage.getItem("bdsm-chosen-colour"); if (c) document.documentElement.style.setProperty("--chosen", c); } catch { /* none yet */ }
+
 // ─── Notices ───
 const notice = el("p", { class: "notice hidden", role: "status" });
 function say(text, tone = "") { // tone: "bad", "warn" or nothing
@@ -507,6 +515,7 @@ function render() {
   if (!connected) { bar.replaceChildren(); content.replaceChildren(el("p", { class: "notice" }, t("webui.waiting"))); return; }
   if (instances.length === 0) { bar.replaceChildren(); content.replaceChildren(el("p", { class: "notice" }, t("webui.no-instances"))); return; }
   if (!current()) choose(instances[0].name, true); // the remembered one is gone (deleted, renamed): the first one
+  showChosenColour(current().colour);
   // The Summary, Instances and Worlds pages are about all of them: no instance bar there.
   bar.replaceChildren(page === "instances" || page === "worlds" || page === "players" ? el("p", { class: "running-of" }, t("webui.running-of",
     { running: instances.filter((i) => i.running).length, total: instances.length })) : page === "summary" ? "" : instanceBar());
