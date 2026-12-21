@@ -24,6 +24,10 @@ internal static class Api
 
         api.MapGet("/instances", (Bridge bridge) => Results.Json(new { connected = bridge.Connected, instances = bridge.Instances }));
 
+        // What BDS Manager says, as it says it (server-sent events): "instances" whenever they change, and with ?console=name
+        // that instance's console: all of it first, then each new line. The browser reconnects by itself if it breaks.
+        api.MapGet("/events", Events);
+
         api.MapGet("/instances/{name}/console", (string name, Bridge bridge) =>
             bridge.Find(name) is null ? Results.NotFound() : Results.Json(new { lines = bridge.Console(name) }));
 
@@ -41,6 +45,46 @@ internal static class Api
             if (action is not (WebBridge.Start or WebBridge.Stop or WebBridge.Restart) || bridge.Find(name) is null) return Results.NotFound();
             return Answer(await bridge.AskAsync(User(context), action, name, ct: context.RequestAborted));
         });
+    }
+
+    private static readonly System.Text.Json.JsonSerializerOptions Json = new(System.Text.Json.JsonSerializerDefaults.Web);
+
+    private static async Task Events(HttpContext context, Bridge bridge, IHostApplicationLifetime lifetime, string? console)
+    {
+        context.Response.ContentType = "text/event-stream";
+        context.Response.Headers.CacheControl = "no-cache";
+        // What is to be sent, in its order; a browser that can't keep up loses the oldest lines, not the page.
+        var queue = System.Threading.Channels.Channel.CreateBounded<string>(
+            new System.Threading.Channels.BoundedChannelOptions(2000) { FullMode = System.Threading.Channels.BoundedChannelFullMode.DropOldest });
+        string Event(string name, object data) => $"event: {name}\ndata: {System.Text.Json.JsonSerializer.Serialize(data, Json)}\n\n";
+        void Instances() => queue.Writer.TryWrite(Event("instances", new { connected = bridge.Connected, instances = bridge.Instances }));
+        void Line(string instance, string line)
+        {
+            if (console != null && string.Equals(instance, console, StringComparison.OrdinalIgnoreCase))
+                queue.Writer.TryWrite(Event("console", new { lines = new[] { line } }));
+        }
+        bridge.InstancesChanged += Instances;
+        bridge.ConsoleLine += Line;
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted, lifetime.ApplicationStopping);
+        try
+        {
+            Instances();
+            if (console != null) queue.Writer.TryWrite(Event("console", new { lines = bridge.Console(console), reset = true }));
+            while (!stop.IsCancellationRequested)
+            {
+                var waiting = queue.Reader.WaitToReadAsync(stop.Token).AsTask();
+                if (await Task.WhenAny(waiting, Task.Delay(TimeSpan.FromSeconds(25), stop.Token)) != waiting)
+                    await context.Response.WriteAsync(": still here\n\n", stop.Token); // keeps proxies and phones from closing it
+                while (queue.Reader.TryRead(out var next)) await context.Response.WriteAsync(next, stop.Token);
+                await context.Response.Body.FlushAsync(stop.Token);
+            }
+        }
+        catch (OperationCanceledException) { } // the page was closed, or the web server stops
+        finally
+        {
+            bridge.InstancesChanged -= Instances;
+            bridge.ConsoleLine -= Line;
+        }
     }
 
     private static string User(HttpContext context) => context.User.Identity?.Name ?? "";

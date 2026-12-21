@@ -1,0 +1,94 @@
+/* The Ore look of BDS Manager in a browser. The colours are those of the theme chosen in BDS Manager (theme.css, sent by
+   BDS Manager as custom properties); the pixel fonts are BDS Manager's own. Boxes have a lip underneath, or flat edges in
+   the Java themes (body.flat). Phones get one column, bigger buttons and the command box at the bottom. */
+
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0; min-height: 100vh; background: var(--page); color: var(--text);
+  font: 15px/1.4 system-ui, "Segoe UI", sans-serif;
+}
+a { color: inherit; }
+.pixel, h1, h2, .btn, .state, dt { font-family: "BDS Pixel", system-ui, sans-serif; font-weight: normal; }
+
+/* The bar at the top, like BDS Manager's header. */
+.top {
+  display: flex; align-items: center; gap: 12px; padding: 8px 16px;
+  background: var(--header); color: var(--header-ink); border-bottom: 4px solid var(--header-lip);
+  position: sticky; top: 0; z-index: 2;
+}
+.brand { font-family: "BDS Hero", "BDS Pixel", sans-serif; font-size: 30px; line-height: 1; text-decoration: none; margin-right: auto; }
+.who { font-size: 13px; opacity: .8; }
+.top form { margin: 0; }
+
+main { padding: 16px; max-width: 1200px; margin: 0 auto; }
+.title { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin: 4px 0 14px; }
+h1 { margin: 0; font-size: 24px; }
+.back { font-size: 14px; color: var(--muted); }
+
+/* Notices: the connection to BDS Manager, an answer that something didn't work. */
+.notice { margin: 0 0 14px; padding: 10px 12px; border: 2px solid var(--outline); background: var(--panel); color: var(--muted); }
+.notice.bad { color: var(--red); border-color: var(--red); }
+.hidden { display: none !important; }
+
+/* The cards of the instances, as on the Server page. */
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 14px; }
+.card {
+  background: var(--panel); border: 2px solid var(--outline); border-top: 6px solid var(--accent, var(--panel-light));
+  box-shadow: inset 0 -4px 0 var(--panel-dark); padding: 12px 14px 16px; display: flex; flex-direction: column; gap: 10px;
+}
+body.flat .card { box-shadow: inset 2px 2px 0 var(--panel-light), inset -2px -2px 0 var(--panel-dark); }
+.card-head { display: flex; align-items: center; gap: 10px; }
+.swatch { width: 14px; height: 14px; background: var(--accent); border: 2px solid var(--outline); flex: none; }
+.card h2 { margin: 0; font-size: 19px; overflow-wrap: anywhere; }
+.state { margin-left: auto; font-size: 14px; color: var(--muted); text-align: right; }
+.state.on { color: var(--green); }
+.state.busy { color: var(--orange); }
+dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; font-size: 14px; }
+dt { color: var(--muted); font-size: 13px; }
+dd { margin: 0; overflow-wrap: anywhere; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 2px; }
+
+/* Buttons: face, a lighter edge at the top, the lip underneath. */
+.btn {
+  --face: var(--btn-grey-face); --light: var(--btn-grey-light); --lip: var(--btn-grey-lip); --ink: var(--btn-grey-ink);
+  --hover: var(--btn-grey-hover-face);
+  appearance: none; display: inline-flex; align-items: center; justify-content: center; min-height: 40px; padding: 6px 16px 10px;
+  font-size: 16px; text-decoration: none; cursor: pointer; color: var(--ink); background: var(--face);
+  border: 2px solid var(--outline); box-shadow: inset 0 2px 0 var(--light), inset 0 -4px 0 var(--lip);
+}
+body.flat .btn { padding: 8px 16px; box-shadow: inset 2px 2px 0 var(--light), inset -2px -2px 0 var(--lip); }
+.btn:hover:not(:disabled) { background: var(--hover); }
+.btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.btn.green { --face: var(--btn-green-face); --light: var(--btn-green-light); --lip: var(--btn-green-lip); --ink: var(--btn-green-ink); --hover: var(--btn-green-hover-face); }
+.btn.red { --face: var(--btn-red-face); --light: var(--btn-red-light); --lip: var(--btn-red-lip); --ink: var(--btn-red-ink); --hover: var(--btn-red-hover-face); }
+.btn:disabled { cursor: default; --face: var(--btn-off-face); --light: var(--btn-off-light); --lip: var(--btn-off-lip); --ink: var(--btn-off-ink); }
+.btn.small { min-height: 32px; padding: 3px 10px 7px; font-size: 14px; }
+body.flat .btn.small { padding: 5px 10px; }
+
+/* The console page: the card on top, the console, the command box. */
+.console-page { display: flex; flex-direction: column; gap: 12px; }
+#log {
+  margin: 0; height: 60vh; min-height: 240px; overflow-y: auto; padding: 10px 12px;
+  background: var(--field-shade); color: var(--text); border: 2px solid var(--outline);
+  font: 13px/1.45 ui-monospace, "Cascadia Mono", Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.command { display: flex; gap: 8px; }
+.command input {
+  flex: 1; min-width: 0; font: inherit; padding: 10px; color: var(--text); background: var(--page);
+  border: 2px solid var(--outline); box-shadow: inset 0 3px 0 var(--field-shade);
+}
+.command input:focus { outline: 2px solid var(--focus); outline-offset: 1px; }
+
+@media (max-width: 640px) {
+  .top { padding: 6px 12px; }
+  .brand { font-size: 26px; }
+  .who { display: none; }
+  main { padding: 12px; }
+  .cards { grid-template-columns: 1fr; }
+  .btn { min-height: 44px; font-size: 17px; flex: 1 1 auto; }
+  #log { height: calc(100vh - 330px); font-size: 12px; }
+  /* The command box stays at the bottom of the screen, above the phone's keyboard. */
+  .command { position: sticky; bottom: 0; padding: 8px 0; background: var(--page); }
+  .command .btn { flex: none; } /* the box gets the room, not the button */
+}

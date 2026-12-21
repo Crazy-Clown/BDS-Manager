@@ -27,7 +27,7 @@ public sealed partial class MainForm
     /// <summary>The web server has just started: everything it needs to show, from the start.</summary>
     private void WebServerStarted()
     {
-        _webInstancesSent = null;
+        _webInstancesSent = _webSettingsSent = null;
         SendWebInstances();
         foreach (var instance in AllInstances)
         {
@@ -40,13 +40,48 @@ public sealed partial class MainForm
     private void WebServerStopped()
     {
         _webStatusTimer.Stop();
-        _webInstancesSent = null;
+        _webInstancesSent = _webSettingsSent = null;
+    }
+
+    private string? _webSettingsSent;
+
+    /// <summary>The theme and the language, sent when they changed since the last time (looked at with the instances).</summary>
+    private void SendWebSettings()
+    {
+        var message = WebSettingsOf(Ore.Theme, Lang.Current);
+        var encoded = WebBridge.Encode(message);
+        if (encoded == _webSettingsSent) return;
+        if (_webUi.Send(message)) _webSettingsSent = encoded;
+    }
+
+    /// <summary>The theme's colours as CSS custom properties, its pixel font and the language, for the web pages.</summary>
+    internal static WebMessage WebSettingsOf(OreTheme theme, string language)
+    {
+        static string C(Color c) => $"#{c.R:x2}{c.G:x2}{c.B:x2}";
+        var css = new System.Text.StringBuilder(":root {");
+        void Add(string name, Color colour) => css.Append($" --{name}: {C(colour)};");
+        void Skin(string name, Ore.Skin skin)
+        {
+            Add(name + "-face", skin.Face); Add(name + "-light", skin.Light); Add(name + "-lip", skin.Lip); Add(name + "-ink", skin.Ink);
+        }
+        Add("outline", theme.Outline); Add("page", theme.Page); Add("page-light", theme.PageLight); Add("panel", theme.Panel);
+        Add("panel-hover", theme.PanelHover); Add("panel-light", theme.PanelLight); Add("panel-dark", theme.PanelDark);
+        Add("field-shade", theme.FieldShade); Add("header", theme.Header); Add("header-lip", theme.HeaderLip); Add("header-ink", theme.HeaderInk);
+        Add("row", theme.Row); Add("text", theme.Text); Add("muted", theme.Muted); Add("faint", theme.Faint); Add("focus", theme.Focus);
+        Add("green", theme.Green); Add("orange", theme.Orange); Add("red", theme.Red); Add("blue", theme.Blue);
+        Skin("btn-green", theme.GreenSkin); Skin("btn-green-hover", theme.GreenHover);
+        Skin("btn-grey", theme.GreySkin); Skin("btn-grey-hover", theme.GreyHover);
+        Skin("btn-red", theme.RedSkin); Skin("btn-red-hover", theme.RedHover);
+        Skin("btn-off", theme.OffSkin);
+        css.Append($" color-scheme: {(theme.Dark ? "dark" : "light")}; }}");
+        return new WebMessage(WebMessage.Settings) { Css = css.ToString(), Language = language, Font = theme.OwnFont ?? "PixelifySans.ttf", Flat = theme.Flat };
     }
 
     /// <summary>The instances as the cards show them, sent when something changed since the last time.</summary>
     private void SendWebInstances()
     {
         if (!_webUi.Running || _exiting || IsDisposed) return;
+        SendWebSettings();
         var list = AllInfo.Select(WebInstanceOf).ToList();
         var message = new WebMessage(WebMessage.Instances) { List = list };
         var encoded = WebBridge.Encode(message);

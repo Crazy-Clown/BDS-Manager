@@ -32,4 +32,10 @@
     <Compile Include="..\BdsManager\WebBridge.cs" Link="Shared\WebBridge.cs" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- The stylesheet and script of the pages, and BDS Manager's pixel fonts with their licences (SIL Open Font License). -->
+    <EmbeddedResource Include="Assets\*" LogicalName="BdsManager.Web.Assets.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="..\BdsManager\Fonts\*" LogicalName="BdsManager.Web.Assets.fonts.%(Filename)%(Extension)" Link="Assets\fonts\%(Filename)%(Extension)" />
+  </ItemGroup>
+
 </Project>

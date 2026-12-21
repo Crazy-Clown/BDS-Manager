@@ -10,7 +10,8 @@ namespace BdsManager;
 // PC can connect to it. Each message is one line, "bdsm " and JSON; the other lines are what they were before (the
 // certificate's password first, "certificate <password>" for a renewal, and the web server's log).
 //
-//   BDS Manager → web server   instances  every instance and what it is doing, whenever that changes
+//   BDS Manager → web server   settings   the theme (as CSS colours), its font and the language, whenever they change
+//                              instances  every instance and what it is doing, whenever that changes
 //                              console    new lines of an instance's console (Reset: these are all of them, from the start)
 //                              reply      the answer to a request
 //   web server → BDS Manager   request    start, stop, restart or a console command, for an instance, by a signed-in account
@@ -25,7 +26,19 @@ public sealed record WebInstance(string Name, string Colour, string State, bool 
 /// <summary>One message between BDS Manager and its web server. <see cref="Type"/> says which fields are used.</summary>
 public sealed record WebMessage(string Type)
 {
-    public const string Instances = "instances", Console = "console", Reply = "reply", Request = "request";
+    public const string Instances = "instances", Console = "console", Reply = "reply", Request = "request", Settings = "settings";
+
+    /// <summary>settings: the colours of BDS Manager's theme, as CSS custom properties (":root { --page: #313233; … }").</summary>
+    public string? Css { get; init; }
+
+    /// <summary>settings: the language chosen in BDS Manager: the name of its file in Data\languages, without .json ("german").</summary>
+    public string? Language { get; init; }
+
+    /// <summary>settings: the font file of the theme's pixel texts, from BDS Manager's Fonts ("PixelifySans.ttf", "Monocraft.ttf").</summary>
+    public string? Font { get; init; }
+
+    /// <summary>settings: the theme draws flat boxes (the Java themes), not boxes with a lip underneath.</summary>
+    public bool Flat { get; init; }
 
     /// <summary>instances: all of them, in the order of the list in BDS Manager.</summary>
     public IReadOnlyList<WebInstance>? List { get; init; }

@@ -60,6 +60,8 @@ if (OperatingSystem.IsWindows()) keys.ProtectKeysWithDpapi();
 SignIn.AddServices(builder.Services, folder);
 // The channel to BDS Manager: requests go out on standard output, as "bdsm …" lines between the log lines.
 builder.Services.AddSingleton(services => new Bridge(Console.Out, services.GetRequiredService<ILogger<Bridge>>()));
+// The texts of the pages: the language files of BDS Manager, in Data\languages beside this server's folder.
+builder.Services.AddSingleton(new WebText(WebText.FolderBeside(folder)));
 
 var app = builder.Build();
 app.Use(async (context, next) =>
@@ -80,6 +82,7 @@ app.UseAuthorization();
 SignIn.Map(app);
 Pages.Map(app);
 Api.Map(app);
+Assets.Map(app);
 app.Lifetime.ApplicationStarted.Register(() => app.Logger.LogInformation("Listening on port {Port} ({Reach}), version {Version}.",
     options.Port, options.LocalOnly ? "this PC only" : "the local network", Pages.Version));
 

@@ -30,6 +30,12 @@ internal sealed class Bridge(TextWriter toBdsManager, ILogger<Bridge> log)
     /// <summary>The instances changed.</summary>
     public event Action? InstancesChanged;
 
+    /// <summary>The theme or the language changed.</summary>
+    public event Action? SettingsChanged;
+
+    /// <summary>The last "settings" message: the theme as CSS, its font, the language. Null until BDS Manager sent one.</summary>
+    public WebMessage? Settings { get; private set; }
+
     public IReadOnlyList<WebInstance> Instances { get { lock (_lock) return _instances; } }
 
     public WebInstance? Find(string name) => Instances.FirstOrDefault(i => string.Equals(i.Name, name, StringComparison.OrdinalIgnoreCase));
@@ -64,6 +70,10 @@ internal sealed class Bridge(TextWriter toBdsManager, ILogger<Bridge> log)
                     if (lines.Count > ConsoleLines) lines.RemoveRange(0, lines.Count - ConsoleLines);
                 }
                 foreach (var line in message.Lines ?? []) ConsoleLine?.Invoke(instance, line);
+                break;
+            case WebMessage.Settings:
+                lock (_lock) Settings = message;
+                SettingsChanged?.Invoke();
                 break;
             case WebMessage.Reply:
                 if (_waiting.TryRemove(message.Id, out var waiting)) waiting.TrySetResult(message);
