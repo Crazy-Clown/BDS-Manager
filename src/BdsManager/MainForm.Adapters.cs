@@ -83,7 +83,7 @@ public sealed partial class MainForm
         };
         _adapterTimer.Start();
         WatchAdapters();
-        Shown += async (_, _) => await ReadAdaptersAsync(); // the Server page shows the address
+        Shown += async (_, _) => await TimeStartupAsync("reading the network adapters", ReadAdaptersAsync); // the Server page shows the address
         _tabs.SelectedIndexChanged += async (_, _) => { if (_tabs.SelectedTab == _networkTab) await ReadAdaptersAsync(); };
         Disposed += (_, _) =>
         {

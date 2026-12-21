@@ -145,7 +145,7 @@ public sealed partial class MainForm
             _networkChangeTimer.Stop();
             await CheckChosenAdaptersAsync();
         };
-        Shown += async (_, _) => await CheckChosenAdaptersAsync(); // an address may have changed while BDS Manager was closed
+        Shown += async (_, _) => await TimeStartupAsync("checking the chosen adapters", CheckChosenAdaptersAsync); // an address may have changed while BDS Manager was closed
         Disposed += (_, _) =>
         {
             NetworkChange.NetworkAddressChanged -= changed;

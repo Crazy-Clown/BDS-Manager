@@ -71,6 +71,7 @@ public sealed partial class MainForm : OreForm
     {
         _activityLog.DaysToKeep = _appLog.DaysToKeep = _settings.LogDays;
         _appLog.Start();
+        NoteStartup("making the window");
         if (startMinimized) _appLog.Info("Started with Windows");
         if (updated) _appLog.Info("Started after updating BDS Manager");
         var instancesLog = LoadInstances();
@@ -140,12 +141,13 @@ public sealed partial class MainForm : OreForm
         {
             startupCheck.Stop();
             startupCheck.Dispose();
+            WatchStartup(); // in the tray, the window is never shown: watched from here
             _ = AutoCheckAppUpdateAsync(); // in the background: it never opens a window
             if (startServer) StartAfterLaunch();
             else if (!modeFirst) StartOnLaunch();
             _runningNoted = true; // the servers that ran last time have been looked at: from now on, what runs is noted
-            _ = ForAsync(null, () => KeepPublicIpsAsync(force: true)); // quick and silent
-            _ = ForAsync(null, StartWebUiAtLaunchAsync); // with the Web Management UI switched on
+            _ = TimeStartupAsync("the public address", () => ForAsync(null, () => KeepPublicIpsAsync(force: true))); // quick and silent
+            _ = TimeStartupAsync("starting the web UI", () => ForAsync(null, StartWebUiAtLaunchAsync)); // with the Web Management UI switched on
             // The first start, or the first one of a version with modes: Single-Instance or Multi-Instance Mode, before anything else is asked.
             // Also whenever there is no instance at all, whatever mode was chosen before: the mode comes first, then the welcome.
             if ((_main.Mode == null || AllInstances.Count == 0) && (Visible || ServerNeedsSetup))
@@ -160,10 +162,12 @@ public sealed partial class MainForm : OreForm
                 await OfferSetupAtStartupAsync();
                 return; // just set up or opened, so its updates are checked already
             }
-            await CheckAllAtStartupAsync();
-            await ForAsync(null, LookUpReleasesAsync);
+            await TimeStartupAsync("the checks of the instances", CheckAllAtStartupAsync);
+            await TimeStartupAsync("looking up releases", () => ForAsync(null, LookUpReleasesAsync));
+            NoteStartup("the checks at start-up are done");
         };
         startupCheck.Start();
+        NoteStartup("the window is made");
         PreloadAbout();
         _checkTimer.Interval = (int)AutoCheckTimerTick.TotalMilliseconds;
         _checkTimer.Tick += (_, _) =>
@@ -481,6 +485,8 @@ public sealed partial class MainForm : OreForm
     protected override void OnShown(EventArgs e)
     {
         base.OnShown(e);
+        NoteStartup("the window is on screen");
+        WatchStartup();
         // Focusing the first button scrolled the page before it had its final size: begin at the top.
         BeginInvoke(() => { if (_tabs.SelectedTab is { } page) page.AutoScrollPosition = Point.Empty; });
     }
