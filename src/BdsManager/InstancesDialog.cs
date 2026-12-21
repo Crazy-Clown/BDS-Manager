@@ -28,7 +28,7 @@ internal sealed record InstanceRow(string Name, string Folder, bool Preview, str
 /// </summary>
 internal sealed class InstancesDialog : OreForm
 {
-    public enum Choice { None, Open, New, Locate, Rename, Duplicate, Delete, Network, Worlds }
+    public enum Choice { None, Open, New, Locate, Rename, Duplicate, Delete, Network, Worlds, Import }
 
     private readonly OreListView _list = new() { MultiSelect = false, ShortenLast = true, MinimumSize = new Size(0, 140), ColourOf = item => ((InstanceRow)item.Tag!).Colour };
     private readonly OreComboBox _search;
@@ -165,9 +165,9 @@ internal sealed class InstancesDialog : OreForm
         BuildMenu();
         _list.ContextMenuStrip = _menu;
         // Only Manage Instances is on the Server page; Open Instance is for when there is no server to show.
-        // In Manage Instances, Open Instance looks for a server on the disk: the ones in the list are chosen on the Server page, or with a double-click.
-        var find = new OreButton { Text = T("Open Instance…"), AutoSize = true, Kind = ButtonKind.Caution, AccessibleDescription = T("Choose the program of a server that isn't in the list") };
-        find.Click += (_, _) => BrowseExe();
+        // In Manage Instances, Import Instance takes in a server from the disk: linked where it is, or copied into the instances folder.
+        var find = new OreButton { Text = T("Import Instance…"), AutoSize = true, Kind = ButtonKind.Caution, AccessibleDescription = T("Choose the program of a server to link to BDS Manager or copy into it") };
+        find.Click += (_, _) => Finish(Choice.Import, "");
         var refresh = new OreButton { Text = T("Refresh Instances"), AutoSize = true, AccessibleDescription = T("Take the instances whose server is missing off the list, and find new ones") };
         refresh.Click += (_, _) => RefreshList();
         var browse = new OreButton { Text = T("Browse Folder…"), AutoSize = true, AccessibleDescription = T("Choose the folder of a server that isn't in the list") };
@@ -489,7 +489,7 @@ internal sealed class InstancesDialog : OreForm
         var change = new ToolStripSeparator();
         var delete = new ToolStripMenuItem(T("Delete…"), null, (_, _) => DeleteSelected());
         var create = new ToolStripMenuItem(T("New Instance…"), null, (_, _) => Finish(Choice.New, ""));
-        var find = new ToolStripMenuItem(T("Open Instance…"), null, (_, _) => BrowseExe()); // one that isn't in the list
+        var find = new ToolStripMenuItem(_manage ? T("Import Instance…") : T("Open Instance…"), null, (_, _) => { if (_manage) Finish(Choice.Import, ""); else BrowseExe(); }); // one that isn't in the list
         var line = new ToolStripSeparator();
         _menu.Items.AddRange([open, start, stop, running, locate, show, copy, change, rename, labels, network, worlds, duplicate, delete, line, create, find]);
         var clicked = false; // otherwise it was opened with the menu key, for the selected instance

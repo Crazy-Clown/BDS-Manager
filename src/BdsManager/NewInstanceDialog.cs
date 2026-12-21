@@ -39,9 +39,10 @@ internal sealed class NewInstanceDialog : OreForm
     /// <param name="current">The name of the instance that is open, if any.</param>
     /// <param name="forWorld">A world of Minecraft Preview that is to be imported into the new instance: then it has to be a Preview server.</param>
     /// <param name="copy">The instance to duplicate, instead of installing a new server.</param>
+    /// <param name="importFrom">With <paramref name="copy"/>: the folder of a server from elsewhere that is imported (copied) as a new instance.</param>
     /// <param name="interfaces">The network interfaces to choose from, the default one first. A copy keeps the one of its original.</param>
     public NewInstanceDialog(IReadOnlyCollection<Instance> all, string instancesFolder, Icon icon, string? current, string? forWorld = null, CopySource? copy = null,
-        IReadOnlyList<InterfaceChoice>? interfaces = null)
+        IReadOnlyList<InterfaceChoice>? interfaces = null, string? importFrom = null)
     {
         _interfaces = interfaces ?? [];
         _copy = copy;
@@ -50,7 +51,7 @@ internal sealed class NewInstanceDialog : OreForm
         SuspendLayout();
         AutoScaleDimensions = new SizeF(96F, 96F);
         AutoScaleMode = AutoScaleMode.Dpi;
-        Text = copy == null ? T("New Instance") : T("Duplicate Instance");
+        Text = copy == null ? T("New Instance") : importFrom != null ? T("Import Instance") : T("Duplicate Instance");
         Icon = icon;
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = MinimizeBox = ShowInTaskbar = false;
@@ -58,7 +59,9 @@ internal sealed class NewInstanceDialog : OreForm
         AutoSize = true;
         AutoSizeMode = AutoSizeMode.GrowAndShrink;
 
-        _name.Text = copy == null ? Instances.SuggestName(all, instancesFolder) : Instances.SuggestCopyName(all, copy.Name, instancesFolder);
+        _name.Text = copy == null ? Instances.SuggestName(all, instancesFolder)
+            : importFrom != null ? Instances.SuggestImportName(all, copy.Name, instancesFolder)
+            : Instances.SuggestCopyName(all, copy.Name, instancesFolder);
         _preview.Checked = forWorld != null;
         _release.Checked = forWorld == null;
         _release.Enabled = forWorld == null;
@@ -81,7 +84,13 @@ internal sealed class NewInstanceDialog : OreForm
             stack.Controls.Add(Section(T("Network interface"), _interface, _effect));
         }
         stack.Controls.Add(copy == null ? Section(T("Installed in this folder"), _path, change) : Section(T("Copied to this folder"), _path, change, _size));
-        if (copy is { Name: var original })
+        if (importFrom != null)
+        {
+            _create.Text = T("Import Instance");
+            var source = importFrom;
+            stack.Controls.Add(Note(T($"The server in {source} is copied here with its worlds, add-ons and settings. The original folder stays as it is."), new Padding(6, 6, 3, 0)));
+        }
+        else if (copy is { Name: var original })
         {
             _create.Text = T("Duplicate Instance");
             stack.Controls.Add(Note(T($"\"{original}\" is copied with its server files, worlds, add-ons and settings. Its backups and player history are not copied, and neither is a Discord webhook of its own.") +

@@ -257,9 +257,9 @@ public sealed partial class MainForm
     }
 
     /// <summary>Opens another instance. Servers that run keep running. False if the user changed their mind or it can't be opened now.</summary>
-    private async Task<bool> SwitchInstanceAsync(string folder)
+    private async Task<bool> SwitchInstanceAsync(string folder, string? name = null)
     {
-        if (!SwitchInstance(folder)) return false;
+        if (!SwitchInstance(folder, name)) return false;
         await OfferFirewallForInstanceAsync(); // one without a server gets its rules when it is set up
         return true;
     }
@@ -267,7 +267,7 @@ public sealed partial class MainForm
     /// <summary>True while something goes on in the window that another instance can't be opened for. A backup goes on by itself.</summary>
     private bool OpenBlocked => Open.Busy && Open.Backup == null || Open.StartChecking || _none.Busy;
 
-    private bool SwitchInstance(string folder)
+    private bool SwitchInstance(string folder, string? name = null)
     {
         if (OpenBlocked)
         {
@@ -275,7 +275,7 @@ public sealed partial class MainForm
             return false;
         }
         if (!ConfirmPlayerChanges()) return false;
-        try { UseServerFolder(folder); }
+        try { UseServerFolder(folder, name); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             Log($"The instance in {folder} could not be opened: {ex.Message}");
@@ -646,6 +646,10 @@ public sealed partial class MainForm
                     if (_exiting || IsDisposed || Application.OpenForms.OfType<InstancesDialog>().Any()) return null; // opened again meanwhile
                     select = _main.CurrentInstance?.Folder;
                     continue;
+                case InstancesDialog.Choice.Import:
+                    // From Manage Instances: the window is there again afterwards, with the imported one selected.
+                    if (await ImportServerAsync() is { } imported) select = imported;
+                    continue;
                 case InstancesDialog.Choice.Locate:
                     if (Instances.Find(AllInstances, folder) is { } missing)
                     {
@@ -865,6 +869,126 @@ public sealed partial class MainForm
             if (restart && !_server.IsRunning) StartServer(interactive: false);
             if (problem != null) Error(T($"The instance \"{name}\" could not be duplicated.\n\n{problem}"));
         }
+    }
+
+    // ───────────────────────────── Import Instance ─────────────────────────────
+
+    /// <summary>
+    /// Import existing Server to BDS Manager: the user picks the bedrock_server.exe of a server on this PC, which is then
+    /// linked where it is, or copied into the instances folder as a new instance (the original stays as it is). A copy of it
+    /// that runs outside BDS Manager is stopped first, if the user agrees. Returns the folder of the instance that was opened.
+    /// </summary>
+    private async Task<string?> ImportServerAsync()
+    {
+        if (OpenBlocked || _busy || _startChecking)
+        {
+            Info(T("Please wait for the current task to finish."));
+            return null;
+        }
+        string folder;
+        using (var dialog = new OpenFileDialog
+               {
+                   Title = T("Import existing Server to BDS Manager"),
+                   Filter = T("Bedrock Dedicated Server|bedrock_server.exe"),
+                   CheckFileExists = true,
+               })
+        {
+            if (dialog.ShowDialog(this) != DialogResult.OK) return null;
+            folder = Instances.Full(Path.GetDirectoryName(dialog.FileName)!);
+        }
+        if (Instances.Find(EveryInstance, folder) is { } known)
+        {
+            var name = known.Name;
+            Info(T($"This server is already the instance \"{name}\"."));
+            await OpenInstanceAsync(folder);
+            return folder;
+        }
+
+        // One in the instances folder is in BDS Manager's own place already: it is only linked.
+        var copy = false;
+        if (!Instances.Inside(folder, AppSettings.InstancesDirectory))
+        {
+            var link = new TaskDialogButton(T("Link It Where It Is")) { Tag = ButtonKind.Primary };
+            var copyIt = new TaskDialogButton(T("Copy It into BDS Manager")) { Tag = ButtonKind.Primary };
+            var page = new TaskDialogPage
+            {
+                Heading = T("Import existing Server to BDS Manager"),
+                Text = T($"{folder}\n\nLink it: the server stays in this folder, and BDS Manager runs it from there.\n\nCopy it: its files, worlds, add-ons and settings are copied into BDS Manager's instances folder as a new instance. The original folder stays as it is."),
+                Icon = TaskDialogIcon.Information,
+                Buttons = { link, copyIt, new TaskDialogButton(T("Cancel")) },
+                DefaultButton = link,
+                AllowCancel = true,
+            };
+            var answer = Prompt.Show(this, page);
+            if (answer != link && answer != copyIt) return null;
+            copy = answer == copyIt;
+        }
+
+        // Running outside BDS Manager: stopped first (asked), whether it is linked or copied.
+        if (!await StopExternalServersAsync(folder, forInstall: false)) return null;
+        if (!copy)
+        {
+            Log($"Importing the server in {folder}: linked where it is.");
+            await OpenInstanceAsync(folder);
+            return Instances.Find(EveryInstance, folder) != null ? folder : null;
+        }
+        return await CopyServerInAsync(folder);
+    }
+
+    /// <summary>Import Instance, by copying: the name and place of the new instance, then the copy, then it is opened.</summary>
+    private async Task<string?> CopyServerInAsync(string from)
+    {
+        string? problem = null;
+        if (FilesToDelete(from) is not { } parts)
+        {
+            problem = T($"The server can't be copied, because its folder isn't only a server folder:\n{from}\n\nLink it where it is instead.");
+            Error(T($"The server could not be imported.\n\n{problem}"));
+            return null;
+        }
+        string target, name;
+        using (var dialog = InstanceMark.OnTopOf(new NewInstanceDialog(EveryInstance, AppSettings.InstancesDirectory, _appIcon, null,
+                   copy: new CopySource(Path.GetFileName(from), false, stop => InstanceCopy.PlanFor(from, parts, stop).Size), importFrom: from), null, OreIcons.Instances))
+        {
+            if (dialog.ShowDialog(this) != DialogResult.OK) return null;
+            (target, name) = (dialog.Folder, dialog.InstanceName);
+        }
+
+        using var cancel = new CancellationTokenSource();
+        BackupProgressForm? window = null;
+        var copied = false;
+        SetBusy(true, "Import instance");
+        try
+        {
+            SetStatus(T($"Importing \"{name}\""), marquee: true);
+            var size = await Task.Run(() => InstanceCopy.PlanFor(from, parts).Size);
+            BackupTransfer.CheckSpace(target, size);
+            var copyName = name;
+            window = new BackupProgressForm(T($"Importing \"{name}\""), T("Preparing the copy…"), T($"The copy is called \"{copyName}\"."), _appIcon, cancel.Cancel);
+            window.Show(this);
+            await Task.Run(() => InstanceCopy.Copy(InstanceCopy.PlanFor(from, parts, cancel.Token), target, window, cancel.Token));
+            Log($"Imported the server in {from} as the instance \"{name}\" in {target} ({SystemSummary.FormatBytes(size)}).");
+            copied = true;
+        }
+        catch (OperationCanceledException)
+        {
+            Log($"Importing the server in {from} was cancelled. Nothing of the copy was kept.");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Log($"Importing the server in {from} failed: {ex.Message}");
+            problem = ex.Message;
+        }
+        finally
+        {
+            window?.Finish();
+            SetStatus(T("Idle"));
+            SetBusy(false);
+        }
+        if (problem != null) Error(T($"The server could not be imported.\n\n{problem}"));
+        if (!copied) return null;
+        if (await SwitchInstanceAsync(target, name)) await CheckOpenedInstanceAsync();
+        ShowInstanceList();
+        return target;
     }
 
     // ───────────────────────────── Deleting ─────────────────────────────

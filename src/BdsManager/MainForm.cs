@@ -461,7 +461,7 @@ public sealed partial class MainForm : OreForm
 
     private void WireEvents()
     {
-        // Before the first instance, the welcome again: New Instance, Link existing Bedrock Server to BDS Manager, or Later.
+        // Before the first instance, the welcome again: New Instance, Import existing Server to BDS Manager, or Later.
         _newInstanceButton.Click += async (_, _) => await (AllInstances.Count == 0 ? WelcomeAsync() : NewInstanceAsync());
         _manageInstancesButton.Click += async (_, _) => await ManageInstancesAsync();
         _refreshInstancesButton.Click += (_, _) => For(null, ForgetMissingInstances);
@@ -1244,7 +1244,8 @@ public sealed partial class MainForm : OreForm
     }
 
     /// <summary>Stops the servers using the folder that BDS Manager didn't start, after asking.</summary>
-    private async Task<bool> StopExternalServersAsync(string serverDir)
+    /// <param name="forInstall">Whether it is stopped for an install (as the question then says), or for something else, such as an import.</param>
+    private async Task<bool> StopExternalServersAsync(string serverDir, bool forInstall = true)
     {
         foreach (var (process, locationKnown) in _server.FindExternalServers(serverDir))
         {
@@ -1267,9 +1268,9 @@ public sealed partial class MainForm : OreForm
                 ? T($"The server (process {process.Id}) did not stop within {StopTimeout.TotalSeconds:N0} seconds.")
                 : T($"BDS Manager could not send the stop command to process {process.Id}. " +
                     $"It may be running as administrator or as a service.");
-            if (Ask(problem +
-                    T("\n\nForce it to close? Anything not yet saved may be lost.\n\n" +
-                                "Choose No to cancel the install and stop the server yourself."), MessageBoxIcon.Warning) != DialogResult.Yes)
+            if (Ask(problem + "\n\n" + (forInstall
+                    ? T("Force it to close? Anything not yet saved may be lost.\n\nChoose No to cancel the install and stop the server yourself.")
+                    : T("Force it to close? Anything not yet saved may be lost.\n\nChoose No to cancel and stop the server yourself.")), MessageBoxIcon.Warning) != DialogResult.Yes)
                 return false;
 
             try

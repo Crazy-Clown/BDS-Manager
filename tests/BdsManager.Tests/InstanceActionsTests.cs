@@ -216,7 +216,7 @@ public sealed class InstanceActionsTests : IDisposable
         Assert.Equal(manage, All(window).Any(c => c.Text == "Duplicate…"));
         var menu = list.ContextMenuStrip!.Items.Cast<ToolStripItem>().Select(i => i.Text).ToList();
         Assert.Contains("Rename…", menu);
-        Assert.Equal(["New Instance…", "Open Instance…"], menu.TakeLast(2)); // the two for the empty area
+        Assert.Equal(["New Instance…", manage ? "Import Instance…" : "Open Instance…"], menu.TakeLast(2)); // the two for the empty area
     });
 
     [Fact]
@@ -292,7 +292,7 @@ public sealed class InstanceActionsTests : IDisposable
         const System.Reflection.BindingFlags hidden = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
         typeof(Control).GetMethod("OnMouseDown", hidden)!.Invoke(list, [new MouseEventArgs(MouseButtons.Right, 1, 5, 5, 0)]);
         typeof(ToolStripDropDown).GetMethod("OnOpening", hidden)!.Invoke(list.ContextMenuStrip, [new System.ComponentModel.CancelEventArgs()]);
-        Assert.Equal(["New Instance…", "Open Instance…"], list.ContextMenuStrip!.Items.Cast<ToolStripItem>().Where(i => i.Available).Select(i => i.Text));
+        Assert.Equal(["New Instance…", "Import Instance…"], list.ContextMenuStrip!.Items.Cast<ToolStripItem>().Where(i => i.Available).Select(i => i.Text));
     });
 
     [Fact]

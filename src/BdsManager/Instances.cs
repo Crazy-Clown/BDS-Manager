@@ -164,6 +164,11 @@ public static class Instances
     public static string SuggestCopyName(IReadOnlyCollection<Instance> all, string name, string place) =>
         WorldImport.FreeName(T($"{name} - Copy"), n => Named(all, n) != null || Exists(Path.Combine(place, n)));
 
+    /// <summary>For a server imported from elsewhere: the name of its folder, made free; a name that can't be a folder's becomes "Instance n".</summary>
+    public static string SuggestImportName(IReadOnlyCollection<Instance> all, string name, string place) =>
+        name.Length == 0 || name.StartsWith('.') || WorldNames.Validate(name) != null ? SuggestName(all, place)
+            : WorldImport.FreeName(name, n => Named(all, n) != null || Exists(Path.Combine(place, n)));
+
     /// <summary>Why a new instance can't have this name in this place, or null if it can. The name is trimmed already.</summary>
     /// <param name="instancesFolder">New instances are always welcome here, even if BDS-Manager.exe is in a server folder itself.</param>
     public static string? Problem(IReadOnlyCollection<Instance> all, string place, string name, string instancesFolder)
