@@ -38,4 +38,21 @@
     <PackageReference Include="Certes" Version="4.1.0" />
   </ItemGroup>
 
+  <!--
+    The web server of the Web Management UI is a program of its own (src/BdsManager.Web) that BDS Manager starts from
+    Data\webui. Publishing BDS Manager publishes it there too, so one command gives both. It stays framework-dependent and
+    without a runtime identifier (it runs on the shared ASP.NET Core Runtime), whatever BDS Manager itself is published as.
+  -->
+  <Target Name="PublishWebUi" AfterTargets="Publish">
+    <PropertyGroup>
+      <_WebUiOut>$([System.IO.Path]::GetFullPath('$(PublishDir)'))Data\webui\</_WebUiOut>
+      <_WebUiDrop>RuntimeIdentifier;SelfContained;PublishSingleFile;PublishReadyToRun;PublishTrimmed;_IsPublishing</_WebUiDrop>
+    </PropertyGroup>
+    <!-- Restore on its own first (a restore and a build in one call can read stale package information). -->
+    <MSBuild Projects="..\BdsManager.Web\BdsManager.Web.csproj" Targets="Restore"
+             Properties="Configuration=$(Configuration);MSBuildRestoreSessionId=$([System.Guid]::NewGuid())" RemoveProperties="$(_WebUiDrop)" />
+    <MSBuild Projects="..\BdsManager.Web\BdsManager.Web.csproj" Targets="Publish"
+             Properties="Configuration=$(Configuration);PublishDir=$(_WebUiOut)" RemoveProperties="$(_WebUiDrop)" />
+  </Target>
+
 </Project>

@@ -71,6 +71,8 @@ dotnet publish src/BdsManager -c Release -r win-x64 --self-contained false -p:Pu
 
 With `--self-contained` instead of `--self-contained false`, .NET is put inside the `.exe`: it then runs without the runtime, but is about 117 MB instead of about 4.5 MB.
 
+The same command also publishes the web server of the Web Management UI (`src/BdsManager.Web`) into `publish\Data\webui`, where BDS Manager starts it from. It always runs on the shared ASP.NET Core Runtime, so it is only needed on PCs that use the Web Management UI.
+
 Run `BDS-Manager.exe --minimized` to start it in the tray. Add `--start-server` to start the server as well; the Windows start-up switch uses both.
 
 The source files are described in [docs/project-layout.md](docs/project-layout.md). The server versions come from the download links behind minecraft.net (see [the guide](docs/guide.md#where-the-update-information-comes-from)).
