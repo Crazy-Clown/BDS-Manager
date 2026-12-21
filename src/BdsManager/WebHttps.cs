@@ -137,6 +137,8 @@ public static class LetsEncrypt
         {
             var acme = new AcmeContext(staging ? WellKnownServers.LetsEncryptStagingV2 : WellKnownServers.LetsEncryptV2, KeyFactory.FromPem(accountKeyPem));
             status(CertificateStep.Account);
+            // First whether HTTPS to Let's Encrypt works from here at all, so a blocked or inspected connection is named as such.
+            if (await CheckConnectionAsync(staging, ct) is { } blocked) throw new CertificateException(blocked);
             await acme.NewAccount([], termsOfServiceAgreed: true); // the same account again for a key Let's Encrypt knows
             status(CertificateStep.Order);
             var order = await acme.NewOrder([name]);
@@ -194,13 +196,79 @@ public static class LetsEncrypt
 
     /// <summary>
     /// Certes's words, with the likely cause where it is known. "Fail to fetch new nonce": Let's Encrypt answered without its
-    /// Replay-Nonce header, which a firewall that inspects HTTPS (such as WatchGuard's HTTPS proxy) removes.
+    /// Replay-Nonce header, which something that inspects HTTPS on the way removes.
     /// </summary>
     internal static string Explain(string acmeMessage) =>
         acmeMessage.Contains("nonce", StringComparison.OrdinalIgnoreCase)
-            ? $"Let's Encrypt: {acmeMessage} Its answer came without the header every request needs. A firewall that inspects HTTPS traffic " +
-              "(such as WatchGuard, Sophos or Fortinet) usually removes it: add *.letsencrypt.org to its content-inspection exceptions, then try again."
+            ? $"Let's Encrypt: {acmeMessage} Its answer came without the header every request needs. " + Inspected
             : $"Let's Encrypt: {acmeMessage}";
+
+    private const string Inspected = "A firewall, proxy or antivirus that inspects HTTPS traffic changes it on the way: " +
+        "add *.letsencrypt.org to its inspection exceptions, then try again.";
+
+    private static string Host(bool staging) => (staging ? WellKnownServers.LetsEncryptStagingV2 : WellKnownServers.LetsEncryptV2).Host;
+
+    /// <summary>
+    /// Before asking for a certificate: whether this PC can talk to Let's Encrypt over HTTPS as it is, whatever is on the way.
+    /// Null if it can; otherwise why not, in English for the log: no connection at all, a certificate that isn't Let's
+    /// Encrypt's own (the traffic is decrypted and inspected on the way, by any firewall, proxy or antivirus), or an answer
+    /// without the Replay-Nonce header that every request needs.
+    /// </summary>
+    public static async Task<string?> CheckConnectionAsync(bool staging, CancellationToken ct = default)
+    {
+        var host = Host(staging);
+        string? issuer;
+        try
+        {
+            using var tcp = new System.Net.Sockets.TcpClient();
+            using var wait = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            wait.CancelAfter(TimeSpan.FromSeconds(15));
+            await tcp.ConnectAsync(host, 443, wait.Token);
+            X509Certificate2? seen = null;
+            using var tls = new System.Net.Security.SslStream(tcp.GetStream(), false, (_, certificate, _, _) =>
+            {
+                if (certificate != null) seen = new X509Certificate2(certificate);
+                return true; // only looked at here; the real requests check it as usual
+            });
+            await tls.AuthenticateAsClientAsync(new System.Net.Security.SslClientAuthenticationOptions { TargetHost = host }, wait.Token);
+            using (seen) issuer = seen == null ? null : InterceptedBy(seen);
+        }
+        catch (Exception ex) when (ex is System.Net.Sockets.SocketException or IOException or System.Security.Authentication.AuthenticationException
+            or OperationCanceledException && !ct.IsCancellationRequested)
+        {
+            return $"This PC can't open an HTTPS connection to {host}: {(ex is OperationCanceledException ? "no answer within 15 seconds" : ex.Message)}. " +
+                $"A firewall, proxy or antivirus may block it: allow HTTPS (port 443) from this PC to {host}.";
+        }
+        if (issuer != null)
+            return $"The HTTPS connection to {host} is intercepted: it comes with a certificate from \"{issuer}\" instead of Let's Encrypt's own. " + Inspected;
+
+        try
+        {
+            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
+            using var request = new HttpRequestMessage(HttpMethod.Head, $"https://{host}/acme/new-nonce");
+            using var response = await http.SendAsync(request, ct);
+            if (!response.Headers.Contains("Replay-Nonce"))
+                return $"Let's Encrypt's answer from {host} came without the header every request needs. " + Inspected;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested)
+        {
+            return $"This PC can't reach Let's Encrypt at {host}: {ex.Message}. A firewall, proxy or antivirus may block it: allow HTTPS (port 443) from this PC to {host}.";
+        }
+        return null;
+    }
+
+    /// <summary>Who issued the certificate, if it isn't Let's Encrypt: its servers always use their own certificates.</summary>
+    internal static string? InterceptedBy(X509Certificate2 certificate)
+    {
+        const string Organization = "2.5.4.10", CommonName = "2.5.4.3";
+        var organization = Part(certificate.IssuerName, Organization);
+        if (organization is "Let's Encrypt" or "Internet Security Research Group") return null;
+        return organization ?? Part(certificate.IssuerName, CommonName) ?? certificate.Issuer;
+
+        static string? Part(X500DistinguishedName name, string oid) =>
+            name.EnumerateRelativeDistinguishedNames().Where(r => !r.HasMultipleElements && r.GetSingleElementType().Value == oid)
+                .Select(r => r.GetSingleElementValue()).FirstOrDefault(v => !string.IsNullOrWhiteSpace(v));
+    }
 
     /// <summary>The certificate with its key and the certificates above it, in a .pfx with a new random password.</summary>
     internal static IssuedCertificate Package(string certificatePem, IEnumerable<string> issuerPems, ECDsa key)

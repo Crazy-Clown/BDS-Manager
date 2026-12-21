@@ -92,10 +92,47 @@ public sealed class WebHttpsTests
     }
 
     [Fact]
-    public void A_missing_nonce_points_at_a_firewall_that_inspects_https()
+    public void Only_what_changed_is_done_again()
     {
-        Assert.Contains("content-inspection exceptions", LetsEncrypt.Explain("Fail to fetch new nonce."));
+        Assert.Empty(WebHttpsChanges.Stages(WebHttpsChange.None));
+        Assert.Empty(WebHttpsChanges.Stages(WebHttpsChange.Token)); // only saved
+        Assert.Equal([WebHttpsStage.Record, WebHttpsStage.Test], WebHttpsChanges.Stages(WebHttpsChange.Address));
+        Assert.Equal([WebHttpsStage.Certificate, WebHttpsStage.Install, WebHttpsStage.Test], WebHttpsChanges.Stages(WebHttpsChange.Staging));
+        Assert.Equal([WebHttpsStage.Record, WebHttpsStage.Certificate, WebHttpsStage.Install, WebHttpsStage.Test], WebHttpsChanges.Stages(WebHttpsChange.Name));
+        Assert.Equal([WebHttpsStage.Record, WebHttpsStage.Certificate, WebHttpsStage.Install, WebHttpsStage.Test], WebHttpsChanges.Stages(WebHttpsChange.All));
+    }
+
+    [Fact]
+    public void A_missing_nonce_points_at_whatever_inspects_https()
+    {
+        Assert.Contains("inspection exceptions", LetsEncrypt.Explain("Fail to fetch new nonce."));
         Assert.Equal("Let's Encrypt: Order expired.", LetsEncrypt.Explain("Order expired."));
+    }
+
+    private static X509Certificate2 IssuedBy(string issuer)
+    {
+        using var caKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var caRequest = new CertificateRequest(issuer, caKey, HashAlgorithmName.SHA256);
+        caRequest.CertificateExtensions.Add(new X509BasicConstraintsExtension(true, false, 0, true));
+        using var ca = caRequest.CreateSelfSigned(Issued, Issued.AddYears(1));
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        return new CertificateRequest("CN=acme-v02.api.letsencrypt.org", key, HashAlgorithmName.SHA256).Create(ca, Issued, Issued.AddDays(90), [1, 2, 3]);
+    }
+
+    [Fact]
+    public void Let_s_Encrypt_s_own_certificate_is_not_an_interception()
+    {
+        using var own = IssuedBy("CN=YE1, O=Let's Encrypt, C=US");
+        Assert.Null(LetsEncrypt.InterceptedBy(own));
+    }
+
+    [Theory]
+    [InlineData("CN=Some HTTPS Proxy CA, OU=Inspection, O=Example Firewall Co", "Example Firewall Co")]
+    [InlineData("CN=Antivirus Web Shield Root", "Antivirus Web Shield Root")] // no organization: its name
+    public void Any_other_issuer_is_named_as_an_interception(string issuer, string named)
+    {
+        using var other = IssuedBy(issuer);
+        Assert.Equal(named, LetsEncrypt.InterceptedBy(other));
     }
 
     [Fact]

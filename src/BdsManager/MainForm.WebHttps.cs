@@ -119,37 +119,60 @@ public sealed partial class MainForm
         try
         {
             using var api = new CloudflareApi(plan.Token);
-            var failed = T("Let's Encrypt was not set up");
-
-            window.Begin(WebHttpsStage.Record);
-            CloudflareRecord record;
-            try
-            {
-                var found = (await api.RecordsAsync(plan.Zone.Id, "A", plan.Name)).FirstOrDefault();
-                record = found == null ? await api.CreateAsync(plan.Zone.Id, "A", plan.Name, plan.Address)
-                    : found.Content == plan.Address ? found
-                    : await api.UpdateAddressAsync(plan.Zone.Id, found.Id, plan.Address);
-                _appLog.Info($"Web UI: Cloudflare A record {plan.Name} points at {plan.Address}{(found != null ? " (the record that was there)" : " (new record)")}.");
-            }
-            catch (CloudflareException ex)
-            {
-                _appLog.Error($"Web UI: the A record {plan.Name} could not be set: {ex.Message}");
-                window.Fail(failed, T("Cloudflare didn't take the DNS record.") + "\n\n" + ex.Message);
-                return;
-            }
-            window.End(WebHttpsStage.Record, $"{plan.Name}  →  {plan.Address}");
+            var before = _main.WebUiHttps;
+            var changes = before == null ? WebHttpsChange.All : plan.Changes; // the first time, everything
+            var stages = WebHttpsChanges.Stages(changes);
+            var failed = before == null ? T("Let's Encrypt was not set up") : T("The changes were not applied");
 
             // The same Let's Encrypt account as before, if there was one for the same server.
-            var before = _main.WebUiHttps;
             var accountKey = before != null && before.Staging == plan.Staging ? WebUiSecret.Unprotect(before.ProtectedAccountKey) : null;
             var https = new WebHttps
             {
-                Name = plan.Name, ZoneId = plan.Zone.Id, ZoneName = plan.Zone.Name, RecordId = record.Id, Address = plan.Address,
+                Name = plan.Name, ZoneId = plan.Zone.Id, ZoneName = plan.Zone.Name, RecordId = before?.RecordId ?? "", Address = plan.Address,
                 ProtectedToken = WebUiSecret.Protect(plan.Token),
                 ProtectedAccountKey = WebUiSecret.Protect(accountKey ?? LetsEncrypt.NewAccountKey()),
                 Staging = plan.Staging,
                 TokenExpiresUtc = plan.TokenExpiresUtc, TokenCheckedUtc = DateTime.UtcNow,
+                // Kept while the certificate stays the same.
+                Thumbprint = before?.Thumbprint ?? "", IssuedUtc = before?.IssuedUtc, ExpiresUtc = before?.ExpiresUtc,
             };
+
+            if (stages.Contains(WebHttpsStage.Record))
+            {
+                window.Begin(WebHttpsStage.Record);
+                try
+                {
+                    var found = (await api.RecordsAsync(plan.Zone.Id, "A", plan.Name)).FirstOrDefault();
+                    var record = found == null ? await api.CreateAsync(plan.Zone.Id, "A", plan.Name, plan.Address)
+                        : found.Content == plan.Address ? found
+                        : await api.UpdateAddressAsync(plan.Zone.Id, found.Id, plan.Address);
+                    https.RecordId = record.Id;
+                    _appLog.Info($"Web UI: Cloudflare A record {plan.Name} points at {plan.Address}{(found != null ? " (the record that was there)" : " (new record)")}.");
+                }
+                catch (CloudflareException ex)
+                {
+                    _appLog.Error($"Web UI: the A record {plan.Name} could not be set: {ex.Message}");
+                    window.Fail(failed, T("Cloudflare didn't take the DNS record.") + "\n\n" + ex.Message);
+                    return;
+                }
+                window.End(WebHttpsStage.Record, $"{plan.Name}  →  {plan.Address}");
+            }
+
+            var port = _main.WebUiPort;
+            var address = $"https://{plan.Name}:{port}";
+            if (!stages.Contains(WebHttpsStage.Certificate))
+            {
+                // A new token or address only: saved, and the certificate stays as it is.
+                (https.Problem, https.ProblemUtc, https.ProblemPosted, https.ProblemIsAddress) = (null, null, false, false);
+                _main.WebUiHttps = https;
+                SaveSettings();
+                _appLog.Info($"Web UI: Let's Encrypt setup changed ({changes}); the certificate stays.");
+                if (stages.Contains(WebHttpsStage.Test)) await TestWebNameAsync(window, plan, address, port);
+                window.Succeed(T("Changes Applied"), (changes & WebHttpsChange.Address) != 0
+                    ? T($"{address} now points at {plan.Address}. The certificate stays as it was: it is for the name, not the address.")
+                    : T("The new token is saved, and renewals use it from now on. The certificate stays as it was."));
+                return;
+            }
 
             window.Begin(WebHttpsStage.Certificate);
             IssuedCertificate issued;
@@ -176,36 +199,14 @@ public sealed partial class MainForm
             _appLog.Info($"Web UI: Let's Encrypt certificate for {plan.Name}{(plan.Staging ? " (test server)" : "")}, valid until {issued.ExpiresUtc:u}.");
             Log($"The Web Management UI has a Let's Encrypt certificate for {plan.Name}.");
 
-            var port = _main.WebUiPort;
-            var address = $"https://{plan.Name}:{port}";
-            window.Begin(WebHttpsStage.Test);
-            if (!_webUi.Running) window.End(WebHttpsStage.Test, T("Not tested: the Web Management UI is off"), SetupState.Skipped);
-            else
+            await TestWebNameAsync(window, plan, address, port);
+            var text = T($"Open {address} in a browser on any device on your network. The certificate renews by itself, with the Cloudflare token that BDS Manager keeps encrypted.");
+            if (before != null && !string.Equals(before.Name, plan.Name, StringComparison.OrdinalIgnoreCase))
             {
-                var resolved = await WebHttpsTest.ResolveAsync(plan.Name);
-                if (!resolved.Any(a => a.ToString() == plan.Address))
-                {
-                    var name = plan.Name;
-                    window.Warn(WebHttpsStage.Test, T("This PC doesn't find the name yet"),
-                        T($"This PC can't find {name} yet. A new name can take a few minutes to be known. If it stays like this, the router or a DNS filter such as Pi-hole may block names that point into your own network (\"DNS rebinding protection\"): allow your domain there, or add the name there as a local DNS record."));
-                }
-                else if (_webLocalOnly)
-                {
-                    // It listens on localhost only, so the name (this PC's network address) can't answer: no need to try.
-                    _appLog.Warning($"Web UI: {address} wasn't tested: the web server listens on this PC only, as its firewall rule is missing.");
-                    window.Warn(WebHttpsStage.Test, T("It answers on this PC only"),
-                        T($"The Web Management UI listens on this PC only, because its firewall rule for port {port} is missing, so other devices can't open {address} yet. Turn the Web Management UI switch off and on to add the rule."));
-                }
-                else if (await WebHttpsTest.OpenAsync(plan.Name, port, plan.Staging) is { } why)
-                {
-                    why = why.TrimEnd().TrimEnd('.');
-                    _appLog.Warning($"Web UI: {address} didn't answer from this PC: {why}.");
-                    window.Warn(WebHttpsStage.Test, T("It didn't answer by its name"), T($"{address} didn't answer from this PC: {why}."));
-                }
-                else window.End(WebHttpsStage.Test, T($"{address} answers"));
+                var old = before.Name;
+                text += "\n\n" + T($"The DNS record {old} stays in Cloudflare: delete it there if you don't need it.");
             }
-            window.Succeed(T("Let's Encrypt Is Set Up"),
-                T($"Open {address} in a browser on any device on your network. The certificate renews by itself, with the Cloudflare token that BDS Manager keeps encrypted."));
+            window.Succeed(before == null ? T("Let's Encrypt Is Set Up") : T("Changes Applied"), text);
         }
         finally
         {
@@ -213,6 +214,38 @@ public sealed partial class MainForm
             ShowWebHttps();
             if (_webUi.Running) ShowWebUiRunning();
         }
+    }
+
+    /// <summary>The last stage: the name opened from this PC, as a browser on the network would.</summary>
+    private async Task TestWebNameAsync(WebHttpsWindow window, WebHttpsPlan plan, string address, int port)
+    {
+        window.Begin(WebHttpsStage.Test);
+        if (!_webUi.Running)
+        {
+            window.End(WebHttpsStage.Test, T("Not tested: the Web Management UI is off"), SetupState.Skipped);
+            return;
+        }
+        var resolved = await WebHttpsTest.ResolveAsync(plan.Name);
+        if (!resolved.Any(a => a.ToString() == plan.Address))
+        {
+            var name = plan.Name;
+            window.Warn(WebHttpsStage.Test, T("This PC doesn't find the name yet"),
+                T($"This PC can't find {name} yet. A new name can take a few minutes to be known. If it stays like this, the router or a DNS filter such as Pi-hole may block names that point into your own network (\"DNS rebinding protection\"): allow your domain there, or add the name there as a local DNS record."));
+        }
+        else if (_webLocalOnly)
+        {
+            // It listens on localhost only, so the name (this PC's network address) can't answer: no need to try.
+            _appLog.Warning($"Web UI: {address} wasn't tested: the web server listens on this PC only, as its firewall rule is missing.");
+            window.Warn(WebHttpsStage.Test, T("It answers on this PC only"),
+                T($"The Web Management UI listens on this PC only, because its firewall rule for port {port} is missing, so other devices can't open {address} yet. Turn the Web Management UI switch off and on to add the rule."));
+        }
+        else if (await WebHttpsTest.OpenAsync(plan.Name, port, plan.Staging) is { } why)
+        {
+            why = why.TrimEnd().TrimEnd('.');
+            _appLog.Warning($"Web UI: {address} didn't answer from this PC: {why}.");
+            window.Warn(WebHttpsStage.Test, T("It didn't answer by its name"), T($"{address} didn't answer from this PC: {why}."));
+        }
+        else window.End(WebHttpsStage.Test, T($"{address} answers"));
     }
 
     private static string CertificateStepText(CertificateStep step) => step switch

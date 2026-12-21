@@ -118,7 +118,7 @@ public sealed class CloudflareApi : IDisposable
         try { response = await _http.SendAsync(request, ct); }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested)
         {
-            throw new CloudflareException($"Cloudflare could not be reached: {ex.Message}");
+            throw new CloudflareException($"Cloudflare could not be reached: {ex.Message} A firewall, proxy or antivirus may block HTTPS (port 443) from this PC to {Base.Host}.");
         }
         using (response)
         {

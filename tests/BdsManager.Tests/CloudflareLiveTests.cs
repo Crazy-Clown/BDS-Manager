@@ -80,6 +80,13 @@ public sealed class CloudflareLiveTests
         }
     }
 
+    [LiveCloudflareFact]
+    public async Task HTTPS_to_Let_s_Encrypt_works_from_here()
+    {
+        Assert.Null(await LetsEncrypt.CheckConnectionAsync(staging: true));
+        Assert.Null(await LetsEncrypt.CheckConnectionAsync(staging: false));
+    }
+
     /// <summary>The whole DNS-01 challenge, with a staging certificate for a name that has no A record.</summary>
     [LiveCloudflareFact]
     public async Task Lets_Encrypt_staging_issues_a_certificate_through_a_dns_challenge()
