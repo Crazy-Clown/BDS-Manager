@@ -188,9 +188,19 @@ public static class LetsEncrypt
             return Package(chain.Certificate.ToPem(), chain.Issuers.Select(i => i.ToPem()), key);
         }
         catch (AcmeRequestException ex) { throw new CertificateException($"Let's Encrypt refused it: {ex.Error?.Detail ?? ex.Message}", ex); }
-        catch (AcmeException ex) { throw new CertificateException($"Let's Encrypt: {ex.Message}", ex); }
+        catch (AcmeException ex) { throw new CertificateException(Explain(ex.Message), ex); }
         catch (HttpRequestException ex) { throw new CertificateException($"Let's Encrypt could not be reached: {ex.Message}", ex); }
     }
+
+    /// <summary>
+    /// Certes's words, with the likely cause where it is known. "Fail to fetch new nonce": Let's Encrypt answered without its
+    /// Replay-Nonce header, which a firewall that inspects HTTPS (such as WatchGuard's HTTPS proxy) removes.
+    /// </summary>
+    internal static string Explain(string acmeMessage) =>
+        acmeMessage.Contains("nonce", StringComparison.OrdinalIgnoreCase)
+            ? $"Let's Encrypt: {acmeMessage} Its answer came without the header every request needs. A firewall that inspects HTTPS traffic " +
+              "(such as WatchGuard, Sophos or Fortinet) usually removes it: add *.letsencrypt.org to its content-inspection exceptions, then try again."
+            : $"Let's Encrypt: {acmeMessage}";
 
     /// <summary>The certificate with its key and the certificates above it, in a .pfx with a new random password.</summary>
     internal static IssuedCertificate Package(string certificatePem, IEnumerable<string> issuerPems, ECDsa key)

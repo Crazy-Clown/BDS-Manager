@@ -92,6 +92,13 @@ public sealed class WebHttpsTests
     }
 
     [Fact]
+    public void A_missing_nonce_points_at_a_firewall_that_inspects_https()
+    {
+        Assert.Contains("content-inspection exceptions", LetsEncrypt.Explain("Fail to fetch new nonce."));
+        Assert.Equal("Let's Encrypt: Order expired.", LetsEncrypt.Explain("Order expired."));
+    }
+
+    [Fact]
     public void Txt_values_are_read_from_a_dns_answer()
     {
         var answer = JsonNode.Parse("""{"Status":0,"Answer":[{"name":"_acme-challenge.bds.example.com","type":16,"data":"\"abc\""},{"type":5,"data":"x"}]}""");
