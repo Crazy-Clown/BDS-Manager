@@ -29,9 +29,29 @@ public sealed class WebUiHost : IDisposable
 
     private Process? _process;
     private bool _stopping;
+    private readonly object _input = new(); // one line at a time on the web server's input, from any thread
+
+    /// <summary>Sends a message to the running web server. False if it isn't running.</summary>
+    public bool Send(WebMessage message)
+    {
+        if (_process is not { HasExited: false } process) return false;
+        try
+        {
+            lock (_input)
+            {
+                process.StandardInput.WriteLine(WebBridge.Encode(message));
+                process.StandardInput.Flush();
+            }
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or InvalidOperationException or ObjectDisposedException) { return false; }
+    }
 
     /// <summary>A line of the web server's log. On a thread of its own.</summary>
     public event Action<WebUiLogLine>? Logged;
+
+    /// <summary>A message from the web server (a request of a signed-in account). On a thread of its own.</summary>
+    public event Action<WebMessage>? MessageReceived;
 
     /// <summary>The web server stopped without being asked to: its exit code. On a thread of its own.</summary>
     public event Action<int>? Crashed;
@@ -135,7 +155,11 @@ public sealed class WebUiHost : IDisposable
         psi.ArgumentList.Add("--folder");
         psi.ArgumentList.Add(Folder); // the accounts and the keys of the sessions
         var process = new Process { StartInfo = psi, EnableRaisingEvents = true };
-        process.OutputDataReceived += (_, e) => { if (ParseLogLine(e.Data) is { } line) Logged?.Invoke(line); };
+        process.OutputDataReceived += (_, e) =>
+        {
+            if (WebBridge.Decode(e.Data) is { } message) MessageReceived?.Invoke(message); // "bdsm …": a message, not a log line
+            else if (ParseLogLine(e.Data) is { } line) Logged?.Invoke(line);
+        };
         process.ErrorDataReceived += (_, e) => { if (!string.IsNullOrWhiteSpace(e.Data)) Logged?.Invoke(new WebUiLogLine(AppLogLevel.Error, e.Data.Trim())); };
         process.Exited += (_, _) =>
         {
@@ -159,7 +183,7 @@ public sealed class WebUiHost : IDisposable
         if (_process is not { HasExited: false } process) return false;
         try
         {
-            process.StandardInput.WriteLine("certificate " + password);
+            lock (_input) process.StandardInput.WriteLine("certificate " + password);
             process.StandardInput.Flush();
             return true;
         }

@@ -1,10 +1,12 @@
 using Microsoft.AspNetCore.DataProtection;
 using System.Security.Cryptography.X509Certificates;
+using BdsManager;
 using BdsManager.Web;
 
 // BDS Manager starts this process with: --port <port> --certificate <file.pfx> [--local]
 // and writes the certificate's password as the first line of standard input. "certificate <password>" later on means the
-// file holds a new certificate (a renewal), which is used from then on without a restart. When BDS Manager closes, standard input
+// file holds a new certificate (a renewal), which is used from then on without a restart. Lines "bdsm {json}" both ways are
+// the messages of WebBridge (instances, console, requests and replies). When BDS Manager closes, standard input
 // ends, and so does this process: it never outlives the program that started it.
 // Log lines go to standard output, one per line ("info: …", "warn: …", "fail: …"): BDS Manager puts them in its own log.
 
@@ -56,6 +58,8 @@ var keys = builder.Services.AddDataProtection().SetApplicationName("BDS Manager 
     .PersistKeysToFileSystem(new DirectoryInfo(Path.Combine(folder, "keys")));
 if (OperatingSystem.IsWindows()) keys.ProtectKeysWithDpapi();
 SignIn.AddServices(builder.Services, folder);
+// The channel to BDS Manager: requests go out on standard output, as "bdsm …" lines between the log lines.
+builder.Services.AddSingleton(services => new Bridge(Console.Out, services.GetRequiredService<ILogger<Bridge>>()));
 
 var app = builder.Build();
 app.Use(async (context, next) =>
@@ -75,15 +79,18 @@ app.UseAuthentication();
 app.UseAuthorization();
 SignIn.Map(app);
 Pages.Map(app);
+Api.Map(app);
 app.Lifetime.ApplicationStarted.Register(() => app.Logger.LogInformation("Listening on port {Port} ({Reach}), version {Version}.",
     options.Port, options.LocalOnly ? "this PC only" : "the local network", Pages.Version));
 
 var lifetime = app.Lifetime;
+var bridge = app.Services.GetRequiredService<Bridge>();
 _ = Task.Run(() =>
 {
     // "certificate <password>": a new certificate is in the file. The end of the input: BDS Manager closed.
     while (Console.In.ReadLine() is { } line)
     {
+        if (WebBridge.Decode(line) is { } message) { bridge.Receive(message); continue; }
         if (ServerCertificate.NewPassword(line) is not { } newPassword) continue;
         try
         {

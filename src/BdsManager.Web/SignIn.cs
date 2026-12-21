@@ -72,6 +72,7 @@ internal sealed class SignIn(WebUserStore store, ILogger<SignIn> log)
             o.Cookie.SecurePolicy = CookieSecurePolicy.Always;
             o.Cookie.SameSite = SameSiteMode.Strict;
             o.FormFieldName = "af";
+            o.HeaderName = Api.TokenHeader; // the JSON requests of the pages
         });
     }
 

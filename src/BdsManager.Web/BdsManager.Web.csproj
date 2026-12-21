@@ -28,6 +28,8 @@
   <ItemGroup>
     <!-- The accounts, shared with BDS Manager: it adds and deletes them, this signs them in. -->
     <Compile Include="..\BdsManager\WebUsers.cs" Link="Shared\WebUsers.cs" />
+    <!-- The messages between BDS Manager and this web server. -->
+    <Compile Include="..\BdsManager\WebBridge.cs" Link="Shared\WebBridge.cs" />
   </ItemGroup>
 
 </Project>

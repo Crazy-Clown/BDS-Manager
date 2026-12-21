@@ -1690,6 +1690,7 @@ public sealed partial class MainForm : OreForm
     private void AppendLog(string line)
     {
         Here.AddToConsole(line);
+        SendWebConsoleLine(line); // to the web pages too, while the web server runs
         // The log files have the lines of every instance, so each says whose it is.
         _activityLog.Write(AllInstances.Count > 1 && Here.Instance is { } instance ? $"[{instance.Name}] {line}" : line);
         if (Elsewhere) return;

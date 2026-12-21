@@ -52,6 +52,7 @@ public sealed partial class MainForm
         _webPortBox.KeyDown += async (_, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; await ApplyWebPortAsync(); } };
         _webUi.Logged += line => _appLog.Write(line.Level, "Web UI: " + line.Message);
         _webUi.Crashed += code => RunOnUi(() => WebUiCrashed(code));
+        WireWebBridge();
         ShowWebUi(T("Off"), Ore.Muted);
         return _webTab = TabWith(T("Web Management"), OreIcons.Web, section, BuildWebHttpsGroup(), BuildWebUsersGroup());
     }
@@ -206,6 +207,7 @@ public sealed partial class MainForm
             if (!_webUi.Running) return; // it crashed: WebUiCrashed says so
             _webLocalOnly = ruleMissing;
             ShowWebUiRunning();
+            WebServerStarted(); // the instances and consoles, for its pages
             Log($"Web Management UI is running at {WebUiUrl()}.");
         }
         finally
@@ -217,6 +219,7 @@ public sealed partial class MainForm
 
     private async Task StopWebUiAsync()
     {
+        WebServerStopped();
         CancelWebRestart();
         _webCrashes.Reset();
         if (_webUi.Running)
@@ -231,6 +234,7 @@ public sealed partial class MainForm
     /// <summary>The web server stopped by itself: started again after a wait, as a crashed server is, unless the port is taken.</summary>
     private void WebUiCrashed(int code)
     {
+        WebServerStopped();
         _appLog.End(_webLogId, completed: false);
         _ = _webUi.StopAsync(); // what is left of the process
         if (!_main.WebUiOn || _exiting || IsDisposed) return;

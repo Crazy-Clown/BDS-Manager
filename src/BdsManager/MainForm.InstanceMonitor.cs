@@ -338,7 +338,9 @@ public sealed partial class MainForm
         BeginInvoke(() =>
         {
             _instancesQueued = false;
-            if (!IsDisposed) For(null, ShowInstances);
+            if (IsDisposed) return;
+            For(null, ShowInstances);
+            SendWebInstances(); // the web pages show the cards too
         });
     }
 
