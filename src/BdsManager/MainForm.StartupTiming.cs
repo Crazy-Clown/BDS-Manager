@@ -36,7 +36,7 @@ public sealed partial class MainForm
         var now = DateTime.Now;
         var took = (now - _lastStartupStep).TotalSeconds;
         _lastStartupStep = now;
-        if (took >= 0.25) _appLog.Info($"Startup: {what} took {Seconds(took)}");
+        if (took >= 0.1) _appLog.Info($"Startup: {what} took {Seconds(took)}");
     }
 
     /// <summary>
@@ -114,26 +114,43 @@ public sealed partial class MainForm
         if (_startupWatched || !IsHandleCreated) return;
         _startupWatched = true;
         var until = ProcessStarted + TimeSpan.FromSeconds(90);
-        _ = Task.Run(async () =>
+        // Threads of their own, not the thread pool: a busy pool would make the window look held up when it isn't.
+        new Thread(() =>
         {
             while (DateTime.Now < until && !_exiting && !IsDisposed)
             {
                 var asked = DateTime.Now;
-                var answered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-                try { BeginInvoke(() => answered.TrySetResult()); }
+                using var answered = new ManualResetEventSlim();
+                try { BeginInvoke(answered.Set); }
                 catch (InvalidOperationException) { return; } // closing
                 var samples = new List<string>();
                 // Held up for more than half a second: what the window is doing, looked at twice a second until it answers.
-                while (await Task.WhenAny(answered.Task, Task.Delay(500)) != answered.Task && samples.Count < 10 && !_exiting)
+                while (!answered.Wait(500) && samples.Count < 10 && !_exiting)
                     if (WindowStack() is { } stack && (samples.Count == 0 || samples[^1] != stack)) samples.Add(stack);
-                await Task.WhenAny(answered.Task, Task.Delay(TimeSpan.FromMinutes(2)));
+                answered.Wait(TimeSpan.FromMinutes(2));
                 var waited = (DateTime.Now - asked).TotalSeconds;
                 if (waited >= 1)
                     _appLog.Info($"Startup: the window didn't answer for {Seconds(waited)}, from {Seconds((asked - ProcessStarted).TotalSeconds)}" +
                         string.Concat(samples.Select((stack, i) => $"\n  What it was doing ({i + 1}):\n{stack}")));
-                await Task.Delay(250);
+                Thread.Sleep(250);
             }
-        });
+        }) { IsBackground = true, Name = "Startup watch: window" }.Start();
+        // The thread pool, where the work in the background runs: a wait of a second or more for it to take on new work.
+        new Thread(() =>
+        {
+            while (DateTime.Now < until && !_exiting && !IsDisposed)
+            {
+                var asked = DateTime.Now;
+                using var started = new ManualResetEventSlim();
+                ThreadPool.UnsafeQueueUserWorkItem(_ => started.Set(), null);
+                started.Wait(TimeSpan.FromMinutes(2));
+                var waited = (DateTime.Now - asked).TotalSeconds;
+                if (waited >= 1)
+                    _appLog.Info($"Startup: the thread pool took on no new work for {Seconds(waited)}, from {Seconds((asked - ProcessStarted).TotalSeconds)} " +
+                                 $"({ThreadPool.ThreadCount} threads, {ThreadPool.PendingWorkItemCount} waiting)");
+                Thread.Sleep(250);
+            }
+        }) { IsBackground = true, Name = "Startup watch: thread pool" }.Start();
     }
 
     /// <summary>The thread of the window, whose stack is looked at while the window doesn't answer.</summary>

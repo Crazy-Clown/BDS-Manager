@@ -185,6 +185,7 @@ public sealed partial class MainForm : OreForm
             _ = TimeStartupAsync("starting the web UI", () => ForAsync(null, StartWebUiAtLaunchAsync));
         };
         webStart.Start();
+        StartupStepDone("the start-up timers");
         NoteStartup("the window is made");
         PreloadAbout();
         _checkTimer.Interval = (int)AutoCheckTimerTick.TotalMilliseconds;
