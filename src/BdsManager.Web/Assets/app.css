@@ -273,38 +273,13 @@ body.flat .world { box-shadow: inset 2px 2px 0 var(--panel-light), inset -2px -2
 .world h2 { margin: 0; font-size: 19px; overflow-wrap: anywhere; flex: 0 1 auto; }
 .world .chip { margin-left: auto; flex: none; }
 .world-instance { margin: 0; display: flex; align-items: center; gap: 6px; color: var(--muted); font-family: "BDS Pixel", sans-serif; font-size: 13px; }
-/* The banner: the instance's colour, with a pixel pattern and a strip of ground, like a picture of the world. */
-.world-banner {
-  height: 96px; display: grid; place-items: center; border-bottom: 2px solid var(--outline); position: relative; isolation: isolate;
-}
-.world-banner > * { position: relative; }
-.world-banner::before {
-  content: ""; position: absolute; inset: 0; z-index: -1;
-  background:
-    linear-gradient(to bottom, transparent 78%, color-mix(in srgb, var(--accent) 45%, #000) 78% 84%, color-mix(in srgb, var(--accent) 30%, #000) 84%),
-    repeating-conic-gradient(rgb(255 255 255 / .07) 0 25%, transparent 0 50%) 0 0 / 16px 16px,
-    linear-gradient(to bottom, color-mix(in srgb, var(--accent) 70%, #fff), var(--accent));
-}
-.world.offline .world-banner::before { filter: grayscale(.65) brightness(.55); }
-.world.offline .world-body { opacity: .6; }
-.world-live {
-  font-family: "BDS Pixel", sans-serif; padding: 4px 12px; color: var(--btn-green-ink); background: var(--btn-green-face);
-  border: 2px solid var(--outline); box-shadow: inset 0 -3px 0 var(--btn-green-lip);
-}
+.world.offline .world-body > :not(.actions) { opacity: .6; } /* dimmed, but its Start as clear as any button */
+/* Top right of a tile: Running, or what it is doing (starting, stopping). */
+.world-live, .world-wait { flex: none; margin-left: auto; font: 13px/1 "BDS Pixel", sans-serif; padding: 4px 8px; border: 2px solid var(--outline); white-space: nowrap; }
+.world-live { color: var(--btn-green-ink); background: var(--btn-green-face); box-shadow: inset 0 -3px 0 var(--btn-green-lip); }
 .world-live::before { content: "● "; }
-.play {
-  width: 64px; height: 64px; padding: 0 0 4px 4px; font-size: 28px; cursor: pointer;
-  color: var(--btn-green-ink); background: var(--btn-green-face); border: 2px solid var(--outline);
-  box-shadow: inset 0 2px 0 var(--btn-green-light), inset 0 -5px 0 var(--btn-green-lip), 0 4px 14px rgb(0 0 0 / .35);
-  opacity: .9; transition: transform .08s, opacity .08s;
-}
-body.flat .play { box-shadow: inset 2px 2px 0 var(--btn-green-light), inset -2px -2px 0 var(--btn-green-lip), 0 4px 14px rgb(0 0 0 / .35); }
-.world:hover .play:not(:disabled), .play:focus-visible { opacity: 1; transform: scale(1.08); }
-.play:hover:not(:disabled) { background: var(--btn-green-hover-face); }
-.play:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
-.play:disabled { cursor: default; opacity: .5; color: var(--btn-off-ink); background: var(--btn-off-face);
-  box-shadow: inset 0 2px 0 var(--btn-off-light), inset 0 -5px 0 var(--btn-off-lip); }
-.world-wait { padding: 6px 14px; font-family: "BDS Pixel", sans-serif; color: var(--orange); background: var(--panel); border: 2px solid var(--outline); }
+.world-wait { color: var(--orange); background: var(--page); }
+.worlds-panel .section-body > .worlds { padding-top: 4px; }
 
 /* ─── The console's box: the kind of input, its colour and who it is for, then the box ─── */
 .command { flex-direction: column; }
@@ -393,7 +368,7 @@ body.flat .play { box-shadow: inset 2px 2px 0 var(--btn-green-light), inset -2px
 .world .card-head { gap: 8px; }
 .world .card-head .swatch { background: var(--accent); }
 .world.folded { align-self: start; }
-.world.folded .world-banner, .world.folded .world-instance, .world.folded dl { display: none; }
+.world.folded .world-instance, .world.folded dl { display: none; }
 .world.folded .world-body { padding: 8px 12px 10px; gap: 6px; }
 .world.folded .world-body .actions { padding-top: 0; }
 .world.folded h2 { font-size: 17px; }

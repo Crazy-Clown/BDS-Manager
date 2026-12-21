@@ -373,7 +373,7 @@ function playersPage() {
   ].flat().filter(Boolean);
 }
 
-// ─── The Worlds page: a tile for each world of each instance, in the instance's colour ───
+// ─── The Worlds page: a tile for each world of each instance, in the instance's colour, in an Online and an Offline panel ───
 /** Starts the instance with this world: another world is loaded first, and a running server is stopped for that. */
 async function startWorld(instance, world) {
   if (instance.running) {
@@ -398,13 +398,12 @@ function worldTile(instance, world) {
   const stopLabel = t("webui.stop-world", { world: world.name });
   const id = instance.name + "/" + world.name;
   const folded = folds("bdsm-folded-worlds").includes(id.toLowerCase());
-  return el("article", { class: "world" + (live ? " live" : " offline") + (folded ? " folded" : ""), style: "--accent:" + instance.colour },
-    el("div", { class: "world-banner" },
-      live ? el("span", { class: "world-live" }, world.status)
-        : starting || busy ? el("span", { class: "world-wait" }, busy ? t("webui.busy") : instance.state)
-        : el("button", { class: "play", type: "button", disabled: !canPlay, title: startLabel, "aria-label": startLabel,
-            onclick: () => startWorld(instance, world) }, "▶"),
-),
+  // Top right: how it is (Running), or what it is doing (starting, stopping, a request on its way).
+  const status = busy ? el("span", { class: "world-wait" }, t("webui.busy"))
+    : starting ? el("span", { class: "world-wait" }, instance.state)
+    : live ? el("span", { class: "world-live" }, world.status)
+    : world.status ? el("span", { class: "chip" }, world.status) : null;
+  return el("article", { class: "world" + (live || starting ? " live" : " offline") + (folded ? " folded" : ""), style: "--accent:" + instance.colour },
     el("div", { class: "world-body" },
       el("div", { class: "card-head" },
         el("button", { class: "fold", type: "button", "aria-expanded": folded ? "false" : "true",
@@ -412,28 +411,39 @@ function worldTile(instance, world) {
           onclick: () => { fold(id, !folded, "bdsm-folded-worlds"); render(); } }, folded ? "▸" : "▾"),
         folded ? el("span", { class: "swatch", title: instance.name }) : null,
         el("h2", {}, world.name),
-        world.status && (!live || folded) ? el("span", { class: "chip" + (live ? " green" : "") }, world.status) : null),
+        status),
       el("p", { class: "world-instance" }, el("span", { class: "swatch", "aria-hidden": "true" }), instance.name),
       world.rows.length ? el("dl", {}, world.rows.map((r) => [el("dt", {}, r.label), el("dd", {}, r.value)])) : null,
       el("div", { class: "actions" },
         live || (starting && world.active)
           ? el("button", { class: "btn small red", type: "button", disabled: !instance.canStop || busy, "aria-label": stopLabel,
-              onclick: () => stopWorld(instance) }, "■ " + (busy ? t("webui.busy") : t("webui.stop")))
+              onclick: () => stopWorld(instance) }, "■ " + t("webui.stop"))
           : el("button", { class: "btn small green", type: "button", disabled: !canPlay, "aria-label": startLabel,
-              onclick: () => startWorld(instance, world) }, "▶ " + (busy ? t("webui.busy") : t("webui.start"))))));
+              onclick: () => startWorld(instance, world) }, "▶ " + t("webui.start")))));
+}
+/** The two panels of the Worlds page: open or shut, as they were left (Online open and Offline shut when the page opens). */
+const worldPanels = { online: true, offline: false };
+function worldPanel(key, tiles, empty) {
+  return el("details", { class: "section worlds-panel", open: worldPanels[key], ontoggle: (e) => { worldPanels[key] = e.target.open; } },
+    el("summary", {}, el("span", { class: "section-name" }, t("webui.worlds-" + key) + " (" + tiles.length + ")")),
+    el("div", { class: "section-body" }, tiles.length
+      ? el("div", { class: "worlds" }, tiles.map(({ instance, w }) => worldTile(instance, w)))
+      : el("p", { class: "muted" }, t(empty))));
 }
 function worldsPage() {
-  if (worldsOf.length === 0) return el("p", { class: "notice" }, t("webui.waiting"));
-  // Running worlds first, then by instance, each instance's active world first.
+  if (worldsOf.length === 0) return [el("p", { class: "notice" }, t("webui.waiting"))];
+  // Every world of every instance, in the order of the instances (each instance's active world first).
   const tiles = worldsOf.flatMap(({ name, worlds }) => {
     const instance = instances.find((i) => same(i.name, name));
     return instance ? worlds.map((w) => ({ instance, w })) : [];
   });
-  const rank = ({ w }) => (w.running ? 0 : w.active ? 1 : 2);
-  tiles.sort((a, b) => rank(a) - rank(b) || instances.indexOf(a.instance) - instances.indexOf(b.instance));
+  if (tiles.length === 0) return [el("p", { class: "notice" }, t("webui.no-worlds"))];
+  tiles.sort((a, b) => instances.indexOf(a.instance) - instances.indexOf(b.instance) || (b.w.active ? 1 : 0) - (a.w.active ? 1 : 0));
+  // Online: running, or on its way (its instance starting, restarting or stopping).
+  const isOnline = ({ instance, w }) => { const s = worldState(instance, w); return s.live || s.starting; };
   const legend = instances.length > 1 ? el("div", { class: "legend" }, instances.map((i) =>
     el("span", { class: "legend-item" + (i.running ? "" : " dim") }, el("span", { class: "swatch", style: "--accent:" + i.colour }), i.name))) : null;
-  // Fold all or unfold all: a compact list of the worlds, or every tile with its picture and facts.
+  // Fold all or unfold all: a compact list of the worlds, or every tile with its facts.
   const ids = tiles.map(({ instance, w }) => (instance.name + "/" + w.name).toLowerCase());
   const shut = folds("bdsm-folded-worlds");
   const foldAll = (fold) => {
@@ -445,8 +455,10 @@ function worldsPage() {
   const tools = tiles.length > 1 ? el("span", { class: "fold-all" },
     el("button", { class: "btn small", type: "button", disabled: ids.every((id) => shut.includes(id)), onclick: () => foldAll(true) }, "▸ " + t("webui.fold-all")),
     el("button", { class: "btn small", type: "button", disabled: !ids.some((id) => shut.includes(id)), onclick: () => foldAll(false) }, "▾ " + t("webui.unfold-all"))) : null;
-  return [el("div", { class: "worlds-bar" }, legend, tools), tiles.length ? el("div", { class: "worlds" }, tiles.map(({ instance, w }) => worldTile(instance, w)))
-    : el("p", { class: "notice" }, t("webui.no-worlds"))];
+  return [el("div", { class: "worlds-bar" }, legend, tools),
+    el("div", { class: "server-page" },
+      worldPanel("online", tiles.filter(isOnline), "webui.no-online-worlds"),
+      worldPanel("offline", tiles.filter((x) => !isOnline(x)), "webui.no-offline-worlds"))];
 }
 
 // ─── The Worlds pop-up of an instance card (Instances page): the instance's worlds, to start one or stop the one running ───
