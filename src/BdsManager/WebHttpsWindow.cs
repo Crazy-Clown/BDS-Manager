@@ -122,7 +122,7 @@ internal sealed class WebHttpsWindow : WizardWindow<WebHttpsStage>
                 [WebHttpsStage.Install] = _installStep, [WebHttpsStage.Test] = _testStep,
             }, null, [agreement], _go);
         Heading.Text = T("Set Up Let's Encrypt");
-        Intro.Text = T("A trusted certificate for the Web Management UI, so browsers no longer warn. It needs a domain on Cloudflare, such as example.com; the Web Management UI gets a name in it, such as bds.example.com. No port is opened to the internet. Nothing is changed before you click Set Up.");
+        Intro.Text = T("A trusted certificate for the Web Management UI, so browsers no longer warn. You need a Cloudflare account (the free plan is enough) with your own domain on it, such as example.com; the Web Management UI gets a name in it, such as bds.example.com. No port is opened to the internet. Nothing is changed before you click Set Up.");
         if (Managing)
         {
             Text = Heading.Text = T("Let's Encrypt Setup");
@@ -184,7 +184,7 @@ internal sealed class WebHttpsWindow : WizardWindow<WebHttpsStage>
     /// <summary>"Token expires on 2027-03-01" or "The token doesn't expire".</summary>
     internal static string TokenExpiryText(DateTime? expiresUtc)
     {
-        if (expiresUtc is not { } expires) return T("The token doesn't expire");
+        if (expiresUtc is not { } expires) return T("The Cloudflare token doesn't expire");
         var day = expires.ToLocalTime().ToString("d", System.Globalization.CultureInfo.CurrentCulture);
         return T($"Token expires on {day}");
     }
