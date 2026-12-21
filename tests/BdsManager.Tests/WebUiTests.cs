@@ -16,6 +16,26 @@ public sealed class WebUiTests
         Assert.Equal(new WebUiLogLine(level, message), WebUiHost.ParseLogLine(line));
 
     [Fact]
+    public void The_web_server_files_inside_the_exe_are_written_only_when_missing_or_different()
+    {
+        var folder = Path.Combine(Path.GetTempPath(), "bdsm-webui-" + Guid.NewGuid().ToString("N"));
+        var assembly = typeof(WebUiTests).Assembly;
+        try
+        {
+            Assert.Equal(1, WebUiHost.UnpackFiles(assembly, folder)); // missing: written
+            var file = Path.Combine(folder, "sample.txt");
+            Assert.Equal("A file the web server would have.", File.ReadAllText(file).TrimEnd()); // its line end as git checked it out
+            File.WriteAllText(Path.Combine(folder, WebUiHost.CertificateName), "kept");
+            Assert.Equal(0, WebUiHost.UnpackFiles(assembly, folder)); // the same: left alone
+            File.WriteAllText(file, "an older version");
+            Assert.Equal(1, WebUiHost.UnpackFiles(assembly, folder)); // different: replaced
+            Assert.Equal("A file the web server would have.", File.ReadAllText(file).TrimEnd()); // its line end as git checked it out
+            Assert.Equal("kept", File.ReadAllText(Path.Combine(folder, WebUiHost.CertificateName))); // the rest stays
+        }
+        finally { Directory.Delete(folder, recursive: true); }
+    }
+
+    [Fact]
     public void Empty_log_lines_are_left_out()
     {
         Assert.Null(WebUiHost.ParseLogLine(null));

@@ -12,7 +12,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>BDS-Manager-Web</AssemblyName>
     <RootNamespace>BdsManager.Web</RootNamespace>
-    <Version>4.9.3</Version>
+    <Version>4.10.0</Version>
     <Product>BDS Manager</Product>
     <AssemblyTitle>BDS Manager Web UI</AssemblyTitle>
     <InvariantGlobalization>true</InvariantGlobalization>

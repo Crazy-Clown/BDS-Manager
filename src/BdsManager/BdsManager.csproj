@@ -9,7 +9,7 @@
     <AssemblyName>BDS-Manager</AssemblyName>
     <RootNamespace>BdsManager</RootNamespace>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
-    <Version>4.9.3</Version>
+    <Version>4.10.0</Version>
     <Product>BDS Manager</Product>
     <Description>Manages a Minecraft Bedrock Dedicated Server: updates, worlds, add-ons, backups and players.</Description>
     <!-- Builds record /_/ instead of this PC's folder paths (in the exe's debug info and stack traces). -->
@@ -43,6 +43,24 @@
     Data\webui. Publishing BDS Manager publishes it there too, so one command gives both. It stays framework-dependent and
     without a runtime identifier (it runs on the shared ASP.NET Core Runtime), whatever BDS Manager itself is published as.
   -->
+  <!--
+    A published BDS-Manager.exe also carries the web server's files (WebUiHost.UnpackFiles writes them to Data\webui), so the
+    exe alone is the whole download, also when BDS Manager updates itself. Only when publishing: a dev build stays quick.
+  -->
+  <Target Name="EmbedWebUi" BeforeTargets="BeforeBuild" Condition="'$(_IsPublishing)' == 'true'">
+    <PropertyGroup>
+      <_WebUiEmbed>$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)\$(IntermediateOutputPath)'))webui\</_WebUiEmbed>
+      <_WebUiDrop>RuntimeIdentifier;SelfContained;PublishSingleFile;PublishReadyToRun;PublishTrimmed;_IsPublishing</_WebUiDrop>
+    </PropertyGroup>
+    <RemoveDir Directories="$(_WebUiEmbed)" />
+    <MSBuild Projects="..\BdsManager.Web\BdsManager.Web.csproj" Targets="Restore" Properties="Configuration=$(Configuration);MSBuildRestoreSessionId=$([System.Guid]::NewGuid())" RemoveProperties="$(_WebUiDrop)" />
+    <MSBuild Projects="..\BdsManager.Web\BdsManager.Web.csproj" Targets="Publish" Properties="Configuration=$(Configuration);PublishDir=$(_WebUiEmbed)" RemoveProperties="$(_WebUiDrop)" />
+    <ItemGroup>
+      <_WebUiFile Include="$(_WebUiEmbed)*" Exclude="$(_WebUiEmbed)*.pdb" />
+      <EmbeddedResource Include="@(_WebUiFile)" LogicalName="BdsManager.webui.%(Filename)%(Extension)" WithCulture="false" />
+    </ItemGroup>
+  </Target>
+
   <Target Name="PublishWebUi" AfterTargets="Publish">
     <PropertyGroup>
       <_WebUiOut>$([System.IO.Path]::GetFullPath('$(PublishDir)'))Data\webui\</_WebUiOut>

@@ -19,6 +19,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- As a published BDS-Manager.exe carries the web server's files (WebUiTests). -->
+    <EmbeddedResource Include="webui-sample.txt" LogicalName="BdsManager.webui.sample.txt" />
+  </ItemGroup>
+
+  <ItemGroup>
     <Using Include="Xunit" />
   </ItemGroup>
 

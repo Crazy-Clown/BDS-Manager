@@ -27,6 +27,35 @@ public sealed class WebUiHost : IDisposable
     public static string ExePath => Path.Combine(Folder, ExeName);
     public static string CertificatePath => Path.Combine(Folder, CertificateName);
 
+    /// <summary>The web server's files inside a published BDS-Manager.exe: "BdsManager.webui.{file name}".</summary>
+    private const string FilePrefix = "BdsManager.webui.";
+
+    /// <summary>
+    /// A published BDS-Manager.exe carries the web server's files, so the exe alone (as BDS Manager updates itself) is
+    /// all there is to download. They are written to Data\webui when they are missing or differ from those carried; the
+    /// certificate and anything else there stay. A build without them (a dev build) leaves the folder as it is. Returns
+    /// how many files were written. Not while the web server runs: its files are in use.
+    /// </summary>
+    public static int UnpackFiles() => UnpackFiles(typeof(WebUiHost).Assembly, Folder);
+
+    internal static int UnpackFiles(System.Reflection.Assembly from, string folder)
+    {
+        var written = 0;
+        foreach (var resource in from.GetManifestResourceNames().Where(r => r.StartsWith(FilePrefix, StringComparison.Ordinal)))
+        {
+            using var stream = from.GetManifestResourceStream(resource)!;
+            using var carried = new MemoryStream();
+            stream.CopyTo(carried);
+            var bytes = carried.ToArray();
+            var path = Path.Combine(folder, resource[FilePrefix.Length..]);
+            if (File.Exists(path) && new FileInfo(path).Length == bytes.Length && File.ReadAllBytes(path).AsSpan().SequenceEqual(bytes)) continue;
+            Directory.CreateDirectory(folder);
+            File.WriteAllBytes(path, bytes);
+            written++;
+        }
+        return written;
+    }
+
     private Process? _process;
     private bool _stopping;
     private readonly object _input = new(); // one line at a time on the web server's input, from any thread

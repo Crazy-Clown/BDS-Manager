@@ -180,6 +180,16 @@ public sealed partial class MainForm
         {
             CancelWebRestart();
             var port = _main.WebUiPort;
+            // The web server's files, from inside BDS-Manager.exe: those of this version, also after it updated itself.
+            try
+            {
+                if (await Task.Run(WebUiHost.UnpackFiles) is > 0 and var written)
+                    _appLog.Info($"Web UI: {written} file(s) of the web server written to the webui folder of the Data folder.");
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                _appLog.Warning($"Web UI: the web server's files could not be written to the webui folder: {ex.Message}");
+            }
             if (!File.Exists(WebUiHost.ExePath))
             {
                 _appLog.Warning($"Web UI: {WebUiHost.ExeName} is not in the webui folder of the Data folder.");
