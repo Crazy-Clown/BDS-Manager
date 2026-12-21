@@ -388,3 +388,25 @@ body.flat .banner-stop { box-shadow: inset 2px 2px 0 var(--btn-red-light), inset
 @media (max-width: 760px) {
   .fold-all { margin-left: 0; width: 100%; }
 }
+
+/* ─── The Players page: a row per player, with a bar in the colour of their instance ─── */
+.players { list-style: none; margin: 0 0 22px; padding: 0; display: flex; flex-direction: column; gap: 6px; max-width: 1400px; }
+.player {
+  display: grid; grid-template-columns: minmax(140px, 1.2fr) auto minmax(120px, 1fr) minmax(0, 3fr); align-items: center; gap: 6px 18px;
+  padding: 10px 14px; background: var(--panel); border: 2px solid var(--outline); border-left: 8px solid var(--accent);
+  box-shadow: inset 0 -3px 0 var(--panel-dark);
+}
+body.flat .player { box-shadow: inset 2px 2px 0 var(--panel-light), inset -2px -2px 0 var(--panel-dark); }
+.player-name { font: 18px/1.2 "BDS Pixel", sans-serif; overflow-wrap: anywhere; }
+.player .chip { justify-self: start; }
+.player.offline .chip { color: var(--muted); }
+.player.offline .player-name, .player.offline .player-facts { opacity: .7; }
+.player-instance { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-family: "BDS Pixel", sans-serif; font-size: 13px; }
+.player-facts { display: flex; flex-wrap: wrap; gap: 2px 18px; font-size: 14px; }
+.player-facts div { display: flex; align-items: baseline; gap: 6px; }
+.player-facts dt, .player-facts dd { white-space: nowrap; }
+.players.none .player { grid-template-columns: minmax(140px, auto) 1fr; }
+@media (max-width: 1100px) {
+  .player { grid-template-columns: 1fr auto; }
+  .player-instance, .player-facts { grid-column: 1 / -1; }
+}

@@ -15,6 +15,7 @@ namespace BdsManager;
 //                              console    new lines of an instance's console (Reset: these are all of them, from the start)
 //                              page       the sections of a page of an instance (its Server page), whenever they change
 //                              worlds     the worlds of an instance, whenever they change
+//                              players    the players of an instance (online, and offline on the allowlist), whenever that changes
 //                              reply      the answer to a request
 //   web server → BDS Manager   request    start, stop, restart or a console command, for an instance, by a signed-in account
 //
@@ -45,6 +46,12 @@ public sealed record WebInstance(string Name, string Colour, string State, bool 
 /// "Not loaded yet") or empty; Rows are its facts (seed, last played, backups). Both in BDS Manager's language.
 /// </summary>
 public sealed record WebWorld(string Name, string Status, bool Active, bool Running, bool Exists, IReadOnlyList<WebRow> Rows);
+
+/// <summary>
+/// A player of an instance, as the Players page lists them: online, or offline but on the allowlist (only while the allowlist
+/// is on). Status ("Online", "Offline") and Rows (permission, world, last online, total time) are in BDS Manager's language.
+/// </summary>
+public sealed record WebPlayer(string Name, bool Online, string Status, IReadOnlyList<WebRow> Rows);
 
 /// <summary>A kind of console input (WebBridge.Kinds): its name, what it does, the box's hint, and whether it has a "To:" and a colour.</summary>
 public sealed record WebCommandKind(string Key, string Name, string About, string Placeholder, bool HasTo, bool HasColour);
@@ -89,7 +96,11 @@ public sealed record WebSection(string Key, string Title, string? Summary, IRead
 /// <summary>One message between BDS Manager and its web server. <see cref="Type"/> says which fields are used.</summary>
 public sealed record WebMessage(string Type)
 {
-    public const string Instances = "instances", Console = "console", Reply = "reply", Request = "request", Settings = "settings", Page = "page", Worlds = "worlds";
+    public const string Instances = "instances", Console = "console", Reply = "reply", Request = "request", Settings = "settings", Page = "page", Worlds = "worlds",
+        Players = "players";
+
+    /// <summary>players: the players of the instance (in <see cref="Instance"/>) to list, online ones first.</summary>
+    public IReadOnlyList<WebPlayer>? PlayerList { get; init; }
 
     /// <summary>worlds: the worlds of the instance (in <see cref="Instance"/>), in the order of its list.</summary>
     public IReadOnlyList<WebWorld>? WorldList { get; init; }

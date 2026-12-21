@@ -38,6 +38,16 @@ internal sealed class Bridge(TextWriter toBdsManager, ILogger<Bridge> log)
 
     private readonly Dictionary<(string Instance, string Page), IReadOnlyList<WebSection>> _pages = new(new PageKey());
     private readonly Dictionary<string, IReadOnlyList<WebWorld>> _worlds = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, IReadOnlyList<WebPlayer>> _players = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The players of an instance changed: its name.</summary>
+    public event Action<string>? PlayersChanged;
+
+    /// <summary>The players of every instance, as BDS Manager last sent them, in the order of the instances.</summary>
+    public IReadOnlyList<(string Instance, IReadOnlyList<WebPlayer> Players)> Players()
+    {
+        lock (_lock) return [.. _instances.Select(i => (i.Name, _players.TryGetValue(i.Name, out var p) ? p : (IReadOnlyList<WebPlayer>)[]))];
+    }
 
     /// <summary>The worlds of an instance changed: its name.</summary>
     public event Action<string>? WorldsChanged;
@@ -89,6 +99,8 @@ internal sealed class Bridge(TextWriter toBdsManager, ILogger<Bridge> log)
                         _consoles.Remove(gone);
                     foreach (var gone in _worlds.Keys.Where(k => _instances.All(i => !string.Equals(i.Name, k, StringComparison.OrdinalIgnoreCase))).ToList())
                         _worlds.Remove(gone);
+                    foreach (var gone in _players.Keys.Where(k => _instances.All(i => !string.Equals(i.Name, k, StringComparison.OrdinalIgnoreCase))).ToList())
+                        _players.Remove(gone);
                 }
                 InstancesChanged?.Invoke();
                 break;
@@ -108,6 +120,10 @@ internal sealed class Bridge(TextWriter toBdsManager, ILogger<Bridge> log)
             case WebMessage.Worlds when message.Instance is { } owner:
                 lock (_lock) _worlds[owner] = message.WorldList ?? [];
                 WorldsChanged?.Invoke(owner);
+                break;
+            case WebMessage.Players when message.Instance is { } of2:
+                lock (_lock) _players[of2] = message.PlayerList ?? [];
+                PlayersChanged?.Invoke(of2);
                 break;
             case WebMessage.Settings:
                 lock (_lock) Settings = message;

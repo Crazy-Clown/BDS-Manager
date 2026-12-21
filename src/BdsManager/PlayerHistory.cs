@@ -127,6 +127,22 @@ public sealed class PlayerHistory
         SaveAll();
     }
 
+    /// <summary>
+    /// The finished visits in an instance's data folder, read without changing anything there (the constructor also takes
+    /// in the visits a running server was cut off in): for the web pages, about instances whose history isn't loaded.
+    /// </summary>
+    public static IReadOnlyList<Visit> ReadVisits(string folder)
+    {
+        var path = Path.Combine(folder, FileName);
+        try { return File.Exists(path) ? [.. File.ReadLines(path).Select(Parse).OfType<Visit>()] : []; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return []; }
+    }
+
+    /// <summary>When each player was last on and for how long in all, by XUID, from visits such as <see cref="ReadVisits"/>'.</summary>
+    public static IReadOnlyDictionary<string, PlayerTimes> TimesOf(IEnumerable<Visit> visits, DateTime now) =>
+        visits.GroupBy(v => v.Xuid).ToDictionary(g => g.Key, g => new PlayerTimes(
+            g.Max(v => v.Left ?? now), g.Aggregate(TimeSpan.Zero, (sum, v) => sum + v.Length(now)), g.Any(v => v.Left == null)));
+
     /// <summary>When each player was last on and for how long in all, by XUID.</summary>
     public IReadOnlyDictionary<string, PlayerTimes> Times(DateTime now) =>
         _visits.Concat(_online.Values).GroupBy(v => v.Xuid).ToDictionary(g => g.Key, g => new PlayerTimes(

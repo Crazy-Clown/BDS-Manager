@@ -30,6 +30,7 @@ public sealed partial class MainForm
         _webInstancesSent = _webSettingsSent = null;
         _webPagesSent.Clear();
         _webWorldsSeen.Clear();
+        _webPlayersSeen.Clear();
         SendWebInstances();
         foreach (var instance in AllInstances)
         {
@@ -45,6 +46,7 @@ public sealed partial class MainForm
         _webInstancesSent = _webSettingsSent = null;
         _webPagesSent.Clear();
         _webWorldsSeen.Clear();
+        _webPlayersSeen.Clear();
     }
 
     private string? _webSettingsSent;
@@ -91,7 +93,8 @@ public sealed partial class MainForm
     {
         if (!_webUi.Running || _exiting || IsDisposed) return;
         SendWebSettings();
-        SendWebWorlds(); // looked at every time: a world can change without the cards changing
+        SendWebWorlds(); // looked at every time: a world or a player can change without the cards changing
+        SendWebPlayers();
         var list = AllInfo.Select(i => WebInstanceOf(i) with { Online = RunOf(i.Instance).Players.OnlineNames }).ToList();
         var message = new WebMessage(WebMessage.Instances) { List = list };
         var encoded = WebBridge.Encode(message);

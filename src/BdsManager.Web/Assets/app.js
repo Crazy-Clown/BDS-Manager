@@ -17,6 +17,7 @@ let instances = [];
 let palette = [];
 let sections = []; // the Server page of the chosen instance, as BDS Manager sends it
 let worldsOf = [];  // the worlds of every instance: [{ name, worlds }], on the Worlds and Summary pages
+let playersOf = []; // the players of every instance: [{ name, players }], on the Players and Summary pages
 let consoleHelp = null; // the console box's kinds, colours, suggestions and words, in BDS Manager's language
 let connected = false;
 const working = new Set(); // "name/what" while a request is on its way
@@ -257,7 +258,7 @@ function section(instance, s) {
 
 
 // ─── The Summary page: a tile for each page, with what is going on there ───
-const glyphs = { instances: "▦", server: "⚙", console: ">_", worlds: "◈" };
+const glyphs = { instances: "▦", server: "⚙", players: "☺", console: ">_", worlds: "◈" };
 /** A tile: all of it opens the page, except a control in it (the instance picker). */
 function summaryTile(name, lines, control) {
   const href = "/" + name + (chosen ? "?i=" + encodeURIComponent(chosen) : "");
@@ -288,6 +289,10 @@ function summary() {
       instance.version ? t("webui.version") + ": " + instance.version : null,
       instance.update ? el("span", { class: "tile-line tone-green" }, t("webui.update-to", { version: instance.update }))
         : instance.upToDate ? t("webui.up-to-date") : null]),
+    summaryTile("players", [
+      t("webui.online-count", { count: playersOf.reduce((n, i) => n + i.players.filter((p) => p.online).length, 0) }),
+      playersOf.flatMap((i) => i.players.filter((p) => p.online).slice(0, 6).map((p) => el("span", { class: "tile-line" },
+        el("span", { class: "swatch", style: "--accent:" + (instances.find((x) => same(x.name, i.name))?.colour ?? "") }), " ", p.name)))]),
     summaryTile("console", [
       el("span", { class: "tile-line" }, el("span", { class: "swatch", style: "--accent:" + instance.colour }), " ", instance.name + ": ",
         el("span", { class: instance.canRestart ? "tone-green" : "" }, instance.state)),
@@ -297,6 +302,39 @@ function summary() {
       runningWorlds.map(({ w, i }) => el("span", { class: "tile-line" },
         el("span", { class: "swatch", style: "--accent:" + (i?.colour ?? "") }), " ", w.name)),
     ]));
+}
+
+
+// ─── The Players page: who is online on every instance, then who is on an allowlist and offline ───
+/** One player: a bar in their instance's colour, the name, online or not, the instance and the facts. */
+function playerRow(instance, p) {
+  return el("li", { class: "player" + (p.online ? " online" : " offline"), style: "--accent:" + instance.colour },
+    el("span", { class: "player-name" }, p.name),
+    el("span", { class: "chip" + (p.online ? " green" : "") }, p.status),
+    el("span", { class: "player-instance" }, el("span", { class: "swatch", "aria-hidden": "true" }), instance.name),
+    p.rows.length ? el("dl", { class: "player-facts" }, p.rows.map((r) => el("div", {}, el("dt", {}, r.label), el("dd", {}, r.value)))) : null);
+}
+function playersPage() {
+  if (playersOf.length === 0) return [el("p", { class: "notice" }, t("webui.waiting"))];
+  const all = playersOf.flatMap(({ name, players }) => {
+    const instance = instances.find((i) => same(i.name, name));
+    return instance ? players.map((p) => ({ instance, p })) : [];
+  });
+  const byInstance = (a, b) => instances.indexOf(a.instance) - instances.indexOf(b.instance);
+  const online = all.filter(({ p }) => p.online).sort(byInstance);
+  const offline = all.filter(({ p }) => !p.online).sort(byInstance);
+  // An instance with nobody to list (nobody online, and no allowlist or nobody on it) says so.
+  const empty = instances.filter((i) => !all.some(({ instance }) => instance === i));
+  const list = (title, rows) => rows.length ? [el("h2", { class: "section-title" }, title + " (" + rows.length + ")"),
+    el("ul", { class: "players" }, rows.map(({ instance, p }) => playerRow(instance, p)))] : null;
+  return [
+    list(t("webui.players-online"), online),
+    list(t("webui.players-allowlisted"), offline),
+    empty.length ? el("ul", { class: "players none" }, empty.map((i) =>
+      el("li", { class: "player nobody", style: "--accent:" + i.colour },
+        el("span", { class: "player-instance" }, el("span", { class: "swatch", "aria-hidden": "true" }), i.name),
+        el("span", { class: "muted" }, t("webui.no-users"))))) : null,
+  ].flat().filter(Boolean);
 }
 
 // ─── The Worlds page: a tile for each world of each instance, in the instance's colour ───
@@ -470,7 +508,7 @@ function render() {
   if (instances.length === 0) { bar.replaceChildren(); content.replaceChildren(el("p", { class: "notice" }, t("webui.no-instances"))); return; }
   if (!current()) choose(instances[0].name, true); // the remembered one is gone (deleted, renamed): the first one
   // The Summary, Instances and Worlds pages are about all of them: no instance bar there.
-  bar.replaceChildren(page === "instances" || page === "worlds" ? el("p", { class: "running-of" }, t("webui.running-of",
+  bar.replaceChildren(page === "instances" || page === "worlds" || page === "players" ? el("p", { class: "running-of" }, t("webui.running-of",
     { running: instances.filter((i) => i.running).length, total: instances.length })) : page === "summary" ? "" : instanceBar());
   const instance = current();
   if (page === "summary") {
@@ -480,6 +518,8 @@ function render() {
   } else if (page === "server") {
     content.replaceChildren(el("div", { class: "server-page" },
       sections.length ? sections.map((s) => section(instance, s)) : el("p", { class: "notice" }, t("webui.waiting"))));
+  } else if (page === "players") {
+    content.replaceChildren(...playersPage());
   } else if (page === "console") {
     content.replaceChildren(consoleBar(instance));
     commandBox.disabled = !instance.running;
@@ -577,7 +617,7 @@ function listen() {
   events?.close();
   listeningFor = want;
   events = new EventSource("/api/events" + (want ? "?instance=" + encodeURIComponent(want) + "&page=" + page
-    : page === "worlds" || page === "summary" ? "?page=" + page : ""));
+    : page === "worlds" || page === "summary" || page === "players" ? "?page=" + page : ""));
   events.addEventListener("settings", (e) => {
     const data = JSON.parse(e.data);
     palette = data.palette ?? [];
@@ -593,6 +633,7 @@ function listen() {
   });
   events.addEventListener("page", (e) => { sections = JSON.parse(e.data).sections ?? []; render(); });
   events.addEventListener("worlds", (e) => { worldsOf = JSON.parse(e.data).instances ?? []; render(); });
+  events.addEventListener("players", (e) => { playersOf = JSON.parse(e.data).instances ?? []; render(); });
   events.addEventListener("console", (e) => {
     const data = JSON.parse(e.data);
     addLines(data.lines, data.reset);

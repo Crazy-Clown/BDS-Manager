@@ -9,7 +9,7 @@ namespace BdsManager.Web;
 /// phone) and the page itself, which app.js fills in from the stream of events. The frame is centred and at most 1920
 /// pixels wide, so a very wide screen shows background on both sides instead of a stretched page.
 ///   /summary  a tile for each page   /instances  every instance as a card   /server  the Server page of one
-///   /console  its console   /worlds  the worlds of every instance, as tiles
+///   /players  the players of every instance   /console  its console   /worlds  the worlds of every instance, as tiles
 /// The instance a page is about is chosen in the page (?i=name) and remembered in the browser: it never changes the
 /// instance that is open in BDS Manager on the PC.
 /// </summary>
@@ -21,7 +21,7 @@ internal static class Pages
     /// <summary>The pages of the menu, in its order: the path, the text's key.</summary>
     private static readonly (string Page, string Key)[] Menu =
     [
-        ("summary", "webui.menu-summary"), ("instances", "webui.menu-instances"), ("server", "webui.menu-server"), ("console", "webui.menu-console"), ("worlds", "webui.menu-worlds"),
+        ("summary", "webui.menu-summary"), ("instances", "webui.menu-instances"), ("server", "webui.menu-server"), ("players", "webui.menu-players"), ("console", "webui.menu-console"), ("worlds", "webui.menu-worlds"),
     ];
 
     public static void Map(WebApplication app)

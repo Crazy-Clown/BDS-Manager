@@ -17,7 +17,7 @@ public sealed class WebPagesTests
         var keys = sources.SelectMany(s => Regex.Matches(s, @"""(webui\.[a-z0-9-]*[a-z0-9])""").Select(m => m.Groups[1].Value)).ToHashSet();
         keys.UnionWith(["webui.start", "webui.stop", "webui.restart", "webui.warning-firewall"]);
         // The Summary page's tiles: "webui.summary-" and the page.
-        keys.UnionWith(new[] { "instances", "server", "console", "worlds" }.Select(p => "webui.summary-" + p));
+        keys.UnionWith(new[] { "instances", "server", "players", "console", "worlds" }.Select(p => "webui.summary-" + p));
         return keys;
     }
 
@@ -96,5 +96,33 @@ public sealed class WebPagesTests
         var request = new WebMessage(WebMessage.Request) { Action = WebBridge.Command, Command = "hello", Key = "whisper", Value = "c", To = "Steve" };
         var asked = WebBridge.Decode(WebBridge.Encode(request))!;
         Assert.Equal(("whisper", "c", "Steve"), (asked.Key, asked.Value, asked.To));
+    }
+
+    [Fact]
+    public void The_players_page_reads_a_history_without_changing_it()
+    {
+        var folder = Directory.CreateTempSubdirectory("bdsm-history-").FullName;
+        try
+        {
+            var start = new DateTime(2026, 12, 1, 10, 0, 0, DateTimeKind.Utc);
+            var lines = new[]
+            {
+                new Visit("111", "Steve", "W", start, start.AddHours(1)),
+                new Visit("111", "Steve", "W", start.AddDays(1), start.AddDays(1).AddMinutes(30)),
+            }.Select(v => System.Text.Json.JsonSerializer.Serialize(v));
+            var path = Path.Combine(folder, PlayerHistory.FileName);
+            File.WriteAllLines(path, lines);
+            var online = Path.Combine(folder, PlayerHistory.OnlineFileName);
+            File.WriteAllText(online, "{}"); // a running server's: must stay
+            var visits = PlayerHistory.ReadVisits(folder);
+            Assert.Equal(2, visits.Count);
+            var steve = PlayerHistory.TimesOf(visits, start.AddDays(2))["111"];
+            Assert.Equal(TimeSpan.FromMinutes(90), steve.Total);
+            Assert.Equal(start.AddDays(1).AddMinutes(30), steve.LastSeen);
+            Assert.False(steve.Online);
+            Assert.True(File.Exists(online));
+            Assert.Empty(PlayerHistory.ReadVisits(Path.Combine(folder, "none")));
+        }
+        finally { Directory.Delete(folder, true); }
     }
 }
