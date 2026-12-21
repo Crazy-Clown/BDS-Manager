@@ -31,6 +31,7 @@ public sealed class AppSettings
         public bool WebUiOn;
         public int WebUiPort = WebUiHost.DefaultPort;
         public string WebUiCertificateKey = "";
+        public WebHttps? WebUiHttps;
         public bool AdvancedOn;
         public bool? UseWindowsFirewall;
         public bool ToldFirewallOff;
@@ -224,6 +225,10 @@ public sealed class AppSettings
     /// <summary>The password of the web server's certificate, encrypted for this Windows user (see <see cref="WebUiSecret"/>).</summary>
     [AppWide]
     public string WebUiCertificateKey { get => _wide.WebUiCertificateKey; set => _wide.WebUiCertificateKey = value; }
+
+    /// <summary>The Let's Encrypt certificate of the Web Management UI and its Cloudflare name. Null: the self-signed certificate.</summary>
+    [AppWide]
+    public WebHttps? WebUiHttps { get => _wide.WebUiHttps; set => _wide.WebUiHttps = value; }
 
     /// <summary>Advanced Server Configurations shows the settings. Off by default: then they aren't read, and no cards are made.</summary>
     [AppWide]

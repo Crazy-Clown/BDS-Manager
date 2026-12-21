@@ -3,7 +3,8 @@ using System.Security.Cryptography.X509Certificates;
 using BdsManager.Web;
 
 // BDS Manager starts this process with: --port <port> --certificate <file.pfx> [--local]
-// and writes the certificate's password as the first line of standard input. When BDS Manager closes, standard input
+// and writes the certificate's password as the first line of standard input. "certificate <password>" later on means the
+// file holds a new certificate (a renewal), which is used from then on without a restart. When BDS Manager closes, standard input
 // ends, and so does this process: it never outlives the program that started it.
 // Log lines go to standard output, one per line ("info: …", "warn: …", "fail: …"): BDS Manager puts them in its own log.
 
@@ -16,8 +17,8 @@ if (!WebOptions.TryParse(args, out var options, out var problem))
 var password = Console.In.ReadLine();
 if (password == null) return 0; // BDS Manager was gone already
 
-X509Certificate2 certificate;
-try { certificate = X509CertificateLoader.LoadPkcs12FromFile(options.Certificate, password); }
+var certificate = new ServerCertificate(options.Certificate);
+try { certificate.Load(password); }
 catch (Exception ex) when (ex is System.Security.Cryptography.CryptographicException or IOException or UnauthorizedAccessException)
 {
     Console.Error.WriteLine($"The certificate could not be read: {ex.Message}");
@@ -42,8 +43,11 @@ builder.WebHost.ConfigureKestrel(kestrel =>
 {
     kestrel.AddServerHeader = false;
     // --local: this PC only, while the firewall rule is missing (so Windows asks nothing either).
-    if (options.LocalOnly) kestrel.ListenLocalhost(options.Port, listen => listen.UseHttps(certificate));
-    else kestrel.ListenAnyIP(options.Port, listen => listen.UseHttps(certificate));
+    // The certificate is picked for each connection, so a renewed one is used without a restart.
+    void Https(Microsoft.AspNetCore.Server.Kestrel.Core.ListenOptions listen) =>
+        listen.UseHttps((_, _, _, _) => certificate.OptionsAsync(), state: null!);
+    if (options.LocalOnly) kestrel.ListenLocalhost(options.Port, Https);
+    else kestrel.ListenAnyIP(options.Port, Https);
 });
 
 // The keys that sign the session cookies are kept, so "Remember this device" outlasts a restart. On Windows they are
@@ -77,7 +81,20 @@ app.Lifetime.ApplicationStarted.Register(() => app.Logger.LogInformation("Listen
 var lifetime = app.Lifetime;
 _ = Task.Run(() =>
 {
-    while (Console.In.ReadLine() != null) { } // nothing more is sent for now; the end of the input is what counts
+    // "certificate <password>": a new certificate is in the file. The end of the input: BDS Manager closed.
+    while (Console.In.ReadLine() is { } line)
+    {
+        if (ServerCertificate.NewPassword(line) is not { } newPassword) continue;
+        try
+        {
+            certificate.Load(newPassword);
+            app.Logger.LogInformation("Now using the new certificate ({Thumbprint}).", certificate.Thumbprint);
+        }
+        catch (Exception ex) when (ex is System.Security.Cryptography.CryptographicException or IOException or UnauthorizedAccessException)
+        {
+            app.Logger.LogError("The new certificate could not be read, so the one before stays in use: {Message}", ex.Message);
+        }
+    }
     app.Logger.LogInformation("BDS Manager closed: the web server stops.");
     lifetime.StopApplication();
 });

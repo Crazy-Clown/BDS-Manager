@@ -55,6 +55,7 @@ public sealed partial class MainForm
         DiscordEvent.AppUpdateAvailable => T("BDS Manager updates available"),
         DiscordEvent.AppUpdateSucceeded => T("BDS Manager update succeeded"),
         DiscordEvent.AppUpdateFailed => T("BDS Manager update failed"),
+        DiscordEvent.WebUiProblem => T("Web Management UI problems"),
         _ => what.ToString(),
     };
 

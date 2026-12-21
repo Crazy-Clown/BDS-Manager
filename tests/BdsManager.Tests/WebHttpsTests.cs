@@ -1,0 +1,186 @@
+using System.Net;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using System.Text;
+using System.Text.Json.Nodes;
+using BdsManager;
+
+namespace BdsManager.Tests;
+
+public sealed class WebHttpsTests
+{
+    private static readonly DateTime Issued = new(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc);
+
+    [Fact]
+    public void A_90_day_certificate_renews_30_days_before_it_ends()
+    {
+        var expires = Issued.AddDays(90);
+        Assert.Equal(expires.AddDays(-30), WebHttps.RenewFrom(Issued, expires));
+    }
+
+    [Fact]
+    public void A_short_certificate_renews_with_a_third_of_its_life_left() =>
+        Assert.Equal(Issued.AddDays(4), WebHttps.RenewFrom(Issued, Issued.AddDays(6)));
+
+    [Fact]
+    public void Renewal_is_due_when_it_is_time_or_another_certificate_is_in_use()
+    {
+        var https = new WebHttps { Thumbprint = "AB", IssuedUtc = Issued, ExpiresUtc = Issued.AddDays(90) };
+        Assert.False(https.RenewalDue(Issued.AddDays(10), "ab"));
+        Assert.True(https.RenewalDue(Issued.AddDays(61), "AB"));
+        Assert.True(https.RenewalDue(Issued.AddDays(10), "CD")); // a self-signed one took its place
+        Assert.True(https.RenewalDue(Issued.AddDays(10), null));
+        Assert.True(new WebHttps().RenewalDue(Issued, null)); // never issued
+    }
+
+    [Fact]
+    public void After_a_failure_renewal_waits_6_hours()
+    {
+        var now = Issued.AddDays(70);
+        var https = new WebHttps { Thumbprint = "AB", IssuedUtc = Issued, ExpiresUtc = Issued.AddDays(90), ProblemUtc = now.AddHours(-1) };
+        Assert.False(https.RenewalDue(now, "AB"));
+        Assert.True(https.RenewalDue(now.AddHours(6), "AB"));
+    }
+
+    [Theory]
+    [InlineData("bds", null)]
+    [InlineData("web-ui2", null)]
+    [InlineData("", "empty")]
+    [InlineData("-bds", "characters")]
+    [InlineData("bds-", "characters")]
+    [InlineData("b.ds", "characters")]
+    [InlineData("bds ui", "characters")]
+    public void The_first_part_of_the_name_is_checked(string label, string? problem) => Assert.Equal(problem, WebHttps.LabelProblem(label));
+
+    [Fact]
+    public void A_name_longer_than_63_characters_is_refused() => Assert.Equal("too long", WebHttps.LabelProblem(new string('a', 64)));
+
+    [Fact]
+    public void The_full_name_is_in_lower_case() => Assert.Equal("bds.example.com", WebHttps.FullName(" BDS ", "Example.com"));
+
+    [Fact]
+    public void The_settings_keep_the_https_setup()
+    {
+        var settings = new AppSettings { WebUiHttps = new WebHttps { Name = "bds.example.com", RecordId = "r1", Staging = true } };
+        var json = System.Text.Json.JsonSerializer.Serialize(settings.WebUiHttps);
+        var back = System.Text.Json.JsonSerializer.Deserialize<WebHttps>(json)!;
+        Assert.Equal(("bds.example.com", "r1", true), (back.Name, back.RecordId, back.Staging));
+    }
+
+    [Fact]
+    public void Txt_values_are_read_from_a_dns_answer()
+    {
+        var answer = JsonNode.Parse("""{"Status":0,"Answer":[{"name":"_acme-challenge.bds.example.com","type":16,"data":"\"abc\""},{"type":5,"data":"x"}]}""");
+        Assert.Equal(["abc"], LetsEncrypt.TxtValues(answer));
+        Assert.Empty(LetsEncrypt.TxtValues(JsonNode.Parse("""{"Status":3}""")));
+    }
+
+    [Fact]
+    public void The_certificate_goes_in_a_pfx_with_its_key_and_its_issuer()
+    {
+        using var caKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var caRequest = new CertificateRequest("CN=Test CA", caKey, HashAlgorithmName.SHA256);
+        caRequest.CertificateExtensions.Add(new X509BasicConstraintsExtension(true, false, 0, true));
+        using var ca = caRequest.CreateSelfSigned(Issued, Issued.AddYears(1));
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        using var leaf = new CertificateRequest("CN=bds.example.com", key, HashAlgorithmName.SHA256)
+            .Create(ca, Issued, Issued.AddDays(90), [1, 2, 3, 4]);
+
+        var issued = LetsEncrypt.Package(leaf.ExportCertificatePem(), [ca.ExportCertificatePem()], key);
+
+        Assert.Equal(leaf.Thumbprint, issued.Thumbprint);
+        Assert.Equal(Issued.AddDays(90), issued.ExpiresUtc);
+        var all = X509CertificateLoader.LoadPkcs12Collection(issued.Pfx, issued.Password);
+        Assert.Equal(2, all.Count);
+        Assert.True(all.Single(c => c.Thumbprint == leaf.Thumbprint).HasPrivateKey);
+        Assert.Contains(all, c => c.Thumbprint == ca.Thumbprint);
+    }
+
+    // ───────────────────────────── Cloudflare ─────────────────────────────
+
+    private sealed class FakeCloudflare(Func<HttpRequestMessage, (HttpStatusCode, string)> answer) : HttpMessageHandler
+    {
+        public List<(HttpMethod Method, string Path, string? Body, string? Auth)> Calls { get; } = [];
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            var body = request.Content == null ? null : await request.Content.ReadAsStringAsync(ct);
+            Calls.Add((request.Method, request.RequestUri!.PathAndQuery, body, request.Headers.Authorization?.ToString()));
+            var (status, json) = answer(request);
+            return new HttpResponseMessage(status) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
+        }
+    }
+
+    private static string Ok(string result) => $$"""{"success":true,"errors":[],"result":{{result}}}""";
+
+    [Fact]
+    public async Task The_token_is_sent_and_checked()
+    {
+        using var fake = new FakeCloudflare(_ => (HttpStatusCode.OK, Ok("""{"id":"t","status":"active"}""")));
+        using var api = new CloudflareApi(" secret ", fake);
+        Assert.True(await api.VerifyAsync());
+        Assert.Equal("/client/v4/user/tokens/verify", fake.Calls[0].Path);
+        Assert.Equal("Bearer secret", fake.Calls[0].Auth);
+    }
+
+    [Fact]
+    public async Task A_refused_token_is_not_valid()
+    {
+        using var fake = new FakeCloudflare(_ => (HttpStatusCode.Unauthorized, """{"success":false,"errors":[{"code":1000,"message":"Invalid API Token"}]}"""));
+        using var api = new CloudflareApi("bad", fake);
+        Assert.False(await api.VerifyAsync());
+    }
+
+    [Fact]
+    public async Task Zones_are_listed_by_name()
+    {
+        using var fake = new FakeCloudflare(_ => (HttpStatusCode.OK, Ok("""[{"id":"2","name":"zeta.org"},{"id":"1","name":"example.com"}]""")));
+        using var api = new CloudflareApi("t", fake);
+        Assert.Equal([new CloudflareZone("1", "example.com"), new CloudflareZone("2", "zeta.org")], await api.ZonesAsync());
+    }
+
+    [Fact]
+    public async Task An_A_record_is_made_dns_only()
+    {
+        using var fake = new FakeCloudflare(_ => (HttpStatusCode.OK, Ok("""{"id":"r1","type":"A","name":"bds.example.com","content":"192.168.1.5"}""")));
+        using var api = new CloudflareApi("t", fake);
+        var record = await api.CreateAsync("z1", "A", "bds.example.com", "192.168.1.5");
+        Assert.Equal(new CloudflareRecord("r1", "A", "bds.example.com", "192.168.1.5"), record);
+        var (method, path, body, _) = fake.Calls.Single();
+        Assert.Equal(HttpMethod.Post, method);
+        Assert.Equal("/client/v4/zones/z1/dns_records", path);
+        var sent = JsonNode.Parse(body!)!;
+        Assert.False(sent["proxied"]!.GetValue<bool>());
+        Assert.Equal("192.168.1.5", sent["content"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task A_txt_record_has_no_proxied_setting()
+    {
+        using var fake = new FakeCloudflare(_ => (HttpStatusCode.OK, Ok("""{"id":"x","type":"TXT","name":"_acme-challenge.bds.example.com","content":"v"}""")));
+        using var api = new CloudflareApi("t", fake);
+        await api.CreateAsync("z1", "TXT", "_acme-challenge.bds.example.com", "v");
+        Assert.Null(JsonNode.Parse(fake.Calls.Single().Body!)!["proxied"]);
+    }
+
+    [Fact]
+    public async Task Only_the_given_record_is_changed()
+    {
+        using var fake = new FakeCloudflare(_ => (HttpStatusCode.OK, Ok("""{"id":"r1","type":"A","name":"bds.example.com","content":"192.168.1.9"}""")));
+        using var api = new CloudflareApi("t", fake);
+        await api.UpdateAddressAsync("z1", "r1", "192.168.1.9");
+        var (method, path, _, _) = fake.Calls.Single();
+        Assert.Equal(HttpMethod.Patch, method);
+        Assert.Equal("/client/v4/zones/z1/dns_records/r1", path);
+    }
+
+    [Fact]
+    public async Task Cloudflare_errors_are_told()
+    {
+        using var fake = new FakeCloudflare(_ => (HttpStatusCode.BadRequest, """{"success":false,"errors":[{"code":81057,"message":"Record already exists."}]}"""));
+        using var api = new CloudflareApi("t", fake);
+        var ex = await Assert.ThrowsAsync<CloudflareException>(() => api.CreateAsync("z1", "A", "bds.example.com", "1.2.3.4"));
+        Assert.Contains("Record already exists.", ex.Message);
+        Assert.False(ex.TokenRefused);
+    }
+}

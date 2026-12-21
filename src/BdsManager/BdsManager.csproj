@@ -34,4 +34,8 @@
     <EmbeddedResource Include="Fonts\*" LogicalName="BdsManager.%(Filename)%(Extension)" />
   </ItemGroup>
 
+  <ItemGroup>
+    <PackageReference Include="Certes" Version="4.1.0" />
+  </ItemGroup>
+
 </Project>

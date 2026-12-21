@@ -53,7 +53,7 @@ public sealed partial class MainForm
         _webUi.Logged += line => _appLog.Write(line.Level, "Web UI: " + line.Message);
         _webUi.Crashed += code => RunOnUi(() => WebUiCrashed(code));
         ShowWebUi(T("Off"), Ore.Muted);
-        return _webTab = TabWith(T("Web Management"), OreIcons.Web, section, BuildWebUsersGroup());
+        return _webTab = TabWith(T("Web Management"), OreIcons.Web, section, BuildWebHttpsGroup(), BuildWebUsersGroup());
     }
 
     /// <summary>
@@ -204,10 +204,9 @@ public sealed partial class MainForm
                 await Task.Delay(500);
             }
             if (!_webUi.Running) return; // it crashed: WebUiCrashed says so
-            var address = $"https://{(ruleMissing ? "localhost" : WebUiAddress())}:{port}";
-            if (ruleMissing) ShowWebUi(T($"Running at {address}, but only on this PC: the firewall rule for port {port} is missing. Turn the switch off and on to add it."), Ore.Orange);
-            else ShowWebUi(T($"Running at {address}"), Ore.Green);
-            Log($"Web Management UI is running at {address}.");
+            _webLocalOnly = ruleMissing;
+            ShowWebUiRunning();
+            Log($"Web Management UI is running at {WebUiUrl()}.");
         }
         finally
         {
@@ -312,6 +311,19 @@ public sealed partial class MainForm
         return rules != null && rules.Any(r => r.Name == FirewallRules.WebUiRuleName && r.Enabled && r.Inbound && r.Allow
             && r.Protocol.Equals("TCP", StringComparison.OrdinalIgnoreCase) && FirewallRules.Covers(r.LocalPort, port)
             && string.Equals(r.Program, WebUiHost.ExePath, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>The web server listens on this PC only: its firewall rule is missing.</summary>
+    private bool _webLocalOnly;
+
+    /// <summary>Where the running web server is reached: its Let's Encrypt name, or this PC's address (localhost if only from here).</summary>
+    private string WebUiUrl() => $"https://{(_webLocalOnly ? "localhost" : _main.WebUiHttps?.Name ?? WebUiAddress())}:{_main.WebUiPort}";
+
+    private void ShowWebUiRunning()
+    {
+        var (address, port) = (WebUiUrl(), _main.WebUiPort);
+        if (_webLocalOnly) ShowWebUi(T($"Running at {address}, but only on this PC: the firewall rule for port {port} is missing. Turn the switch off and on to add it."), Ore.Orange);
+        else ShowWebUi(T($"Running at {address}"), Ore.Green);
     }
 
     /// <summary>The address to show: this PC's first local network address.</summary>

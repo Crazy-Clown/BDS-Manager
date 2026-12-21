@@ -1,0 +1,257 @@
+using System.Globalization;
+using System.Net;
+using System.Net.Http.Headers;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using System.Text.Json.Nodes;
+using Certes;
+using Certes.Acme;
+using Certes.Acme.Resource;
+
+namespace BdsManager;
+
+/// <summary>
+/// The Web Management UI's certificate from Let's Encrypt, for a name such as bds.example.com on a domain on Cloudflare.
+/// Null in the settings: the self-signed certificate is used. The Cloudflare token and the Let's Encrypt account key are
+/// kept encrypted for this Windows user (<see cref="WebUiSecret"/>).
+/// </summary>
+public sealed class WebHttps
+{
+    /// <summary>The full name: bds.example.com.</summary>
+    public string Name { get; set; } = "";
+    public string ZoneId { get; set; } = "";
+    public string ZoneName { get; set; } = "";
+
+    /// <summary>The A record that BDS Manager made or was given: the only record it changes afterwards.</summary>
+    public string RecordId { get; set; } = "";
+
+    /// <summary>The address the A record points at: this PC on the local network.</summary>
+    public string Address { get; set; } = "";
+
+    public string ProtectedToken { get; set; } = "";
+    public string ProtectedAccountKey { get; set; } = "";
+
+    /// <summary>Let's Encrypt's test server: for trying things out; browsers don't trust what it issues.</summary>
+    public bool Staging { get; set; }
+
+    public string Thumbprint { get; set; } = "";
+    public DateTime? IssuedUtc { get; set; }
+    public DateTime? ExpiresUtc { get; set; }
+
+    /// <summary>The last renewal or address update that failed, and when; cleared by one that works.</summary>
+    public string? Problem { get; set; }
+    public DateTime? ProblemUtc { get; set; }
+
+    /// <summary>Discord was told about <see cref="Problem"/>: once until it works again.</summary>
+    public bool ProblemPosted { get; set; }
+
+    /// <summary>When the certificate is renewed: a third of its life before it ends, and 30 days at most (Let's Encrypt's advice).</summary>
+    public static DateTime RenewFrom(DateTime issuedUtc, DateTime expiresUtc)
+    {
+        var before = TimeSpan.FromTicks(Math.Min(TimeSpan.FromDays(30).Ticks, (expiresUtc - issuedUtc).Ticks / 3));
+        return expiresUtc - before;
+    }
+
+    /// <summary>When it is renewed; null if there is no certificate yet.</summary>
+    public DateTime? RenewFromUtc => IssuedUtc is { } issued && ExpiresUtc is { } expires ? RenewFrom(issued, expires) : null;
+
+    /// <summary>
+    /// Whether a new certificate is wanted: there is none, it is due, or the one in use is another (the file was lost and a
+    /// self-signed one took its place). After a failure it is tried again every 6 hours, not every hour.
+    /// </summary>
+    public bool RenewalDue(DateTime nowUtc, string? thumbprintInUse)
+    {
+        var due = RenewFromUtc is not { } from || nowUtc >= from || !string.Equals(thumbprintInUse, Thumbprint, StringComparison.OrdinalIgnoreCase);
+        return due && !(ProblemUtc is { } failed && nowUtc - failed < TimeSpan.FromHours(6));
+    }
+
+    /// <summary>What is wrong with the first part of the name (bds in bds.example.com); null if nothing.</summary>
+    public static string? LabelProblem(string label)
+    {
+        if (label.Length == 0) return "empty";
+        if (label.Length > 63) return "too long";
+        if (!label.All(c => c is >= 'a' and <= 'z' or >= 'A' and <= 'Z' or >= '0' and <= '9' or '-') || label.StartsWith('-') || label.EndsWith('-')) return "characters";
+        return null;
+    }
+
+    /// <summary>bds + example.com → bds.example.com, in lower case.</summary>
+    public static string FullName(string label, string zone) => $"{label.Trim()}.{zone.Trim()}".ToLowerInvariant();
+}
+
+/// <summary>Adds and removes the TXT record that shows Let's Encrypt the name is ours.</summary>
+public interface IDnsChallenge
+{
+    /// <returns>Something to remove it with.</returns>
+    Task<string> AddTxtAsync(string name, string value, CancellationToken ct);
+    Task RemoveTxtAsync(string id, CancellationToken ct);
+}
+
+/// <summary>The challenge's TXT record in a Cloudflare zone.</summary>
+public sealed class CloudflareChallenge(CloudflareApi api, string zoneId) : IDnsChallenge
+{
+    public async Task<string> AddTxtAsync(string name, string value, CancellationToken ct) => (await api.CreateAsync(zoneId, "TXT", name, value, ct)).Id;
+    public Task RemoveTxtAsync(string id, CancellationToken ct) => api.DeleteAsync(zoneId, id, ct);
+}
+
+/// <summary>A certificate Let's Encrypt issued, as a .pfx with its key and the chain, and the password of the file.</summary>
+public sealed record IssuedCertificate(byte[] Pfx, string Password, string Thumbprint, DateTime IssuedUtc, DateTime ExpiresUtc);
+
+/// <summary>Let's Encrypt went wrong. The message says why, in English, for the log.</summary>
+public sealed class CertificateException(string message, Exception? inner = null) : Exception(message, inner);
+
+/// <summary>
+/// Gets a certificate from Let's Encrypt with a DNS-01 challenge: a TXT record proves the name is ours, so no port has to
+/// be open to the internet. The certificate's key is made here and never leaves this PC.
+/// </summary>
+public static class LetsEncrypt
+{
+    public const string AgreementPage = "https://letsencrypt.org/repository/";
+
+    /// <summary>A new key for the Let's Encrypt account, as PEM text.</summary>
+    public static string NewAccountKey() => KeyFactory.NewKey(KeyAlgorithm.ES256).ToPem();
+
+    /// <param name="status">What it is doing, in English words for the log; the caller shows its own.</param>
+    public static async Task<IssuedCertificate> IssueAsync(string name, string accountKeyPem, bool staging, IDnsChallenge dns,
+        Action<CertificateStep> status, CancellationToken ct = default)
+    {
+        try
+        {
+            var acme = new AcmeContext(staging ? WellKnownServers.LetsEncryptStagingV2 : WellKnownServers.LetsEncryptV2, KeyFactory.FromPem(accountKeyPem));
+            status(CertificateStep.Account);
+            await acme.NewAccount([], termsOfServiceAgreed: true); // the same account again for a key Let's Encrypt knows
+            status(CertificateStep.Order);
+            var order = await acme.NewOrder([name]);
+            var authorization = (await order.Authorizations()).First();
+            var challenge = await authorization.Dns();
+            var value = acme.AccountKey.DnsTxt(challenge.Token);
+            var record = "_acme-challenge." + name;
+            status(CertificateStep.Record);
+            var id = await dns.AddTxtAsync(record, value, ct);
+            try
+            {
+                status(CertificateStep.Waiting);
+                await WaitForTxtAsync(record, value, ct);
+                status(CertificateStep.Checking);
+                await challenge.Validate();
+                await WaitForAsync(async () =>
+                {
+                    var now = await authorization.Resource();
+                    if (now.Status == AuthorizationStatus.Valid) return true;
+                    if (now.Status is AuthorizationStatus.Invalid or AuthorizationStatus.Revoked or AuthorizationStatus.Expired or AuthorizationStatus.Deactivated)
+                    {
+                        var why = now.Challenges?.FirstOrDefault(c => c.Type == ChallengeTypes.Dns01)?.Error?.Detail;
+                        throw new CertificateException($"Let's Encrypt could not confirm the name {name}{(why != null ? $": {why}" : ".")}");
+                    }
+                    return false;
+                }, TimeSpan.FromMinutes(2), "Let's Encrypt did not confirm the name in time.", ct);
+            }
+            finally
+            {
+                try { await dns.RemoveTxtAsync(id, CancellationToken.None); }
+                catch (CloudflareException) { } // left behind: harmless, and the next renewal adds its own
+            }
+
+            status(CertificateStep.Issuing);
+            using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            var request = new CertificateRequest(new X500DistinguishedName($"CN={name}"), key, HashAlgorithmName.SHA256);
+            var alternative = new SubjectAlternativeNameBuilder();
+            alternative.AddDnsName(name);
+            request.CertificateExtensions.Add(alternative.Build());
+            await order.Finalize(request.CreateSigningRequest());
+            await WaitForAsync(async () =>
+            {
+                var now = await order.Resource();
+                if (now.Status == OrderStatus.Valid) return true;
+                if (now.Status == OrderStatus.Invalid) throw new CertificateException($"Let's Encrypt did not issue the certificate: {now.Error?.ToString() ?? "no reason given"}.");
+                return false;
+            }, TimeSpan.FromMinutes(2), "Let's Encrypt did not issue the certificate in time.", ct);
+            var chain = await order.Download();
+            return Package(chain.Certificate.ToPem(), chain.Issuers.Select(i => i.ToPem()), key);
+        }
+        catch (AcmeRequestException ex) { throw new CertificateException($"Let's Encrypt refused it: {ex.Error?.Detail ?? ex.Message}", ex); }
+        catch (AcmeException ex) { throw new CertificateException($"Let's Encrypt: {ex.Message}", ex); }
+        catch (HttpRequestException ex) { throw new CertificateException($"Let's Encrypt could not be reached: {ex.Message}", ex); }
+    }
+
+    /// <summary>The certificate with its key and the certificates above it, in a .pfx with a new random password.</summary>
+    internal static IssuedCertificate Package(string certificatePem, IEnumerable<string> issuerPems, ECDsa key)
+    {
+        using var certificate = X509Certificate2.CreateFromPem(certificatePem);
+        using var withKey = certificate.CopyWithPrivateKey(key);
+        var all = new X509Certificate2Collection { withKey };
+        foreach (var pem in issuerPems) all.Add(X509Certificate2.CreateFromPem(pem));
+        var password = Convert.ToBase64String(RandomNumberGenerator.GetBytes(24));
+        var pfx = all.Export(X509ContentType.Pfx, password)!;
+        foreach (var issuer in all.Skip(1)) issuer.Dispose();
+        return new IssuedCertificate(pfx, password, certificate.Thumbprint, certificate.NotBefore.ToUniversalTime(), certificate.NotAfter.ToUniversalTime());
+    }
+
+    private static async Task WaitForAsync(Func<Task<bool>> done, TimeSpan most, string late, CancellationToken ct)
+    {
+        var until = DateTime.UtcNow + most;
+        while (!await done())
+        {
+            if (DateTime.UtcNow > until) throw new CertificateException(late);
+            await Task.Delay(TimeSpan.FromSeconds(3), ct);
+        }
+    }
+
+    /// <summary>
+    /// Waits until public DNS gives the TXT record (Cloudflare's own resolver, which hears of a change in its zones within
+    /// seconds), so Let's Encrypt doesn't look too early: a check that fails can't be tried again.
+    /// </summary>
+    private static async Task WaitForTxtAsync(string name, string value, CancellationToken ct)
+    {
+        using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
+        http.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/dns-json"));
+        var until = DateTime.UtcNow + TimeSpan.FromMinutes(3);
+        while (DateTime.UtcNow < until)
+        {
+            try
+            {
+                var json = JsonNode.Parse(await http.GetStringAsync($"https://cloudflare-dns.com/dns-query?name={Uri.EscapeDataString(name)}&type=TXT", ct));
+                if (TxtValues(json).Contains(value))
+                {
+                    await Task.Delay(TimeSpan.FromSeconds(5), ct); // and a moment for the other servers of the zone
+                    return;
+                }
+            }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException && !ct.IsCancellationRequested) { }
+            await Task.Delay(TimeSpan.FromSeconds(5), ct);
+        }
+        // Not seen: Let's Encrypt is asked all the same; it asks Cloudflare's servers directly.
+    }
+
+    /// <summary>The TXT values of a DNS-over-HTTPS JSON answer, without their quotes.</summary>
+    internal static IReadOnlyList<string> TxtValues(JsonNode? answer) =>
+        [.. (answer?["Answer"] as JsonArray ?? []).OfType<JsonObject>()
+            .Where(a => a["type"]?.GetValue<int>() == 16)
+            .Select(a => (a["data"]?.GetValue<string>() ?? "").Trim('"'))];
+}
+
+/// <summary>Where getting a certificate is, for the progress shown.</summary>
+public enum CertificateStep { Account, Order, Record, Waiting, Checking, Issuing }
+
+/// <summary>Finds whether a name resolves on this PC, and to what: the test at the end of the setup.</summary>
+public static class WebHttpsTest
+{
+    public static async Task<IReadOnlyList<IPAddress>> ResolveAsync(string name, CancellationToken ct = default)
+    {
+        try { return [.. (await Dns.GetHostAddressesAsync(name, ct)).Where(a => a.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork)]; }
+        catch (System.Net.Sockets.SocketException) { return []; }
+    }
+
+    /// <summary>Opens https://name:port/health as a browser would, trusting the certificate only if Windows does (except a test one).</summary>
+    public static async Task<string?> OpenAsync(string name, int port, bool staging, CancellationToken ct = default)
+    {
+        using var handler = new HttpClientHandler();
+        if (staging) handler.ServerCertificateCustomValidationCallback = (_, _, _, _) => true;
+        using var http = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(10) };
+        try
+        {
+            using var response = await http.GetAsync($"https://{name}:{port.ToString(CultureInfo.InvariantCulture)}/health", ct);
+            return response.StatusCode == HttpStatusCode.OK ? null : $"answered {(int)response.StatusCode}";
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException) { return ex.InnerException?.Message ?? ex.Message; }
+    }
+}

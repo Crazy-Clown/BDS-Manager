@@ -150,6 +150,31 @@ public sealed class WebUiHost : IDisposable
         _process = process;
     }
 
+    /// <summary>
+    /// Tells the running web server that <see cref="CertificatePath"/> holds a new certificate, with this password. It uses it
+    /// for the next connections, without a restart. False if it isn't running.
+    /// </summary>
+    public bool ReloadCertificate(string password)
+    {
+        if (_process is not { HasExited: false } process) return false;
+        try
+        {
+            process.StandardInput.WriteLine("certificate " + password);
+            process.StandardInput.Flush();
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or InvalidOperationException) { return false; }
+    }
+
+    /// <summary>Writes a certificate file in place of the one there, all at once.</summary>
+    public static void WriteCertificate(byte[] pfx)
+    {
+        Directory.CreateDirectory(Folder);
+        var temp = CertificatePath + ".new";
+        File.WriteAllBytes(temp, pfx);
+        File.Move(temp, CertificatePath, overwrite: true);
+    }
+
     /// <summary>Stops the web server: its input ends, so it closes by itself; if it hasn't after a few seconds, it is ended.</summary>
     public async Task StopAsync()
     {

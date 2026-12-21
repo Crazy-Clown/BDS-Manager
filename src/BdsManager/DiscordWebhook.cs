@@ -10,7 +10,7 @@ namespace BdsManager;
 public enum DiscordEvent
 {
     Online, Offline, Joined, Left, FirstTime, Say, RestartWarning,
-    Crash, BackupSucceeded, BackupFailed, ServerUpdate, AppUpdateAvailable, AppUpdateSucceeded, AppUpdateFailed,
+    Crash, BackupSucceeded, BackupFailed, ServerUpdate, AppUpdateAvailable, AppUpdateSucceeded, AppUpdateFailed, WebUiProblem,
 }
 
 /// <summary>
@@ -47,6 +47,9 @@ public sealed class DiscordChannel
     public bool AppUpdateSucceeded { get; set; } = true;
     public bool AppUpdateFailed { get; set; } = true;
 
+    /// <summary>The Web Management UI's certificate could not be renewed, or its address could not be updated.</summary>
+    public bool WebUiProblem { get; set; } = true;
+
     /// <summary>Null if there is none, or if it was encrypted on another PC or by another Windows user.</summary>
     public string? ReadAddress() => ProtectedAddress.Length == 0 ? null : DiscordWebhook.Unprotect(ProtectedAddress);
 
@@ -66,6 +69,7 @@ public sealed class DiscordChannel
         DiscordEvent.AppUpdateAvailable => AppUpdateAvailable,
         DiscordEvent.AppUpdateSucceeded => AppUpdateSucceeded,
         DiscordEvent.AppUpdateFailed => AppUpdateFailed,
+        DiscordEvent.WebUiProblem => WebUiProblem,
         _ => false,
     };
 
@@ -87,6 +91,7 @@ public sealed class DiscordChannel
             case DiscordEvent.AppUpdateAvailable: AppUpdateAvailable = on; break;
             case DiscordEvent.AppUpdateSucceeded: AppUpdateSucceeded = on; break;
             case DiscordEvent.AppUpdateFailed: AppUpdateFailed = on; break;
+            case DiscordEvent.WebUiProblem: WebUiProblem = on; break;
         }
     }
 }
@@ -107,7 +112,7 @@ public sealed class DiscordSettings
     public static readonly IReadOnlyList<DiscordEvent> PrivateEvents =
     [
         DiscordEvent.Online, DiscordEvent.Offline, DiscordEvent.Crash, DiscordEvent.BackupSucceeded, DiscordEvent.BackupFailed, DiscordEvent.ServerUpdate,
-        DiscordEvent.AppUpdateAvailable, DiscordEvent.AppUpdateSucceeded, DiscordEvent.AppUpdateFailed, DiscordEvent.Say, DiscordEvent.RestartWarning,
+        DiscordEvent.AppUpdateAvailable, DiscordEvent.AppUpdateSucceeded, DiscordEvent.AppUpdateFailed, DiscordEvent.WebUiProblem, DiscordEvent.Say, DiscordEvent.RestartWarning,
     ];
 
     /// <summary>For the players.</summary>
