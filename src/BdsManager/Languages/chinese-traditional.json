@@ -967,7 +967,7 @@
     "web.https-switch": "使用我自己的網域和受信任的憑證（Let's Encrypt，需要 Cloudflare 帳戶）",
     "web.https-renew-now": "立即續約",
     "web.https-getting": "正在從 Let's Encrypt 取得憑證…",
-    "web.https-self-signed": "自我簽署憑證：瀏覽器會對此發出警告，每台裝置一次。如需受信任的憑證，您需要一個免費的 Cloudflare 帳戶，並在其中加入您自己的網域，例如 example.com。然後 BDS Manager 會為其中的一個名稱取得 Let's Encrypt 憑證，例如 bds.example.com。",
+    "web.https-self-signed": "要簽發受信任的 HTTPS 憑證並使用此功能，您需要一個免費的 Cloudflare 帳戶，並在其中管理某個網域的 DNS。BDS Manager 將引導您設定自訂網域，並為您在 Cloudflare 上的網域設定 Let's Encrypt，使您的 Web Management 介面受信任。",
     "web.https-status": "{name} 的 Let's Encrypt 憑證，有效期限至 {until}。從 {from} 起透過您的 Cloudflare 帳戶自動續約。",
     "web.https-practice-status": "這是測試伺服器的練習憑證：瀏覽器不信任它。",
     "web.https-last-failed": "上次續約或位址更新失敗。記錄頁面會顯示原因；稍後會再次嘗試。",

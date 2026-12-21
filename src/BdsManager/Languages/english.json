@@ -967,7 +967,7 @@
     "web.https-switch": "Use my own domain with a trusted certificate (Let's Encrypt, needs a Cloudflare account)",
     "web.https-renew-now": "Renew Now",
     "web.https-getting": "Getting a certificate from Let's Encrypt…",
-    "web.https-self-signed": "Self-signed certificate: browsers warn about it, once on each device. For a trusted certificate instead, you need a free Cloudflare account with your own domain on it, such as example.com. BDS Manager then gets a Let's Encrypt certificate for a name in it, such as bds.example.com.",
+    "web.https-self-signed": "To issue a trusted HTTPS certificate and utilize this feature, you will need a free Cloudflare account with a domain's DNS managed on it. BDS Manager will walk you through setting up your custom domain and implementing Let's Encrypt to match your domain on Cloudflare so your Web Management UI is trusted.",
     "web.https-status": "Let's Encrypt certificate for {name}, valid until {until}. It renews by itself from {from}, through your Cloudflare account.",
     "web.https-practice-status": "It is a practice certificate from the test server: browsers don't trust it.",
     "web.https-last-failed": "The last renewal or address update failed. The Logs page shows why; it is tried again later.",

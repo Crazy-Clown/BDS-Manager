@@ -1,4 +1,6 @@
+using System.Drawing;
 using System.Net;
+using System.Windows.Forms;
 using System.Security.Cryptography.X509Certificates;
 using BdsManager;
 
@@ -34,6 +36,19 @@ public sealed class WebUiTests
         }
         finally { Directory.Delete(folder, recursive: true); }
     }
+
+    [Fact]
+    public void The_Lets_Encrypt_setup_only_continues_from_the_token_once_Cloudflare_accepted_it() => OreTests.OnUiThread(() =>
+    {
+        using var window = new WebHttpsWindow(null, null, [new PcAddress("192.0.2.10", "Ethernet")], 8080, _ => { }, SystemIcons.Application);
+        window.Opacity = 0;
+        window.Show(); // opens at the API token
+        static IEnumerable<Control> All(Control of) => of.Controls.Cast<Control>().SelectMany(c => All(c).Prepend(c));
+        var go = All(window).OfType<OreButton>().Single(b => b.Text == "Continue");
+        Assert.False(go.Enabled); // no token yet
+        All(window).OfType<OreTextBox>().Single(b => b.UseSystemPasswordChar).Text = "a-token-not-checked"; // the API token box
+        Assert.False(go.Enabled); // typed, but not checked with Cloudflare
+    });
 
     [Fact]
     public void Empty_log_lines_are_left_out()

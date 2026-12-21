@@ -967,7 +967,7 @@
     "web.https-switch": "使用我自己的域名和受信任的证书（Let's Encrypt，需要 Cloudflare 账户）",
     "web.https-renew-now": "立即续期",
     "web.https-getting": "正在从 Let's Encrypt 获取证书…",
-    "web.https-self-signed": "自签名证书：浏览器会对此发出警告，每台设备一次。如需受信任的证书，您需要一个免费的 Cloudflare 账户，并在其中添加您自己的域名，例如 example.com。然后 BDS Manager 会为其中的一个名称获取 Let's Encrypt 证书，例如 bds.example.com。",
+    "web.https-self-signed": "要签发受信任的 HTTPS 证书并使用此功能，您需要一个免费的 Cloudflare 账户，并在其中管理某个域名的 DNS。BDS Manager 将引导您设置自定义域名，并为您在 Cloudflare 上的域名配置 Let's Encrypt，使您的 Web Management 界面受信任。",
     "web.https-status": "{name} 的 Let's Encrypt 证书，有效期至 {until}。从 {from} 起通过您的 Cloudflare 账户自动续期。",
     "web.https-practice-status": "这是测试服务器的练习证书：浏览器不信任它。",
     "web.https-last-failed": "上次续期或地址更新失败。日志页面会显示原因；稍后会再次尝试。",

@@ -260,9 +260,18 @@ internal sealed class WebHttpsWindow : WizardWindow<WebHttpsStage>
         }
         var text = OpenStep != null ? T("Continue") : T("Set Up");
         if (_go.Text != text) _go.Text = text;
-        _go.Enabled = OpenStep != null || (CloudflareProblem() == null && NameProblem() == null);
+        _go.Enabled = OpenStep != null ? StepDone(OpenStep) : CloudflareProblem() == null && NameProblem() == null;
         PreviousButton.Visible = !Working && OpenStep is { } open && Array.IndexOf(Editable, open) > 0;
     }
+
+    /// <summary>
+    /// Whether Continue may leave this step: the API token checked and accepted by Cloudflare, then a name that can be used
+    /// (in a domain of the token, with an address of this PC to point at).
+    /// </summary>
+    private bool StepDone(SetupStep step) =>
+        step == _cloudflareStep ? CloudflareProblem() == null
+        : step == _nameStep ? NameProblem() == null
+        : true;
 
     protected override void StepsToggled() => ShowButton();
 
@@ -297,6 +306,7 @@ internal sealed class WebHttpsWindow : WizardWindow<WebHttpsStage>
         }
         if (OpenStep is { } open)
         {
+            if (!StepDone(open)) return; // greyed out meanwhile: this step isn't done yet
             var next = Array.IndexOf(Editable, open) + 1;
             if (next > 0 && next < Editable.Length) Toggle(Editable[next]);
             else Toggle(open);

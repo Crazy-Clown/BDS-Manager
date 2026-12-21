@@ -67,7 +67,7 @@ public sealed partial class MainForm
         string text;
         var colour = Ore.Muted;
         if (_httpsBusy) text = T("Getting a certificate from Let's Encrypt…");
-        else if (https == null) text = T("Self-signed certificate: browsers warn about it, once on each device. For a trusted certificate instead, you need a free Cloudflare account with your own domain on it, such as example.com. BDS Manager then gets a Let's Encrypt certificate for a name in it, such as bds.example.com.");
+        else if (https == null) text = T("To issue a trusted HTTPS certificate and utilize this feature, you will need a free Cloudflare account with a domain's DNS managed on it. BDS Manager will walk you through setting up your custom domain and implementing Let's Encrypt to match your domain on Cloudflare so your Web Management UI is trusted.");
         else
         {
             var (name, until, from) = (https.Name, Day(https.ExpiresUtc), Day(https.RenewFromUtc));

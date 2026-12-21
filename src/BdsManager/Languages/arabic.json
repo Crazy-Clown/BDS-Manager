@@ -967,7 +967,7 @@
     "web.https-switch": "استخدام نطاقي الخاص بشهادة موثوقة (Let's Encrypt، يتطلب حساب Cloudflare)",
     "web.https-renew-now": "التجديد الآن",
     "web.https-getting": "جارٍ الحصول على شهادة من Let's Encrypt…",
-    "web.https-self-signed": "شهادة موقّعة ذاتيًا: تعرض المتصفحات تحذيرًا بشأنها، مرة واحدة على كل جهاز. للحصول على شهادة موثوقة بدلًا منها، تحتاج إلى حساب Cloudflare مجاني يضم نطاقك الخاص، مثل example.com. يحصل BDS Manager بعد ذلك على شهادة Let's Encrypt لاسم ضمنه، مثل bds.example.com.",
+    "web.https-self-signed": "لإصدار شهادة HTTPS موثوقة واستخدام هذه الميزة، ستحتاج إلى حساب Cloudflare مجاني تُدار فيه خدمة DNS لنطاق ما. سيرشدك BDS Manager خلال إعداد نطاقك المخصص وتطبيق Let's Encrypt بما يطابق نطاقك على Cloudflare، حتى تكون واجهة Web Management موثوقة.",
     "web.https-status": "شهادة Let's Encrypt لـ {name}، صالحة حتى {until}. تتجدد تلقائيًا بدءًا من {from}، عبر حساب Cloudflare الخاص بك.",
     "web.https-practice-status": "إنها شهادة تجريبية من خادم الاختبار: لا تثق بها المتصفحات.",
     "web.https-last-failed": "فشل آخر تجديد أو تحديث للعنوان. تعرض صفحة السجلات السبب؛ ستُعاد المحاولة لاحقًا.",

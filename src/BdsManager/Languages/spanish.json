@@ -967,7 +967,7 @@
     "web.https-switch": "Usar mi propio dominio con un certificado de confianza (Let's Encrypt, requiere una cuenta de Cloudflare)",
     "web.https-renew-now": "Renovar ahora",
     "web.https-getting": "Obteniendo un certificado de Let's Encrypt…",
-    "web.https-self-signed": "Certificado autofirmado: los navegadores muestran una advertencia, una vez en cada dispositivo. Para un certificado de confianza, necesita una cuenta gratuita de Cloudflare con su propio dominio, como example.com. BDS Manager obtiene entonces un certificado de Let's Encrypt para un nombre dentro de él, como bds.example.com.",
+    "web.https-self-signed": "Para emitir un certificado HTTPS de confianza y usar esta función, necesitará una cuenta gratuita de Cloudflare que gestione el DNS de un dominio. BDS Manager le guiará para configurar su dominio personalizado e implementar Let's Encrypt para su dominio en Cloudflare, de modo que su interfaz Web Management sea de confianza.",
     "web.https-status": "Certificado de Let's Encrypt para {name}, válido hasta el {until}. Se renueva solo a partir del {from}, a través de su cuenta de Cloudflare.",
     "web.https-practice-status": "Es un certificado de prueba del servidor de pruebas: los navegadores no confían en él.",
     "web.https-last-failed": "La última renovación o actualización de la dirección falló. La página Registros muestra por qué; se volverá a intentar más tarde.",
