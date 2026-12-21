@@ -21,7 +21,7 @@ internal static class Pages
     /// <summary>The pages of the menu, in its order: the path, the text's key.</summary>
     private static readonly (string Page, string Key)[] Menu =
     [
-        ("summary", "webui.menu-summary"), ("instances", "webui.menu-instances"), ("server", "webui.menu-server"), ("players", "webui.menu-players"), ("console", "webui.menu-console"), ("worlds", "webui.menu-worlds"),
+        ("summary", "webui.menu-summary"), ("instances", "webui.menu-instances"), ("server", "webui.menu-server"), ("players", "webui.menu-players"), ("worlds", "webui.menu-worlds"), ("console", "webui.menu-console"),
     ];
 
     public static void Map(WebApplication app)

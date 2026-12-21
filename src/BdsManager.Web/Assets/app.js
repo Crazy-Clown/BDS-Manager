@@ -301,15 +301,15 @@ function summary() {
       t("webui.online-count", { count: playersOf.reduce((n, i) => n + i.players.filter((p) => p.online).length, 0) }),
       playersOf.flatMap((i) => i.players.filter((p) => p.online).slice(0, 6).map((p) => el("span", { class: "tile-line" },
         el("span", { class: "swatch", style: "--accent:" + (instances.find((x) => same(x.name, i.name))?.colour ?? "") }), " ", p.name)))]),
-    summaryTile("console", [
-      el("span", { class: "tile-line" }, el("span", { class: "swatch", style: "--accent:" + instance.colour }), " ", instance.name + ": ",
-        el("span", { class: instance.canRestart ? "tone-green" : "" }, instance.state)),
-      instance.players ? t("webui.players") + ": " + instance.players : null]),
     summaryTile("worlds", [
       t("webui.worlds-count", { count: worldCount }),
       runningWorlds.map(({ w, i }) => el("span", { class: "tile-line" },
         el("span", { class: "swatch", style: "--accent:" + (i?.colour ?? "") }), " ", w.name)),
-    ]));
+    ]),
+    summaryTile("console", [
+      el("span", { class: "tile-line" }, el("span", { class: "swatch", style: "--accent:" + instance.colour }), " ", instance.name + ": ",
+        el("span", { class: instance.canRestart ? "tone-green" : "" }, instance.state)),
+      instance.players ? t("webui.players") + ": " + instance.players : null]));
 }
 
 
