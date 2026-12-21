@@ -34,6 +34,9 @@ public sealed class CloudflareApi : IDisposable
     /// <summary>Where a token is made: My Profile → API Tokens.</summary>
     public const string TokensPage = "https://dash.cloudflare.com/profile/api-tokens";
 
+    /// <summary>Cloudflare's errors for a token that is wrong: invalid headers, invalid format, invalid token, authentication error.</summary>
+    private static readonly HashSet<int> TokenErrorCodes = [6003, 6111, 9109, 1000, 10000];
+
     private readonly HttpClient _http;
 
     public CloudflareApi(string token, HttpMessageHandler? handler = null)
@@ -115,7 +118,9 @@ public sealed class CloudflareApi : IDisposable
             if (json?["success"]?.GetValue<bool>() == true) return json["result"];
             var errors = (json?["errors"] as JsonArray ?? []).OfType<JsonObject>()
                 .Select(e => $"{e["message"]?.GetValue<string>()} ({e["code"]?.ToJsonString()})").ToList();
-            var refused = response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden;
+            // A token in the wrong format comes back as 400 with 6003/6111 (bad Authorization header), not 401.
+            var codes = (json?["errors"] as JsonArray ?? []).OfType<JsonObject>().Select(e => e["code"]?.GetValue<int>() ?? 0).ToList();
+            var refused = response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden || codes.Any(TokenErrorCodes.Contains);
             throw new CloudflareException(errors.Count > 0
                 ? $"Cloudflare refused it: {string.Join("; ", errors)}"
                 : $"Cloudflare answered {(int)response.StatusCode} {response.ReasonPhrase}.", refused);

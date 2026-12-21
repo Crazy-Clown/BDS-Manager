@@ -156,6 +156,15 @@ public sealed class WebHttpsTests
     }
 
     [Fact]
+    public async Task A_token_in_the_wrong_format_is_not_valid()
+    {
+        // What Cloudflare really answers for a made-up token (seen on screen in the test copy).
+        using var fake = new FakeCloudflare(_ => (HttpStatusCode.BadRequest, """{"success":false,"errors":[{"code":6003,"message":"Invalid request headers","error_chain":[{"code":6111,"message":"Invalid format for Authorization header"}]}]}"""));
+        using var api = new CloudflareApi("not-a-real-token", fake);
+        Assert.False((await api.VerifyAsync()).Active);
+    }
+
+    [Fact]
     public async Task Zones_are_listed_by_name()
     {
         using var fake = new FakeCloudflare(_ => (HttpStatusCode.OK, Ok("""[{"id":"2","name":"zeta.org"},{"id":"1","name":"example.com"}]""")));
