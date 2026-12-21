@@ -279,7 +279,9 @@ body.flat .world { box-shadow: inset 2px 2px 0 var(--panel-light), inset -2px -2
 .world-live { color: var(--btn-green-ink); background: var(--btn-green-face); box-shadow: inset 0 -3px 0 var(--btn-green-lip); }
 .world-live::before { content: "● "; }
 .world-wait { color: var(--orange); background: var(--page); }
-.worlds-panel .section-body > .worlds { padding-top: 4px; }
+.fold-panel .section-body > .worlds { padding-top: 4px; }
+.fold-panel .players { margin: 0; max-width: none; }
+.fold-panel .players + .players { margin-top: 6px; }
 
 /* ─── The console's box: the kind of input, its colour and who it is for, then the box ─── */
 .command { flex-direction: column; }

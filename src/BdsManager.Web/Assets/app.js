@@ -341,7 +341,15 @@ function summary() {
 }
 
 
-// ─── The Players page: who is online on every instance, then who is on an allowlist and offline ───
+// ─── Panels that fold open and shut, as the Server page's sections; open or shut as they were left while the page is open ───
+const panelsOpen = { "worlds-online": true, "worlds-offline": false, "players-online": true, "players-offline": false };
+function foldPanel(key, title, count, body) {
+  return el("details", { class: "section fold-panel", open: panelsOpen[key], ontoggle: (e) => { panelsOpen[key] = e.target.open; } },
+    el("summary", {}, el("span", { class: "section-name" }, title + " (" + count + ")")),
+    el("div", { class: "section-body" }, body));
+}
+
+// ─── The Players page: an Online panel with who is on every instance, then an Offline one with who is on an allowlist ───
 /** One player: a bar in their instance's colour, the name, online or not, the instance and the facts. */
 function playerRow(instance, p) {
   return el("li", { class: "player" + (p.online ? " online" : " offline"), style: "--accent:" + instance.colour },
@@ -359,18 +367,18 @@ function playersPage() {
   const byInstance = (a, b) => instances.indexOf(a.instance) - instances.indexOf(b.instance);
   const online = all.filter(({ p }) => p.online).sort(byInstance);
   const offline = all.filter(({ p }) => !p.online).sort(byInstance);
-  // An instance with nobody to list (nobody online, and no allowlist or nobody on it) says so.
-  const empty = instances.filter((i) => !all.some(({ instance }) => instance === i));
-  const list = (title, rows) => rows.length ? [el("h2", { class: "section-title" }, title + " (" + rows.length + ")"),
-    el("ul", { class: "players" }, rows.map(({ instance, p }) => playerRow(instance, p)))] : null;
-  return [
-    list(t("webui.players-online"), online),
-    list(t("webui.players-allowlisted"), offline),
-    empty.length ? el("ul", { class: "players none" }, empty.map((i) =>
-      el("li", { class: "player nobody", style: "--accent:" + i.colour },
-        el("span", { class: "player-instance" }, el("span", { class: "swatch", "aria-hidden": "true" }), i.name),
-        el("span", { class: "muted" }, t("webui.no-users"))))) : null,
-  ].flat().filter(Boolean);
+  // In Online, an instance with nobody on it says so.
+  const nobody = instances.filter((i) => !online.some(({ instance }) => instance === i));
+  const rows = (list) => list.map(({ instance, p }) => playerRow(instance, p));
+  return [el("div", { class: "server-page" },
+    foldPanel("players-online", t("webui.players-online"), online.length, [
+      online.length ? el("ul", { class: "players" }, rows(online)) : null,
+      nobody.length ? el("ul", { class: "players none" }, nobody.map((i) =>
+        el("li", { class: "player nobody", style: "--accent:" + i.colour },
+          el("span", { class: "player-instance" }, el("span", { class: "swatch", "aria-hidden": "true" }), i.name),
+          el("span", { class: "muted" }, t("webui.no-users"))))) : null]),
+    foldPanel("players-offline", t("webui.players-offline"), offline.length,
+      offline.length ? el("ul", { class: "players" }, rows(offline)) : el("p", { class: "muted" }, t("webui.no-offline-players"))))];
 }
 
 // ─── The Worlds page: a tile for each world of each instance, in the instance's colour, in an Online and an Offline panel ───
@@ -421,15 +429,10 @@ function worldTile(instance, world) {
           : el("button", { class: "btn small green", type: "button", disabled: !canPlay, "aria-label": startLabel,
               onclick: () => startWorld(instance, world) }, "▶ " + t("webui.start")))));
 }
-/** The two panels of the Worlds page: open or shut, as they were left (Online open and Offline shut when the page opens). */
-const worldPanels = { online: true, offline: false };
-function worldPanel(key, tiles, empty) {
-  return el("details", { class: "section worlds-panel", open: worldPanels[key], ontoggle: (e) => { worldPanels[key] = e.target.open; } },
-    el("summary", {}, el("span", { class: "section-name" }, t("webui.worlds-" + key) + " (" + tiles.length + ")")),
-    el("div", { class: "section-body" }, tiles.length
-      ? el("div", { class: "worlds" }, tiles.map(({ instance, w }) => worldTile(instance, w)))
-      : el("p", { class: "muted" }, t(empty))));
-}
+/** A panel of the Worlds page: Online open and Offline shut when the page opens. */
+const worldPanel = (key, tiles, empty) => foldPanel("worlds-" + key, t("webui.worlds-" + key), tiles.length, tiles.length
+  ? el("div", { class: "worlds" }, tiles.map(({ instance, w }) => worldTile(instance, w)))
+  : el("p", { class: "muted" }, t(empty)));
 function worldsPage() {
   if (worldsOf.length === 0) return [el("p", { class: "notice" }, t("webui.waiting"))];
   // Every world of every instance, in the order of the instances (each instance's active world first).
