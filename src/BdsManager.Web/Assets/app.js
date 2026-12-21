@@ -1,5 +1,6 @@
 // The pages of the Web Management UI. The frame (bar, menu) comes from the web server; this fills in the page it says it is
-// (body data-page): "summary", "instances", "server", "console" or "worlds". The instance a page is about is chosen in its instance bar, kept in
+// (body data-page): "instances", "updates", "players", "worlds", "console", "recovery" or "summary". The parts of the Server
+// page BDS Manager sends are shown apart: its status on Summary, its updater on Updates, its restart settings on Recovery. The instance a page is about is chosen in its instance bar, kept in
 // the address (?i=name) and remembered in this browser; it never changes what is open in BDS Manager on the PC.
 // What BDS Manager says comes as a stream of events (/api/events): the instances, the palette, the sections of the Server
 // page and console lines. What is asked goes as a POST with the anti-forgery token, and BDS Manager answers. Texts come
@@ -15,7 +16,7 @@ const page = body.dataset.page;
 const app = document.getElementById("app");
 let instances = [];
 let palette = [];
-let sections = []; // the Server page of the chosen instance, as BDS Manager sends it
+let sections = []; // the Server page of the chosen instance, as BDS Manager sends it (shown in parts: see sectionsOf)
 let worldsOf = [];  // the worlds of every instance: [{ name, worlds }], on the Worlds, Summary and Instances pages
 let playersOf = []; // the players of every instance: [{ name, players }], on the Players and Summary pages
 let consoleHelp = null; // the console box's kinds, colours, suggestions and words, in BDS Manager's language
@@ -249,8 +250,10 @@ function field(instance, f) {
   }
 }
 
-/** A section of the Server page: folds open and shut like BDS Manager's. All are shut when the page opens; edged in the instance's colour. */
-const openSections = new Set();
+/** The sections of the Server page that each page shows. */
+const sectionsOf = { summary: ["status"], updates: ["updater"], recovery: ["keep-running"] };
+/** A section of the Server page: folds open and shut like BDS Manager's, open when the page opens; edged in the instance's colour. */
+const openSections = new Set(["status", "updater", "keep-running"]);
 function section(instance, s) {
   const buttons = s.fields.filter((f) => f.kind === "button");
   const controls = s.fields.filter((f) => f.kind !== "button");
@@ -266,7 +269,7 @@ function section(instance, s) {
 
 
 // ─── The Summary page: a tile for each page, with what is going on there ───
-const glyphs = { instances: "▦", server: "⚙", players: "☺", console: ">_", worlds: "◈" };
+const glyphs = { instances: "▦", updates: "⇩", players: "☺", worlds: "◈", console: ">_", recovery: "⟳" };
 /** A tile: all of it opens the page, except a control in it (the instance picker). */
 function summaryTile(name, lines, control) {
   const href = "/" + name + (chosen ? "?i=" + encodeURIComponent(chosen) : "");
@@ -277,7 +280,7 @@ function summaryTile(name, lines, control) {
       el("span", { class: "tile-about" }, t("webui.summary-" + name)),
       lines.filter(Boolean).map((l) => (typeof l === "string" ? el("span", { class: "tile-line" }, l) : l))));
 }
-/** The instance the Server and Console tiles (and pages) are about. */
+/** The instance the status, and the Updates, Console and Recovery tiles (and pages), are about. */
 function summaryPicker() {
   return el("select", { class: "field tile-picker", "aria-label": t("webui.instance"), title: t("webui.instance"),
     onchange: (e) => { choose(e.target.value); e.target.blur(); } },
@@ -290,9 +293,15 @@ function summary() {
   const runningWorlds = worldsOf.flatMap((i) => i.worlds.filter((w) => w.running).map((w) => ({ w, i: instances.find((x) => same(x.name, i.name)) })));
   const dots = el("span", { class: "tile-dots" }, instances.map((i) =>
     el("span", { class: "swatch" + (i.running ? "" : " dim"), style: "--accent:" + i.colour, title: i.name + ": " + i.state })));
-  return el("div", { class: "tiles" },
+  // Restart and Recovery Settings, as the Recovery tile tells them: the daily restart, if it is on.
+  const recovery = sections.find((s) => s.key === "keep-running")?.fields ?? [];
+  const daily = recovery.find((f) => f.key === "dailyRestart");
+  const time = recovery.find((f) => f.key === "restartTime");
+  const status = sections.filter((s) => s.key === "status");
+  return [status.length ? el("div", { class: "server-page summary-status" }, status.map((s) => section(instance, s))) : null,
+    el("div", { class: "tiles" },
     summaryTile("instances", [t("webui.running-of", { running: running.length, total: instances.length }), dots], summaryPicker()),
-    summaryTile("server", [
+    summaryTile("updates", [
       el("span", { class: "tile-line" }, el("span", { class: "swatch", style: "--accent:" + instance.colour }), " ", instance.name),
       instance.version ? t("webui.version") + ": " + instance.version : null,
       instance.update ? el("span", { class: "tile-line tone-green" }, t("webui.update-to", { version: instance.update }))
@@ -309,7 +318,10 @@ function summary() {
     summaryTile("console", [
       el("span", { class: "tile-line" }, el("span", { class: "swatch", style: "--accent:" + instance.colour }), " ", instance.name + ": ",
         el("span", { class: instance.canRestart ? "tone-green" : "" }, instance.state)),
-      instance.players ? t("webui.players") + ": " + instance.players : null]));
+      instance.players ? t("webui.players") + ": " + instance.players : null]),
+    summaryTile("recovery", [
+      el("span", { class: "tile-line" }, el("span", { class: "swatch", style: "--accent:" + instance.colour }), " ", instance.name),
+      daily?.value === "true" ? daily.label + " " + (time?.options?.find((o) => o.value === time.value)?.label ?? "") : null]))];
 }
 
 
@@ -569,18 +581,19 @@ function render() {
   if (instances.length === 0) { bar.replaceChildren(); content.replaceChildren(el("p", { class: "notice" }, t("webui.no-instances"))); return; }
   if (!current()) choose(instances[0].name, true); // the remembered one is gone (deleted, renamed): the first one
   showChosenColour(current().colour);
-  // The Summary, Instances and Worlds pages are about all of them: no instance bar there.
+  // The Instances, Players, Worlds and Summary pages are about all of them: no instance bar there (Summary has its picker in a tile).
   bar.replaceChildren(page === "instances" || page === "worlds" || page === "players" ? el("p", { class: "running-of" }, t("webui.running-of",
     { running: instances.filter((i) => i.running).length, total: instances.length })) : page === "summary" ? "" : instanceBar());
   const instance = current();
   if (page === "summary") {
-    content.replaceChildren(summary());
+    content.replaceChildren(...summary().filter(Boolean));
   } else if (page === "instances") {
     content.replaceChildren(el("div", { class: "cards" }, instances.map((i) => card(i, true))));
     showWorldsDialog();
-  } else if (page === "server") {
+  } else if (page === "updates" || page === "recovery") {
+    const shown = sections.filter((s) => sectionsOf[page].includes(s.key));
     content.replaceChildren(el("div", { class: "server-page" },
-      sections.length ? sections.map((s) => section(instance, s)) : el("p", { class: "notice" }, t("webui.waiting"))));
+      shown.length ? shown.map((s) => section(instance, s)) : el("p", { class: "notice" }, t("webui.waiting"))));
   } else if (page === "players") {
     content.replaceChildren(...playersPage());
   } else if (page === "console") {
@@ -674,7 +687,7 @@ function addLines(lines, reset) {
 // ─── The stream of events ───
 let events = null;
 let listeningFor = undefined;
-const wanted = () => (page === "server" || page === "console" ? chosen : null); // the pages that need one instance's page or console
+const wanted = () => (page in sectionsOf || page === "console" ? chosen : null); // the pages that need one instance's Server page or console
 function listen() {
   const want = wanted();
   if (events && listeningFor === want) return;

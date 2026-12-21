@@ -27,7 +27,7 @@ internal static class Api
         api.MapGet("/instances", (Bridge bridge) => Results.Json(new { connected = bridge.Connected, instances = bridge.Instances }));
 
         // What BDS Manager says, as it says it (server-sent events): "settings" (the palette) and "instances" whenever they change;
-        // with ?instance=name&page=server that instance's Server page ("page") whenever it changes, and with page=console its
+        // with ?instance=name&page=summary, updates or recovery that instance's Server page ("page") whenever it changes, and with page=console its
         // console: all of it first, then each new line; with page=worlds, summary or instances the worlds of every instance ("worlds"),
         // with page=players or page=summary the players of every instance ("players"),
         // whenever they change. The browser reconnects by itself if it breaks.
@@ -73,7 +73,8 @@ internal static class Api
     private static async Task Events(HttpContext context, Bridge bridge, IHostApplicationLifetime lifetime, string? instance, string? page)
     {
         var console = page == "console" ? instance : null;
-        var pageOf = page is "server" ? instance : null;
+        // The Server page BDS Manager sends is shown in parts: its status on Summary, its updater on Updates, its restart settings on Recovery.
+        var pageOf = page is "summary" or "updates" or "recovery" ? instance : null;
         var worlds = page is "worlds" or "summary" or "instances"; // the worlds of every instance (on Instances, for the cards' Worlds pop-up)
         var players = page is "players" or "summary"; // the players of every instance
         context.Response.ContentType = "text/event-stream";
@@ -90,7 +91,7 @@ internal static class Api
         }
         void Page(string of, string name)
         {
-            if (pageOf != null && name == page && string.Equals(of, pageOf, StringComparison.OrdinalIgnoreCase))
+            if (pageOf != null && name == "server" && string.Equals(of, pageOf, StringComparison.OrdinalIgnoreCase))
                 queue.Writer.TryWrite(Event("page", new { sections = bridge.Page(of, name) }));
         }
         void Settings() => queue.Writer.TryWrite(Event("settings", new { palette = bridge.Settings?.Palette ?? [], consoleHelp = bridge.Settings?.ConsoleHelp }));
@@ -107,7 +108,7 @@ internal static class Api
         {
             Settings();
             Instances();
-            if (pageOf != null) Page(pageOf, page!);
+            if (pageOf != null) Page(pageOf, "server");
             if (worlds) Worlds("");
             if (players) Players("");
             if (console != null) queue.Writer.TryWrite(Event("console", new { lines = bridge.Console(console), reset = true }));

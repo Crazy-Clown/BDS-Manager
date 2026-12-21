@@ -17,7 +17,7 @@ public sealed class WebPagesTests
         var keys = sources.SelectMany(s => Regex.Matches(s, @"""(webui\.[a-z0-9-]*[a-z0-9])""").Select(m => m.Groups[1].Value)).ToHashSet();
         keys.UnionWith(["webui.start", "webui.stop", "webui.restart", "webui.warning-firewall"]);
         // The Summary page's tiles: "webui.summary-" and the page.
-        keys.UnionWith(new[] { "instances", "server", "players", "console", "worlds" }.Select(p => "webui.summary-" + p));
+        keys.UnionWith(new[] { "instances", "updates", "players", "console", "worlds", "recovery" }.Select(p => "webui.summary-" + p));
         return keys;
     }
 
