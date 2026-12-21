@@ -422,7 +422,7 @@ public sealed partial class MainForm
 
     private async Task ActionsClickedAsync()
     {
-        if (_main.CurrentInstance is not { } open) await NewInstanceAsync();
+        if (_main.CurrentInstance is not { } open) await (AllInstances.Count == 0 ? WelcomeAsync() : NewInstanceAsync()); // before the first, the welcome again
         else if (!SingleMode) ShowServerActions();
         else if (InfoOf(open) is { Starting: true }) return; // already on its way
         else if (InfoOf(open).Running) await ForAsync(RunOf(open), () => StopServerAsync());
