@@ -33,6 +33,24 @@ internal sealed class Bridge(TextWriter toBdsManager, ILogger<Bridge> log)
     /// <summary>The theme or the language changed.</summary>
     public event Action? SettingsChanged;
 
+    /// <summary>A page of an instance changed: the instance and the page ("server").</summary>
+    public event Action<string, string>? PageChanged;
+
+    private readonly Dictionary<(string Instance, string Page), IReadOnlyList<WebSection>> _pages = new(new PageKey());
+
+    /// <summary>The sections of a page of an instance, as BDS Manager last sent them; empty if it hasn't yet.</summary>
+    public IReadOnlyList<WebSection> Page(string instance, string page)
+    {
+        lock (_lock) return _pages.TryGetValue((instance, page), out var sections) ? sections : [];
+    }
+
+    private sealed class PageKey : IEqualityComparer<(string Instance, string Page)>
+    {
+        public bool Equals((string Instance, string Page) a, (string Instance, string Page) b) =>
+            string.Equals(a.Instance, b.Instance, StringComparison.OrdinalIgnoreCase) && a.Page == b.Page;
+        public int GetHashCode((string Instance, string Page) k) => HashCode.Combine(k.Instance.ToUpperInvariant(), k.Page);
+    }
+
     /// <summary>The last "settings" message: the theme as CSS, its font, the language. Null until BDS Manager sent one.</summary>
     public WebMessage? Settings { get; private set; }
 
@@ -71,6 +89,10 @@ internal sealed class Bridge(TextWriter toBdsManager, ILogger<Bridge> log)
                 }
                 foreach (var line in message.Lines ?? []) ConsoleLine?.Invoke(instance, line);
                 break;
+            case WebMessage.Page when message.Instance is { } of && message.PageName is { } name:
+                lock (_lock) _pages[(of, name)] = message.Sections ?? [];
+                PageChanged?.Invoke(of, name);
+                break;
             case WebMessage.Settings:
                 lock (_lock) Settings = message;
                 SettingsChanged?.Invoke();
@@ -88,14 +110,15 @@ internal sealed class Bridge(TextWriter toBdsManager, ILogger<Bridge> log)
     /// Asks BDS Manager to do something, and waits for its answer. The account is the one signed in; BDS Manager checks the
     /// request again before doing anything.
     /// </summary>
-    public async Task<WebMessage> AskAsync(string user, string action, string instance, string? command = null, CancellationToken ct = default)
+    public async Task<WebMessage> AskAsync(string user, string action, string instance, string? command = null, CancellationToken ct = default,
+        string? key = null, string? value = null)
     {
         var id = Interlocked.Increment(ref _nextId);
         var waiting = new TaskCompletionSource<WebMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
         _waiting[id] = waiting;
         try
         {
-            var line = WebBridge.Encode(new WebMessage(WebMessage.Request) { Id = id, User = user, Action = action, Instance = instance, Command = command });
+            var line = WebBridge.Encode(new WebMessage(WebMessage.Request) { Id = id, User = user, Action = action, Instance = instance, Command = command, Key = key, Value = value });
             lock (toBdsManager) { toBdsManager.WriteLine(line); toBdsManager.Flush(); }
             return await waiting.Task.WaitAsync(ReplyTimeout, ct);
         }

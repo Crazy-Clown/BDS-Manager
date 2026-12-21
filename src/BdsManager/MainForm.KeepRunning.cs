@@ -147,7 +147,12 @@ public sealed partial class MainForm
     private void SetDailyRestart()
     {
         if (_showingInstance) return;
-        var (on, minute, withPlayers) = (_dailyRestartBox.Checked, _restartTimeBox.SelectedIndex * RestartTimeStep, (RestartWithPlayers)_restartPlayersBox.SelectedIndex);
+        SetDailyRestart(_dailyRestartBox.Checked, _restartTimeBox.SelectedIndex * RestartTimeStep, (RestartWithPlayers)_restartPlayersBox.SelectedIndex);
+    }
+
+    /// <summary>The daily restart as chosen here or on the web page, for the instance at hand.</summary>
+    private void SetDailyRestart(bool on, int minute, RestartWithPlayers withPlayers)
+    {
         if ((on, minute, withPlayers) == (_settings.DailyRestart, _settings.DailyRestartMinute, _settings.DailyRestartWithPlayers)) return;
         _settings.DailyRestart = on;
         _settings.DailyRestartMinute = minute;

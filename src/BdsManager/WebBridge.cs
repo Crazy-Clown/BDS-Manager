@@ -19,14 +19,75 @@ namespace BdsManager;
 // BDS Manager keeps the state and decides: the web server only shows what it is told and passes requests on. Every request
 // is checked again in BDS Manager (WebRequests) before anything is done, and logged with the account that made it.
 
-/// <summary>One instance as the web pages show it.</summary>
+/// <summary>One instance as the web pages show it: what its card in Instance Management shows.</summary>
 public sealed record WebInstance(string Name, string Colour, string State, bool Running, bool CanStart, bool CanStop, bool CanRestart,
-    string? Players, string? World, string? Version, string Tags);
+    string? Players, string? World, string? Version, string Tags)
+{
+    public int ColourIndex { get; init; }
+    public string? Tcp { get; init; }
+    public string? Udp { get; init; }
+    /// <summary>"Auto start" on the card: Auto Start Instance on BDS Manager Launch.</summary>
+    public bool AutoStart { get; init; }
+    /// <summary>The version an update would install; null if none is known.</summary>
+    public string? Update { get; init; }
+    public bool UpToDate { get; init; }
+    public bool CanUpdate { get; init; }
+    public bool Starting { get; init; }
+    public bool Restarting { get; init; }
+}
+
+/// <summary>One line of a section: a label and its value, as BDS Manager shows them (in its language).</summary>
+/// <param name="Tone">null, or "green", "orange", "red": the value's colour.</param>
+public sealed record WebRow(string Label, string Value, string? Tone = null);
+
+/// <summary>A choice of a drop-down.</summary>
+public sealed record WebOption(string Value, string Label);
+
+/// <summary>A colour of the palette: its number (saved with the instance), the colour and its name.</summary>
+public sealed record WebColour(int Index, string Hex, string Name);
+
+/// <summary>
+/// One control of a section, as BDS Manager has it: what the page draws and what it sends back.
+/// Kind: "switch" (Value "true"/"false"), "choice" (Value is one of Options), "duration" (Value "5 minutes": a number and a
+/// unit from Options), or "button" (an action; Value "primary"/"danger" for its colour). Changes go back as "set" with Key
+/// and the new Value; a button as "do" with Key.
+/// </summary>
+public sealed record WebField(string Key, string Kind, string Label, string? Value = null, bool Enabled = true)
+{
+    public IReadOnlyList<WebOption>? Options { get; init; }
+    /// <summary>duration: the least number of minutes.</summary>
+    public int? Min { get; init; }
+    /// <summary>A line under it.</summary>
+    public string? Note { get; init; }
+    /// <summary>button: asks the browser first, with this text, when players are online.</summary>
+    public bool ConfirmPlayers { get; init; }
+}
+
+/// <summary>A section of a page, as on BDS Manager's Server page: its title, a summary, rows of values and controls.</summary>
+public sealed record WebSection(string Key, string Title, string? Summary, IReadOnlyList<WebRow> Rows, IReadOnlyList<WebField> Fields);
 
 /// <summary>One message between BDS Manager and its web server. <see cref="Type"/> says which fields are used.</summary>
 public sealed record WebMessage(string Type)
 {
-    public const string Instances = "instances", Console = "console", Reply = "reply", Request = "request", Settings = "settings";
+    public const string Instances = "instances", Console = "console", Reply = "reply", Request = "request", Settings = "settings", Page = "page";
+
+    /// <summary>page: which page of the instance (in <see cref="Instance"/>) these sections are, such as "server".</summary>
+    public string? PageName { get; init; }
+
+    /// <summary>page: its sections, in their order.</summary>
+    public IReadOnlyList<WebSection>? Sections { get; init; }
+
+    /// <summary>request "set" and "do": the control (WebField.Key).</summary>
+    public string? Key { get; init; }
+
+    /// <summary>request "set": its new value.</summary>
+    public string? Value { get; init; }
+
+    /// <summary>reply: done, with something to say, in BDS Manager's language ("Version 1.26.80 is available.").</summary>
+    public string? Info { get; init; }
+
+    /// <summary>settings: the colours an instance (or a world) can have, in the order they are offered.</summary>
+    public IReadOnlyList<WebColour>? Palette { get; init; }
 
     /// <summary>settings: the colours of BDS Manager's theme, as CSS custom properties (":root { --page: #313233; … }").</summary>
     public string? Css { get; init; }
@@ -79,9 +140,9 @@ public static class WebBridge
     public const string Prefix = "bdsm ";
 
     /// <summary>The actions a request can ask for.</summary>
-    public const string Start = "start", Stop = "stop", Restart = "restart", Command = "command";
+    public const string Start = "start", Stop = "stop", Restart = "restart", Command = "command", Set = "set", Do = "do";
 
-    public static readonly IReadOnlySet<string> Actions = new HashSet<string>(StringComparer.Ordinal) { Start, Stop, Restart, Command };
+    public static readonly IReadOnlySet<string> Actions = new HashSet<string>(StringComparer.Ordinal) { Start, Stop, Restart, Command, Set, Do };
 
     /// <summary>The longest console command passed on.</summary>
     public const int MaxCommandLength = 500;

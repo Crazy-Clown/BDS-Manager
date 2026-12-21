@@ -53,7 +53,7 @@ public sealed class WebBridgeTests
     [Fact]
     public void Only_known_actions_are_requests()
     {
-        Assert.Equal(["command", "restart", "start", "stop"], WebBridge.Actions.Order());
+        Assert.Equal(["command", "do", "restart", "set", "start", "stop"], WebBridge.Actions.Order());
         Assert.DoesNotContain("kill", WebBridge.Actions);
     }
 }

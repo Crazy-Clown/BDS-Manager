@@ -136,3 +136,65 @@ body.alone { display: grid; place-items: center; padding: 16px; background: var(
   .command { position: sticky; bottom: 0; padding: 8px 0; background: var(--page); }
   .command .btn { flex: none; } /* the box gets the room, not the button */
 }
+
+/* ─── The Server page: foldable sections like BDS Manager's ─── */
+.server-page { display: flex; flex-direction: column; gap: 14px; }
+.section { background: var(--panel); border: 2px solid var(--outline); box-shadow: inset 0 -4px 0 var(--panel-dark); }
+body.flat .section { box-shadow: inset 2px 2px 0 var(--panel-light), inset -2px -2px 0 var(--panel-dark); }
+.section > summary {
+  display: flex; align-items: baseline; gap: 14px; padding: 12px 16px; cursor: pointer; list-style: none;
+}
+.section > summary::-webkit-details-marker { display: none; }
+.section > summary::before { content: "▸"; color: var(--muted); font-size: 14px; }
+.section[open] > summary::before { content: "▾"; }
+.section > summary:hover { background: var(--panel-hover); }
+.section > summary:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.section-name { font-family: "BDS Pixel", sans-serif; font-size: 19px; }
+.section-summary { margin-left: auto; color: var(--orange); font-family: "BDS Pixel", sans-serif; font-size: 14px; text-align: right; }
+.section-body { padding: 4px 16px 18px; display: flex; flex-direction: column; gap: 14px; }
+.rows { grid-template-columns: max-content 1fr; gap: 6px 24px; font-size: 15px; }
+.rows dt { font-size: 14px; }
+.tone-green { color: var(--green); }
+.tone-orange { color: var(--orange); }
+.tone-red { color: var(--red); }
+.controls { display: flex; flex-direction: column; gap: 10px; }
+.switch-row, .choice-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.choice-row { padding-left: 58px; }
+.choice-row > span { color: var(--muted); }
+.duration-row { display: flex; gap: 8px; padding-left: 58px; }
+.off > span { color: var(--faint); }
+input.number { width: 90px; }
+/* A switch: a track with a knob, as in BDS Manager. */
+input.switch {
+  appearance: none; flex: none; width: 46px; height: 24px; margin: 0; position: relative; cursor: pointer;
+  background: var(--btn-off-face); border: 2px solid var(--outline); box-shadow: inset 0 3px 0 var(--btn-off-lip);
+}
+input.switch::after {
+  content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px;
+  background: var(--btn-grey-face); box-shadow: inset 0 -3px 0 var(--btn-grey-lip);
+}
+input.switch:checked { background: var(--btn-green-face); box-shadow: inset 0 3px 0 var(--btn-green-lip); }
+input.switch:checked::after { left: 24px; }
+input.switch:disabled { opacity: .5; cursor: default; }
+input.switch:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+/* ─── Card extras on the Server page ─── */
+.card.chosen { outline: 2px solid var(--muted); outline-offset: 2px; }
+.chip { font-family: "BDS Pixel", sans-serif; font-size: 12px; padding: 1px 8px; border: 2px solid currentColor; }
+.chip.green { color: var(--green); }
+.tags { margin: 0; color: var(--muted); font-size: 13px; }
+.swatch-button { cursor: pointer; padding: 0; width: 18px; height: 18px; }
+.swatch-button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.palette { display: grid; grid-template-columns: repeat(8, 28px); gap: 6px; padding: 8px; background: var(--page); border: 2px solid var(--outline); width: max-content; }
+.palette-colour { width: 28px; height: 28px; padding: 0; background: var(--accent); border: 2px solid var(--outline); cursor: pointer; }
+.palette-colour.on, .palette-colour:hover { outline: 2px solid var(--text); outline-offset: 1px; }
+.move { display: inline-flex; gap: 4px; margin-left: auto; }
+
+@media (max-width: 760px) {
+  .rows { grid-template-columns: 1fr; gap: 0; }
+  .rows dd { margin-bottom: 8px; }
+  .choice-row, .duration-row { padding-left: 0; }
+  .choice-row select { flex: 1; }
+  .section-summary { display: none; }
+  .move { margin-left: 0; }
+}

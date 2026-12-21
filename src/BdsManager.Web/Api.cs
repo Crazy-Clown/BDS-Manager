@@ -13,6 +13,8 @@ internal static class Api
     public const string TokenHeader = "X-BDSM-AF";
 
     private sealed record CommandBody(string? Command);
+    private sealed record SetBody(string? Key, string? Value);
+    private sealed record DoBody(string? Key);
 
     public static void Map(WebApplication app)
     {
@@ -24,8 +26,9 @@ internal static class Api
 
         api.MapGet("/instances", (Bridge bridge) => Results.Json(new { connected = bridge.Connected, instances = bridge.Instances }));
 
-        // What BDS Manager says, as it says it (server-sent events): "instances" whenever they change, and with ?console=name
-        // that instance's console: all of it first, then each new line. The browser reconnects by itself if it breaks.
+        // What BDS Manager says, as it says it (server-sent events): "settings" (the palette) and "instances" whenever they change;
+        // with ?instance=name&page=server that instance's Server page ("page") whenever it changes, and with page=console its
+        // console: all of it first, then each new line. The browser reconnects by itself if it breaks.
         api.MapGet("/events", Events);
 
         api.MapGet("/instances/{name}/console", (string name, Bridge bridge) =>
@@ -39,6 +42,20 @@ internal static class Api
             return Answer(await bridge.AskAsync(User(context), WebBridge.Command, name, body.Command!.Trim(), context.RequestAborted));
         });
 
+        // A setting of a page (WebField with Kind switch, choice, duration) and a button of a page.
+        api.MapPost("/instances/{name}/set", async (string name, SetBody body, HttpContext context, IAntiforgery antiforgery, Bridge bridge) =>
+        {
+            if (await Refused(context, antiforgery) is { } refused) return refused;
+            if (bridge.Find(name) is null || string.IsNullOrEmpty(body.Key)) return Results.NotFound();
+            return Answer(await bridge.AskAsync(User(context), WebBridge.Set, name, ct: context.RequestAborted, key: body.Key, value: body.Value));
+        });
+        api.MapPost("/instances/{name}/do", async (string name, DoBody body, HttpContext context, IAntiforgery antiforgery, Bridge bridge) =>
+        {
+            if (await Refused(context, antiforgery) is { } refused) return refused;
+            if (bridge.Find(name) is null || string.IsNullOrEmpty(body.Key)) return Results.NotFound();
+            return Answer(await bridge.AskAsync(User(context), WebBridge.Do, name, ct: context.RequestAborted, key: body.Key));
+        });
+
         api.MapPost("/instances/{name}/{action}", async (string name, string action, HttpContext context, IAntiforgery antiforgery, Bridge bridge) =>
         {
             if (await Refused(context, antiforgery) is { } refused) return refused;
@@ -49,8 +66,10 @@ internal static class Api
 
     private static readonly System.Text.Json.JsonSerializerOptions Json = new(System.Text.Json.JsonSerializerDefaults.Web);
 
-    private static async Task Events(HttpContext context, Bridge bridge, IHostApplicationLifetime lifetime, string? console)
+    private static async Task Events(HttpContext context, Bridge bridge, IHostApplicationLifetime lifetime, string? instance, string? page)
     {
+        var console = page == "console" ? instance : null;
+        var pageOf = page is "server" ? instance : null;
         context.Response.ContentType = "text/event-stream";
         context.Response.Headers.CacheControl = "no-cache";
         // What is to be sent, in its order; a browser that can't keep up loses the oldest lines, not the page.
@@ -63,12 +82,22 @@ internal static class Api
             if (console != null && string.Equals(instance, console, StringComparison.OrdinalIgnoreCase))
                 queue.Writer.TryWrite(Event("console", new { lines = new[] { line } }));
         }
+        void Page(string of, string name)
+        {
+            if (pageOf != null && name == page && string.Equals(of, pageOf, StringComparison.OrdinalIgnoreCase))
+                queue.Writer.TryWrite(Event("page", new { sections = bridge.Page(of, name) }));
+        }
+        void Settings() => queue.Writer.TryWrite(Event("settings", new { palette = bridge.Settings?.Palette ?? [] }));
         bridge.InstancesChanged += Instances;
         bridge.ConsoleLine += Line;
+        bridge.PageChanged += Page;
+        bridge.SettingsChanged += Settings;
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted, lifetime.ApplicationStopping);
         try
         {
+            Settings();
             Instances();
+            if (pageOf != null) Page(pageOf, page!);
             if (console != null) queue.Writer.TryWrite(Event("console", new { lines = bridge.Console(console), reset = true }));
             while (!stop.IsCancellationRequested)
             {
@@ -84,6 +113,8 @@ internal static class Api
         {
             bridge.InstancesChanged -= Instances;
             bridge.ConsoleLine -= Line;
+            bridge.PageChanged -= Page;
+            bridge.SettingsChanged -= Settings;
         }
     }
 
@@ -98,5 +129,5 @@ internal static class Api
 
     /// <summary>BDS Manager's answer: 200 if done, 409 with the reason if not.</summary>
     private static IResult Answer(WebMessage reply) =>
-        reply.Ok ? Results.Json(new { ok = true, warning = reply.Warning }) : Results.Json(new { ok = false, error = reply.Error ?? "It wasn't done." }, statusCode: 409);
+        reply.Ok ? Results.Json(new { ok = true, warning = reply.Warning, info = reply.Info }) : Results.Json(new { ok = false, error = reply.Error ?? "It wasn't done." }, statusCode: 409);
 }

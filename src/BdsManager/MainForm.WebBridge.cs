@@ -28,6 +28,7 @@ public sealed partial class MainForm
     private void WebServerStarted()
     {
         _webInstancesSent = _webSettingsSent = null;
+        _webPagesSent.Clear();
         SendWebInstances();
         foreach (var instance in AllInstances)
         {
@@ -41,6 +42,7 @@ public sealed partial class MainForm
     {
         _webStatusTimer.Stop();
         _webInstancesSent = _webSettingsSent = null;
+        _webPagesSent.Clear();
     }
 
     private string? _webSettingsSent;
@@ -74,7 +76,11 @@ public sealed partial class MainForm
         Skin("btn-red", theme.RedSkin); Skin("btn-red-hover", theme.RedHover);
         Skin("btn-off", theme.OffSkin);
         css.Append($" color-scheme: {(theme.Dark ? "dark" : "light")}; }}");
-        return new WebMessage(WebMessage.Settings) { Css = css.ToString(), Language = language, Font = theme.OwnFont ?? "PixelifySans.ttf", Flat = theme.Flat };
+        return new WebMessage(WebMessage.Settings)
+        {
+            Css = css.ToString(), Language = language, Font = theme.OwnFont ?? "PixelifySans.ttf", Flat = theme.Flat,
+            Palette = [.. InstanceColours.Shown.Select(i => new WebColour(i, Hex(InstanceColours.All[i]), InstanceColours.NameOf(i)))],
+        };
     }
 
     /// <summary>The instances as the cards show them, sent when something changed since the last time.</summary>
@@ -87,10 +93,17 @@ public sealed partial class MainForm
         var encoded = WebBridge.Encode(message);
         if (encoded == _webInstancesSent) return;
         if (_webUi.Send(message)) _webInstancesSent = encoded;
+        SendWebPages();
     }
 
-    internal static WebInstance WebInstanceOf(InstanceInfo info) => new(info.Name, $"#{info.Colour.R:x2}{info.Colour.G:x2}{info.Colour.B:x2}",
-        info.State, info.Running, info.CanStart, info.CanStop, info.CanRestart, info.Players, info.World is "—" ? null : info.World, info.Version, info.Tags);
+    internal static WebInstance WebInstanceOf(InstanceInfo info) => new(info.Name, Hex(info.Colour),
+        info.State, info.Running, info.CanStart, info.CanStop, info.CanRestart, info.Players, info.World is "—" ? null : info.World, info.Version, info.Tags)
+    {
+        ColourIndex = info.Instance.Colour ?? -1, Tcp = info.Tcp, Udp = info.Udp, AutoStart = info.StartOnLaunch, Update = info.Update,
+        UpToDate = info.UpToDate, CanUpdate = info.CanUpdate, Starting = info.Starting, Restarting = info.Restarting,
+    };
+
+    private static string Hex(Color c) => $"#{c.R:x2}{c.G:x2}{c.B:x2}";
 
     /// <summary>A new line in the console of the instance at hand.</summary>
     private void SendWebConsoleLine(string line)
@@ -169,6 +182,14 @@ public sealed partial class MainForm
                 For(run, () => Log($"Restarting the server, as {who} asked in the Web Management UI."));
                 await ForAsync(run, () => RestartServerAsync(run.Players.OnlineNames));
                 return done with { Warning = restartWarning };
+
+            case WebBridge.Set:
+                if (request.Key is not { Length: > 0 } setting) return No("BDS Manager doesn't know that setting.");
+                return SetFromWeb(run, setting, request.Value) is { } refused ? No(refused) : done;
+
+            case WebBridge.Do:
+                if (request.Key is not { Length: > 0 } button) return No("BDS Manager doesn't know that button.");
+                return await DoFromWebAsync(run, button, who);
 
             default: // WebBridge.Command
                 if (WebBridge.CommandProblem(request.Command) is { } problem) return No(problem);
