@@ -461,7 +461,8 @@ public sealed partial class MainForm : OreForm
 
     private void WireEvents()
     {
-        _newInstanceButton.Click += async (_, _) => await NewInstanceAsync();
+        // Before the first instance, the welcome again: New Instance, Link existing Bedrock Server to BDS Manager, or Later.
+        _newInstanceButton.Click += async (_, _) => await (AllInstances.Count == 0 ? WelcomeAsync() : NewInstanceAsync());
         _manageInstancesButton.Click += async (_, _) => await ManageInstancesAsync();
         _refreshInstancesButton.Click += (_, _) => For(null, ForgetMissingInstances);
         _autoUpdateBox.CheckedChanged += async (_, _) => await SetAutoUpdateAsync(_autoUpdateBox.Checked);

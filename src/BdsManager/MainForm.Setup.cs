@@ -70,22 +70,7 @@ public sealed partial class MainForm
         }
         if (ServerDirectory is not { } dir)
         {
-            var create = new TaskDialogButton(T("New Instance…"));
-            var open = new TaskDialogButton(T("Link existing Bedrock Server to BDS Manager…")) { Tag = ButtonKind.Caution }; // as on the Server page
-            var page = new TaskDialogPage
-            {
-                Heading = AllInstances.Count == 0 ? T("Welcome to BDS Manager") : T("No instance is open"),
-                Text = T("Each Bedrock Dedicated Server you run with BDS Manager is an instance, with its own name, worlds, settings, permissions and backups.") + "\n\n" +
-                       T("New Instance downloads a server from minecraft.net, the official release or the Preview version, and sets it up for you.") + "\n\n" +
-                       T("Link existing Bedrock Server to BDS Manager uses a server you already have on this PC, in the folder where it is."),
-                Icon = TaskDialogIcon.Information,
-                Buttons = { create, open, new TaskDialogButton(T("Later")) },
-                DefaultButton = create,
-                AllowCancel = true,
-            };
-            var answer = Prompt.Show(this, page);
-            if (answer == create) await NewInstanceAsync();
-            else if (answer == open) await OpenInstanceAsync();
+            await WelcomeAsync();
             return;
         }
 
@@ -115,6 +100,30 @@ public sealed partial class MainForm
                 await OpenInstanceAsync();
                 break;
         }
+    }
+
+    /// <summary>
+    /// The welcome (or, with instances but none open, "No instance is open"): New Instance, Link existing Bedrock Server to
+    /// BDS Manager, or Later. At start-up, and again from the New Instance button while there is no instance yet.
+    /// </summary>
+    private async Task WelcomeAsync()
+    {
+        var create = new TaskDialogButton(T("New Instance…"));
+        var open = new TaskDialogButton(T("Link existing Bedrock Server to BDS Manager…")) { Tag = ButtonKind.Caution }; // as on the Server page
+        var page = new TaskDialogPage
+        {
+            Heading = AllInstances.Count == 0 ? T("Welcome to BDS Manager") : T("No instance is open"),
+            Text = T("Each Bedrock Dedicated Server you run with BDS Manager is an instance, with its own name, worlds, settings, permissions and backups.") + "\n\n" +
+                   T("New Instance downloads a server from minecraft.net, the official release or the Preview version, and sets it up for you.") + "\n\n" +
+                   T("Link existing Bedrock Server to BDS Manager uses a server you already have on this PC, in the folder where it is."),
+            Icon = TaskDialogIcon.Information,
+            Buttons = { create, open, new TaskDialogButton(T("Later")) },
+            DefaultButton = create,
+            AllowCancel = true,
+        };
+        var answer = Prompt.Show(this, page);
+        if (answer == create) await NewInstanceAsync();
+        else if (answer == open) await OpenInstanceAsync();
     }
 
     /// <summary>
