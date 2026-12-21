@@ -58,6 +58,32 @@ public sealed class WebHttpsTests
     [Fact]
     public void The_full_name_is_in_lower_case() => Assert.Equal("bds.example.com", WebHttps.FullName(" BDS ", "Example.com"));
 
+    [Theory]
+    [InlineData("bds.example.com", null)]
+    [InlineData("example.com", null)]
+    [InlineData("web.bds.example.com.", null)] // a dot at the end is allowed
+    [InlineData("", "empty")]
+    [InlineData("bds..example.com", "characters")]
+    [InlineData("-bds.example.com", "characters")]
+    [InlineData("bds_ui.example.com", "characters")]
+    public void A_full_name_is_checked(string name, string? problem) => Assert.Equal(problem, WebHttps.FullNameProblem(name));
+
+    [Fact]
+    public void A_full_name_with_a_part_over_63_characters_is_refused() =>
+        Assert.Equal("too long", WebHttps.FullNameProblem(new string('a', 64) + ".example.com"));
+
+    [Fact]
+    public void A_full_name_is_matched_to_the_token_s_domain()
+    {
+        CloudflareZone example = new("1", "example.com"), sub = new("2", "lab.example.com"), other = new("3", "example.org");
+        CloudflareZone[] zones = [example, sub, other];
+        Assert.Equal(example, WebHttps.ZoneOf("bds.example.com", zones));
+        Assert.Equal(example, WebHttps.ZoneOf("Example.COM", zones)); // the domain itself, in any case
+        Assert.Equal(sub, WebHttps.ZoneOf("bds.lab.example.com", zones)); // the longest one it is in
+        Assert.Null(WebHttps.ZoneOf("bds.example.co", zones));
+        Assert.Null(WebHttps.ZoneOf("notexample.com", zones)); // not a part of example.com
+    }
+
     [Fact]
     public void An_empty_first_part_is_the_domain_itself() => Assert.Equal("example.com", WebHttps.FullName("  ", "Example.com"));
 

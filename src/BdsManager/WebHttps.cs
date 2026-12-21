@@ -92,6 +92,32 @@ public sealed class WebHttps
         return null;
     }
 
+    /// <summary>
+    /// What is wrong with a full name typed in one box (bds.example.com); null if nothing. "empty", "too long" (a part over 63
+    /// characters, or the whole over 253) or "characters".
+    /// </summary>
+    public static string? FullNameProblem(string fullName)
+    {
+        var name = fullName.Trim().TrimEnd('.');
+        if (name.Length == 0) return "empty";
+        if (name.Length > 253) return "too long";
+        foreach (var part in name.Split('.'))
+        {
+            if (part.Length == 0) return "characters"; // two dots in a row
+            if (LabelProblem(part) is { } problem) return problem;
+        }
+        return null;
+    }
+
+    /// <summary>The zone a full name is in: the longest zone name it is, or ends with. Null if it is in none of them.</summary>
+    public static CloudflareZone? ZoneOf(string fullName, IEnumerable<CloudflareZone> zones)
+    {
+        var name = fullName.Trim().TrimEnd('.');
+        return zones.Where(z => string.Equals(name, z.Name, StringComparison.OrdinalIgnoreCase)
+                || name.EndsWith("." + z.Name, StringComparison.OrdinalIgnoreCase))
+            .OrderByDescending(z => z.Name.Length).FirstOrDefault();
+    }
+
     /// <summary>bds + example.com → bds.example.com, in lower case; nothing + example.com → example.com.</summary>
     public static string FullName(string label, string zone) =>
         (label.Trim().Length == 0 ? zone.Trim() : $"{label.Trim()}.{zone.Trim()}").ToLowerInvariant();

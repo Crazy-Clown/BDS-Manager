@@ -56,15 +56,13 @@ internal sealed class WebHttpsWindow : WizardWindow<WebHttpsStage>
     private readonly OreButton _check = new() { Text = T("Check Token"), AutoSize = true };
     private readonly OreButton _openTokens = new() { Text = T("Open Cloudflare API Tokens"), AutoSize = true };
     private readonly Label _checked = Note("");
-    private readonly OreComboBox _zone = new() { Width = 300, DropDownStyle = ComboBoxStyle.DropDownList };
-    private readonly OreTextBox _label = new() { Width = 200, MaxLength = 63, Text = "bds" };
+    private readonly OreTextBox _name = new() { Width = 420, MaxLength = 253 };
     private readonly Label _preview = Note("");
     private readonly OreComboBox _address = new() { Width = 420, DropDownStyle = ComboBoxStyle.DropDownList };
     private readonly OreCheckBox _staging = Switch(T("Practice run with Let's Encrypt's test server"));
     private readonly OreButton _go = new() { AutoSize = true, Kind = ButtonKind.Primary };
     private readonly IReadOnlyList<PcAddress> _addresses;
     private readonly int _port;
-    private readonly string? _wantedZone;
     private readonly WebHttps? _before;
     private readonly string _beforeToken;
     private IReadOnlyList<CloudflareZone> _zones = [];
@@ -83,12 +81,9 @@ internal sealed class WebHttpsWindow : WizardWindow<WebHttpsStage>
     {
         _addresses = addresses;
         _port = port;
-        _wantedZone = before?.ZoneName;
         (_before, _beforeToken) = (before, token ?? "");
         _token.Text = token ?? "";
-        if (before is { ZoneName.Length: > 0 })
-            _label.Text = string.Equals(before.Name, before.ZoneName, StringComparison.OrdinalIgnoreCase) ? ""
-                : before.Name.EndsWith("." + before.ZoneName, StringComparison.OrdinalIgnoreCase) ? before.Name[..^(before.ZoneName.Length + 1)] : _label.Text;
+        _name.Text = before?.Name ?? ""; // the first time, filled in as bds.<domain> once the token shows the domains
         _staging.Checked = before?.Staging == true;
         foreach (var a in addresses) _address.Items.Add($"{a.Address}  ·  {a.Adapter}");
         var keep = addresses.ToList().FindIndex(a => a.Address == before?.Address);
@@ -101,9 +96,8 @@ internal sealed class WebHttpsWindow : WizardWindow<WebHttpsStage>
         _cloudflareStep.Body.Controls.Add(buttons);
         _cloudflareStep.Body.Controls.Add(_checked);
 
-        Add(_nameStep, T("Domain"), _zone);
-        Add(_nameStep, T("Name"), _label);
-        _nameStep.Body.Controls.Add(Note(T("Leave it empty to use the domain itself.")));
+        Add(_nameStep, T("Name"), _name,
+            T("The full name for the Web Management UI, such as bds.example.com, in a domain the token can edit. It can also be the domain itself."));
         _nameStep.Body.Controls.Add(_preview);
         Add(_nameStep, T("Address of this PC"), _address,
             T("The name points at this address on your local network. Reserve it for this PC in your router, so it stays the same. If it changes anyway, BDS Manager updates the name."));
@@ -118,8 +112,7 @@ internal sealed class WebHttpsWindow : WizardWindow<WebHttpsStage>
         _go.Click += async (_, _) => await GoAsync();
         PreviousButton.Click += (_, _) => { if (OpenStep is { } open && Array.IndexOf(Editable, open) is > 0 and var at) Toggle(Editable[at - 1]); };
         _token.TextChanged += (_, _) => { _tokenProblem = null; Check(); };
-        foreach (var box in new Control[] { _label, _zone, _address }) box.TextChanged += (_, _) => Check();
-        _zone.SelectedIndexChanged += (_, _) => Check();
+        _name.TextChanged += (_, _) => Check();
         _address.SelectedIndexChanged += (_, _) => Check();
         _staging.CheckedChanged += (_, _) => Check();
         Build(T("Set Up Let's Encrypt"), icon, [_cloudflareStep, _nameStep, _recordStep, _certificateStep, _installStep, _testStep],
@@ -148,17 +141,17 @@ internal sealed class WebHttpsWindow : WizardWindow<WebHttpsStage>
         if (_before == null) return WebHttpsChange.All;
         var changes = WebHttpsChange.None;
         if (_token.Text.Trim() != _beforeToken) changes |= WebHttpsChange.Token;
-        var zone = Zone?.Name ?? _wantedZone ?? "";
-        if (WebHttps.LabelProblem(NamePart) != null || !string.Equals(WebHttps.FullName(NamePart, zone), _before.Name, StringComparison.OrdinalIgnoreCase))
-            changes |= WebHttpsChange.Name;
+        if (!string.Equals(FullName, _before.Name, StringComparison.OrdinalIgnoreCase)) changes |= WebHttpsChange.Name;
         if (Address?.Address != _before.Address) changes |= WebHttpsChange.Address; // also when this PC no longer has the address
         if (_staging.Checked != _before.Staging) changes |= WebHttpsChange.Staging;
         return changes;
     }
 
-    private CloudflareZone? Zone => _zone.SelectedIndex is >= 0 and var i && i < _zones.Count ? _zones[i] : null;
+    /// <summary>The name as typed, in lower case, without a dot at the end.</summary>
+    private string FullName => _name.Text.Trim().TrimEnd('.').ToLowerInvariant();
 
-    private string NamePart => _label.Text.Trim().ToLowerInvariant();
+    /// <summary>The domain of the token that the name is in; null if it is in none of them (or the token isn't checked yet).</summary>
+    private CloudflareZone? Zone => WebHttps.ZoneOf(FullName, _zones);
 
     private PcAddress? Address => _address.SelectedIndex is >= 0 and var i && i < _addresses.Count ? _addresses[i] : null;
 
@@ -171,13 +164,21 @@ internal sealed class WebHttpsWindow : WizardWindow<WebHttpsStage>
 
     private string? NameProblem()
     {
-        if (!TokenOk || Zone == null) return _checking ? T("Waiting for the token check: the domains come from it…") : T("Check the token first.");
-        return WebHttps.LabelProblem(NamePart) switch
+        if (!TokenOk) return _checking ? T("Waiting for the token check: the domains come from it…") : T("Check the token first.");
+        var problem = WebHttps.FullNameProblem(FullName) switch
         {
-            "too long" => T("The name can be at most 63 characters long."),
-            "characters" => T("Use only letters, digits and hyphens, not at the start or the end."),
-            _ => Address == null ? T("This PC has no network address to point the name at.") : null,
+            "empty" => T("Type the full name, such as bds.example.com."),
+            "too long" => T("The name is too long: at most 63 characters between dots, and 253 in all."),
+            "characters" => T("Use only letters, digits and hyphens between the dots, not at the start or the end of a part."),
+            _ => null,
         };
+        if (problem != null) return problem;
+        if (Zone == null)
+        {
+            var (name, zones) = (FullName, string.Join(", ", _zones.Select(z => z.Name)));
+            return T($"The token can't edit {name}. It can edit: {zones}.");
+        }
+        return Address == null ? T("This PC has no network address to point the name at.") : null;
     }
 
     /// <summary>"Token expires on 2027-03-01" or "The token doesn't expire".</summary>
@@ -201,7 +202,7 @@ internal sealed class WebHttpsWindow : WizardWindow<WebHttpsStage>
         _checked.ForeColor = _tokenProblem != null ? Ore.Red : soon ? Ore.Orange : Ore.Muted;
         _check.Enabled = !_checking && _token.Text.Trim().Length > 0;
         var name = NameProblem();
-        var full = Zone is { } zone && WebHttps.LabelProblem(NamePart) == null ? WebHttps.FullName(NamePart, zone.Name) : null;
+        var full = Zone != null && WebHttps.FullNameProblem(FullName) == null ? FullName : null;
         _preview.Text = full != null ? T($"The Web Management UI will be at https://{full}:{_port}") : "";
         _nameStep.Show(name != null ? SetupState.Problem : SetupState.Ready, name ?? $"{full}  →  {Address!.Address}" + (_staging.Checked ? Dot + T("practice run") : ""));
         _recordStep.Show(SetupState.Ready, full != null ? T($"An A record for {full}, DNS only, pointing at this PC") : T("An A record for the name, DNS only, pointing at this PC"));
@@ -232,10 +233,7 @@ internal sealed class WebHttpsWindow : WizardWindow<WebHttpsStage>
                     _zones = zones;
                     _checkedToken = token;
                     _tokenExpires = check.ExpiresUtc;
-                    _zone.Items.Clear();
-                    foreach (var zone in zones) _zone.Items.Add(zone.Name);
-                    var at = zones.ToList().FindIndex(z => string.Equals(z.Name, _wantedZone, StringComparison.OrdinalIgnoreCase));
-                    _zone.SelectedIndex = Math.Max(0, at);
+                    if (_name.Text.Trim().Length == 0) _name.Text = "bds." + zones[0].Name; // a suggestion, to change
                 }
             }
         }
@@ -268,7 +266,7 @@ internal sealed class WebHttpsWindow : WizardWindow<WebHttpsStage>
 
     protected override void StepsToggled() => ShowButton();
 
-    protected override void Opened(SetupStep step) => ActiveControl = step == _cloudflareStep ? _token : _label;
+    protected override void Opened(SetupStep step) => ActiveControl = step == _cloudflareStep ? _token : _name;
 
     /// <summary>It opens at the token the first time; an existing setup opens with all its steps folded. A token kept from before is checked by itself.</summary>
     protected override async void OnLoad(EventArgs e)
@@ -291,7 +289,7 @@ internal sealed class WebHttpsWindow : WizardWindow<WebHttpsStage>
             Cancel.Visible = true;
             ShowProgress(WebHttpsChanges.Stages(changes), T("Applying the changes"),
                 T("Only what changed is done again. Cloudflare and Let's Encrypt are asked over the internet."));
-            await Run(new WebHttpsPlan(_checkedToken!, _tokenExpires, changedZone, WebHttps.FullName(NamePart, changedZone.Name), changedAddress.Address,
+            await Run(new WebHttpsPlan(_checkedToken!, _tokenExpires, changedZone, FullName, changedAddress.Address,
                 _staging.Checked, changes));
             if (Working) Fail(T("The changes were not applied"), T("Something went wrong. BDS Manager's log on the Logs page has the details."));
             Cancel.Text = T("Close");
@@ -308,7 +306,7 @@ internal sealed class WebHttpsWindow : WizardWindow<WebHttpsStage>
         _go.Visible = false;
         ShowProgress([WebHttpsStage.Record, WebHttpsStage.Certificate, WebHttpsStage.Install, WebHttpsStage.Test],
             T("Setting up Let's Encrypt"), T("This takes a minute or two. Cloudflare and Let's Encrypt are asked over the internet."));
-        await Run(new WebHttpsPlan(_checkedToken!, _tokenExpires, zone, WebHttps.FullName(NamePart, zone.Name), address.Address, _staging.Checked));
+        await Run(new WebHttpsPlan(_checkedToken!, _tokenExpires, zone, FullName, address.Address, _staging.Checked));
         if (Working) Fail(T("Let's Encrypt was not set up"), T("Something went wrong. BDS Manager's log on the Logs page has the details."));
         Cancel.Text = T("Close");
     }
