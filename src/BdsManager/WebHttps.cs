@@ -65,17 +65,33 @@ public sealed class WebHttps
         return due && !(ProblemUtc is { } failed && nowUtc - failed < TimeSpan.FromHours(6));
     }
 
-    /// <summary>What is wrong with the first part of the name (bds in bds.example.com); null if nothing.</summary>
+    /// <summary>When the Cloudflare token expires, as Cloudflare said at the last check; null if it doesn't.</summary>
+    public DateTime? TokenExpiresUtc { get; set; }
+
+    /// <summary>When Cloudflare was last asked about the token: once a day.</summary>
+    public DateTime? TokenCheckedUtc { get; set; }
+
+    /// <summary>Discord was told that the token expires soon: once for each expiry date.</summary>
+    public DateTime? TokenWarnedFor { get; set; }
+
+    /// <summary>The token expires within 30 days (or has): it has to be replaced, or renewals stop.</summary>
+    public bool TokenExpiresSoon(DateTime nowUtc) => TokenExpiresUtc is { } expires && expires - nowUtc <= TimeSpan.FromDays(30);
+
+    /// <summary>Cloudflare is asked about the token again: once a day.</summary>
+    public bool TokenCheckDue(DateTime nowUtc) => TokenCheckedUtc is not { } last || nowUtc - last >= TimeSpan.FromDays(1);
+
+    /// <summary>What is wrong with the first part of the name (bds in bds.example.com); null if nothing. Empty is the domain itself.</summary>
     public static string? LabelProblem(string label)
     {
-        if (label.Length == 0) return "empty";
+        if (label.Length == 0) return null;
         if (label.Length > 63) return "too long";
         if (!label.All(c => c is >= 'a' and <= 'z' or >= 'A' and <= 'Z' or >= '0' and <= '9' or '-') || label.StartsWith('-') || label.EndsWith('-')) return "characters";
         return null;
     }
 
-    /// <summary>bds + example.com → bds.example.com, in lower case.</summary>
-    public static string FullName(string label, string zone) => $"{label.Trim()}.{zone.Trim()}".ToLowerInvariant();
+    /// <summary>bds + example.com → bds.example.com, in lower case; nothing + example.com → example.com.</summary>
+    public static string FullName(string label, string zone) =>
+        (label.Trim().Length == 0 ? zone.Trim() : $"{label.Trim()}.{zone.Trim()}").ToLowerInvariant();
 }
 
 /// <summary>Adds and removes the TXT record that shows Let's Encrypt the name is ours.</summary>

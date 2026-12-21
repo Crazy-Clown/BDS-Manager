@@ -14,8 +14,8 @@ public sealed partial class MainForm
     private readonly Label _httpsStatus = new() { AutoSize = true, MaximumSize = new Size(760, 0), Margin = new Padding(3, 2, 3, 6), UseMnemonic = false };
     private readonly OreButton _httpsSetUp = new() { Text = T("Set Up Let's Encrypt…"), AutoSize = true, Kind = ButtonKind.Primary };
     private readonly OreButton _httpsRenew = new() { Text = T("Renew Now"), AutoSize = true };
-    private readonly OreButton _httpsChange = new() { Text = T("Change…"), AutoSize = true };
-    private readonly OreButton _httpsOff = new() { Text = T("Use Self-Signed Certificate…"), AutoSize = true, Kind = ButtonKind.Caution };
+    private readonly OreButton _httpsChange = new() { Text = T("Change Setup…"), AutoSize = true };
+    private readonly OreButton _httpsOff = new() { Text = T("Remove…"), AutoSize = true, Kind = ButtonKind.Destructive };
     private readonly System.Windows.Forms.Timer _httpsTimer = new() { Interval = 60 * 60 * 1000 };
     private readonly System.Windows.Forms.Timer _httpsAddressTimer = new() { Interval = 15_000 };
     private WebHttpsWindow? _httpsSetup;
@@ -75,6 +75,12 @@ public sealed partial class MainForm
             if (https.Staging)
             {
                 text += " " + T("It is a practice certificate from the test server: browsers don't trust it.");
+                colour = Ore.Orange;
+            }
+            text += " " + WebHttpsWindow.TokenExpiryText(https.TokenExpiresUtc) + ".";
+            if (https.TokenExpiresSoon(DateTime.UtcNow))
+            {
+                text += "\n" + T("The Cloudflare token expires within 30 days. Make a new one, without an expiry date, and use Change Setup…, or renewals stop.");
                 colour = Ore.Orange;
             }
             if (https.Problem != null)
@@ -142,6 +148,7 @@ public sealed partial class MainForm
                 ProtectedToken = WebUiSecret.Protect(plan.Token),
                 ProtectedAccountKey = WebUiSecret.Protect(accountKey ?? LetsEncrypt.NewAccountKey()),
                 Staging = plan.Staging,
+                TokenExpiresUtc = plan.TokenExpiresUtc, TokenCheckedUtc = DateTime.UtcNow,
             };
 
             window.Begin(WebHttpsStage.Certificate);
@@ -258,8 +265,52 @@ public sealed partial class MainForm
     private async Task CheckWebHttpsAsync()
     {
         if (_exiting || IsDisposed) return;
+        await CheckWebTokenAsync();
         await RenewWebCertificateAsync(force: false);
         await UpdateWebAddressAsync();
+    }
+
+    /// <summary>
+    /// Once a day: asks Cloudflare whether the token still works and when it expires. 30 days before it does, the app and
+    /// Discord say so (once for each expiry date), since renewals stop with it.
+    /// </summary>
+    private async Task CheckWebTokenAsync()
+    {
+        if (_httpsBusy || _main.WebUiHttps is not { } https) return;
+        var now = DateTime.UtcNow;
+        if (https.TokenCheckDue(now) && WebUiSecret.Unprotect(https.ProtectedToken) is { } token)
+        {
+            try
+            {
+                using var api = new CloudflareApi(token);
+                var check = await api.VerifyAsync();
+                https.TokenCheckedUtc = now;
+                if (!check.Active)
+                {
+                    WebHttpsFailed(https, "Cloudflare no longer accepts the token, so the certificate can't be renewed. Set up Let's Encrypt again with a new token.", TokenWarningText(https, refused: true));
+                    return;
+                }
+                https.TokenExpiresUtc = check.ExpiresUtc;
+                SaveSettings();
+            }
+            catch (CloudflareException ex) { _appLog.Warning($"Web UI: the Cloudflare token could not be checked: {ex.Message}"); } // tried again in an hour
+        }
+        if (https.TokenExpiresSoon(now) && https.TokenWarnedFor != https.TokenExpiresUtc)
+        {
+            _appLog.Warning($"Web UI: the Cloudflare token expires on {https.TokenExpiresUtc:u}. Make a new one and use Change Setup…, or renewals stop.");
+            foreach (var address in DiscordChannels(DiscordEvent.WebUiProblem)) _discord.Post(address, "⚠️ " + TokenWarningText(https, refused: false));
+            https.TokenWarnedFor = https.TokenExpiresUtc;
+            SaveSettings();
+        }
+        ShowWebHttps();
+    }
+
+    private static string TokenWarningText(WebHttps https, bool refused)
+    {
+        var (name, day) = (DiscordWebhook.Bold(https.Name), Day(https.TokenExpiresUtc));
+        return refused
+            ? T($"Cloudflare no longer accepts the token of the Web Management UI ({name}). Its certificate can't be renewed until a new token is set up in BDS Manager.")
+            : T($"The Cloudflare token of the Web Management UI ({name}) expires on {day}. After that its certificate can't be renewed. Make a new token and use Change Setup… in BDS Manager.");
     }
 
     /// <param name="force">Renew Now: whether or not it is due.</param>
@@ -356,7 +407,7 @@ public sealed partial class MainForm
         var name = https.Name;
         var page = new TaskDialogPage
         {
-            Heading = T("Use the self-signed certificate again?"),
+            Heading = T("Remove the Let's Encrypt setup?"),
             Text = T($"Browsers warn about it again. BDS Manager forgets the Cloudflare token and stops renewing the Let's Encrypt certificate. The DNS record {name} stays in Cloudflare: delete it there if you don't need it."),
             Icon = TaskDialogIcon.Warning,
             Buttons = { TaskDialogButton.Yes, TaskDialogButton.No },

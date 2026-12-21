@@ -9,6 +9,9 @@ namespace BdsManager;
 /// <summary>A zone (a domain) that the Cloudflare API token can edit.</summary>
 public sealed record CloudflareZone(string Id, string Name);
 
+/// <summary>What Cloudflare says of a token: whether it works, and when it expires (null: it doesn't).</summary>
+public sealed record CloudflareToken(bool Active, DateTime? ExpiresUtc);
+
 /// <summary>One DNS record of a zone.</summary>
 public sealed record CloudflareRecord(string Id, string Type, string Name, string Content);
 
@@ -42,15 +45,17 @@ public sealed class CloudflareApi : IDisposable
         _http.DefaultRequestHeaders.UserAgent.ParseAdd("BDS-Manager");
     }
 
-    /// <summary>Whether the token is valid and active.</summary>
-    public async Task<bool> VerifyAsync(CancellationToken ct = default)
+    /// <summary>Whether the token is valid and active, and when it expires (null: never).</summary>
+    public async Task<CloudflareToken> VerifyAsync(CancellationToken ct = default)
     {
         try
         {
             var result = await SendAsync(HttpMethod.Get, "user/tokens/verify", null, ct);
-            return result?["status"]?.GetValue<string>() == "active";
+            DateTime? expires = DateTime.TryParse(result?["expires_on"]?.GetValue<string>(), System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal, out var at) ? at : null;
+            return new CloudflareToken(result?["status"]?.GetValue<string>() == "active", expires);
         }
-        catch (CloudflareException ex) when (ex.TokenRefused) { return false; }
+        catch (CloudflareException ex) when (ex.TokenRefused) { return new CloudflareToken(false, null); }
     }
 
     /// <summary>The zones the token can see, by name.</summary>

@@ -45,7 +45,7 @@ public sealed class WebHttpsTests
     [Theory]
     [InlineData("bds", null)]
     [InlineData("web-ui2", null)]
-    [InlineData("", "empty")]
+    [InlineData("", null)] // the domain itself
     [InlineData("-bds", "characters")]
     [InlineData("bds-", "characters")]
     [InlineData("b.ds", "characters")]
@@ -57,6 +57,30 @@ public sealed class WebHttpsTests
 
     [Fact]
     public void The_full_name_is_in_lower_case() => Assert.Equal("bds.example.com", WebHttps.FullName(" BDS ", "Example.com"));
+
+    [Fact]
+    public void An_empty_first_part_is_the_domain_itself() => Assert.Equal("example.com", WebHttps.FullName("  ", "Example.com"));
+
+    [Fact]
+    public void The_token_is_checked_once_a_day_and_warned_about_30_days_before_it_expires()
+    {
+        var now = Issued;
+        var https = new WebHttps { TokenCheckedUtc = now.AddHours(-23), TokenExpiresUtc = now.AddDays(31) };
+        Assert.False(https.TokenCheckDue(now));
+        Assert.True(https.TokenCheckDue(now.AddHours(1)));
+        Assert.True(new WebHttps().TokenCheckDue(now));
+        Assert.False(https.TokenExpiresSoon(now));
+        Assert.True(https.TokenExpiresSoon(now.AddDays(1)));
+        Assert.False(new WebHttps().TokenExpiresSoon(now)); // no expiry date
+    }
+
+    [Fact]
+    public async Task The_expiry_of_the_token_is_read()
+    {
+        using var fake = new FakeCloudflare(_ => (HttpStatusCode.OK, Ok("""{"id":"t","status":"active","expires_on":"2027-03-01T00:00:00Z"}""")));
+        using var api = new CloudflareApi("t", fake);
+        Assert.Equal(new CloudflareToken(true, new DateTime(2027, 3, 1, 0, 0, 0, DateTimeKind.Utc)), await api.VerifyAsync());
+    }
 
     [Fact]
     public void The_settings_keep_the_https_setup()
@@ -118,7 +142,7 @@ public sealed class WebHttpsTests
     {
         using var fake = new FakeCloudflare(_ => (HttpStatusCode.OK, Ok("""{"id":"t","status":"active"}""")));
         using var api = new CloudflareApi(" secret ", fake);
-        Assert.True(await api.VerifyAsync());
+        Assert.Equal(new CloudflareToken(true, null), await api.VerifyAsync());
         Assert.Equal("/client/v4/user/tokens/verify", fake.Calls[0].Path);
         Assert.Equal("Bearer secret", fake.Calls[0].Auth);
     }
@@ -128,7 +152,7 @@ public sealed class WebHttpsTests
     {
         using var fake = new FakeCloudflare(_ => (HttpStatusCode.Unauthorized, """{"success":false,"errors":[{"code":1000,"message":"Invalid API Token"}]}"""));
         using var api = new CloudflareApi("bad", fake);
-        Assert.False(await api.VerifyAsync());
+        Assert.False((await api.VerifyAsync()).Active);
     }
 
     [Fact]

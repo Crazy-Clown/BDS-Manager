@@ -1,7 +1,7 @@
 namespace BdsManager;
 
 /// <summary>What the HTTPS setup was told.</summary>
-internal sealed record WebHttpsPlan(string Token, CloudflareZone Zone, string Name, string Address, bool Staging);
+internal sealed record WebHttpsPlan(string Token, DateTime? TokenExpiresUtc, CloudflareZone Zone, string Name, string Address, bool Staging);
 
 /// <summary>An address of this PC that the name can point at, and the network adapter it belongs to.</summary>
 internal sealed record PcAddress(string Address, string Adapter);
@@ -38,6 +38,7 @@ internal sealed class WebHttpsWindow : WizardWindow<WebHttpsStage>
     private readonly string? _wantedZone;
     private IReadOnlyList<CloudflareZone> _zones = [];
     private string? _checkedToken, _tokenProblem;
+    private DateTime? _tokenExpires;
     private bool _checking;
 
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
@@ -52,16 +53,17 @@ internal sealed class WebHttpsWindow : WizardWindow<WebHttpsStage>
         _addresses = addresses;
         _port = port;
         _wantedZone = before?.ZoneName;
-        if (before is { Name.Length: > 0, ZoneName.Length: > 0 } && before.Name.EndsWith("." + before.ZoneName, StringComparison.OrdinalIgnoreCase))
-            _label.Text = before.Name[..^(before.ZoneName.Length + 1)];
         _token.Text = token ?? "";
+        if (before is { ZoneName.Length: > 0 })
+            _label.Text = string.Equals(before.Name, before.ZoneName, StringComparison.OrdinalIgnoreCase) ? ""
+                : before.Name.EndsWith("." + before.ZoneName, StringComparison.OrdinalIgnoreCase) ? before.Name[..^(before.ZoneName.Length + 1)] : _label.Text;
         _staging.Checked = before?.Staging == true;
         foreach (var a in addresses) _address.Items.Add($"{a.Address}  ·  {a.Adapter}");
         var keep = addresses.ToList().FindIndex(a => a.Address == before?.Address);
         if (_address.Items.Count > 0) _address.SelectedIndex = Math.Max(0, keep);
 
         Add(_cloudflareStep, T("API token"), _token,
-            T("In Cloudflare: My Profile → API Tokens → Create Token → the \"Edit zone DNS\" template. Under Zone Resources, choose only your domain. Create the token and paste it here. BDS Manager keeps it encrypted, for this Windows user only."));
+            T("In Cloudflare: My Profile → API Tokens → Create Token → the \"Edit zone DNS\" template. Under Zone Resources, choose only your domain. Create the token and paste it here. Choose no expiry date and no IP filter, so renewals keep working. BDS Manager keeps it encrypted, for this Windows user only."));
         var buttons = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = false, Margin = Padding.Empty };
         buttons.Controls.AddRange([_check, _openTokens]);
         _cloudflareStep.Body.Controls.Add(buttons);
@@ -69,6 +71,7 @@ internal sealed class WebHttpsWindow : WizardWindow<WebHttpsStage>
 
         Add(_nameStep, T("Domain"), _zone);
         Add(_nameStep, T("Name"), _label);
+        _nameStep.Body.Controls.Add(Note(T("Leave it empty to use the domain itself.")));
         _nameStep.Body.Controls.Add(_preview);
         Add(_nameStep, T("Address of this PC"), _address,
             T("The name points at this address on your local network. Reserve it for this PC in your router, so it stays the same. If it changes anyway, BDS Manager updates the name."));
@@ -114,20 +117,31 @@ internal sealed class WebHttpsWindow : WizardWindow<WebHttpsStage>
         if (!TokenOk || Zone == null) return T("Check the token first.");
         return WebHttps.LabelProblem(NamePart) switch
         {
-            "empty" => T("Type a name, such as bds."),
             "too long" => T("The name can be at most 63 characters long."),
             "characters" => T("Use only letters, digits and hyphens, not at the start or the end."),
             _ => Address == null ? T("This PC has no network address to point the name at.") : null,
         };
     }
 
+    /// <summary>"Token expires on 2027-03-01" or "The token doesn't expire".</summary>
+    internal static string TokenExpiryText(DateTime? expiresUtc)
+    {
+        if (expiresUtc is not { } expires) return T("The token doesn't expire");
+        var day = expires.ToLocalTime().ToString("d", System.Globalization.CultureInfo.CurrentCulture);
+        return T($"Token expires on {day}");
+    }
+
     private void Check()
     {
         var cloudflare = CloudflareProblem();
         _cloudflareStep.Show(cloudflare != null ? SetupState.Problem : SetupState.Ready,
-            cloudflare ?? (_zones.Count == 1 ? T("The token works · 1 domain") : T($"The token works · {_zones.Count} domains")));
-        _checked.Text = cloudflare != null && _tokenProblem != null ? _tokenProblem : TokenOk ? T($"Domains it can edit: {string.Join(", ", _zones.Select(z => z.Name))}") : "";
-        _checked.ForeColor = _tokenProblem != null ? Ore.Red : Ore.Muted;
+            cloudflare ?? (_zones.Count == 1 ? T("The token works · 1 domain") : T($"The token works · {_zones.Count} domains")) + Dot + TokenExpiryText(_tokenExpires));
+        var soon = TokenOk && _tokenExpires is { } expires && expires - DateTime.UtcNow <= TimeSpan.FromDays(30);
+        _checked.Text = cloudflare != null && _tokenProblem != null ? _tokenProblem
+            : TokenOk ? T($"Domains it can edit: {string.Join(", ", _zones.Select(z => z.Name))}")
+                + (soon ? "\n" + T("The token expires within 30 days. Make one without an expiry date, so renewals keep working.") : "")
+            : "";
+        _checked.ForeColor = _tokenProblem != null ? Ore.Red : soon ? Ore.Orange : Ore.Muted;
         _check.Enabled = !_checking && _token.Text.Trim().Length > 0;
         var name = NameProblem();
         var full = Zone is { } zone && WebHttps.LabelProblem(NamePart) == null ? WebHttps.FullName(NamePart, zone.Name) : null;
@@ -150,7 +164,8 @@ internal sealed class WebHttpsWindow : WizardWindow<WebHttpsStage>
         try
         {
             using var api = new CloudflareApi(token);
-            if (!await api.VerifyAsync()) _tokenProblem = T("Cloudflare doesn't accept this token. Copy it again, or make a new one.");
+            var check = await api.VerifyAsync();
+            if (!check.Active) _tokenProblem = T("Cloudflare doesn't accept this token. Copy it again, or make a new one.");
             else
             {
                 var zones = await api.ZonesAsync();
@@ -159,6 +174,7 @@ internal sealed class WebHttpsWindow : WizardWindow<WebHttpsStage>
                 {
                     _zones = zones;
                     _checkedToken = token;
+                    _tokenExpires = check.ExpiresUtc;
                     _zone.Items.Clear();
                     foreach (var zone in zones) _zone.Items.Add(zone.Name);
                     var at = zones.ToList().FindIndex(z => string.Equals(z.Name, _wantedZone, StringComparison.OrdinalIgnoreCase));
@@ -208,7 +224,7 @@ internal sealed class WebHttpsWindow : WizardWindow<WebHttpsStage>
         _go.Visible = false;
         ShowProgress([WebHttpsStage.Record, WebHttpsStage.Certificate, WebHttpsStage.Install, WebHttpsStage.Test],
             T("Setting up Let's Encrypt"), T("This takes a minute or two. Cloudflare and Let's Encrypt are asked over the internet."));
-        await Run(new WebHttpsPlan(_checkedToken!, zone, WebHttps.FullName(NamePart, zone.Name), address.Address, _staging.Checked));
+        await Run(new WebHttpsPlan(_checkedToken!, _tokenExpires, zone, WebHttps.FullName(NamePart, zone.Name), address.Address, _staging.Checked));
         if (Working) Fail(T("Let's Encrypt was not set up"), T("Something went wrong. BDS Manager's log on the Logs page has the details."));
         Cancel.Text = T("Close");
     }
