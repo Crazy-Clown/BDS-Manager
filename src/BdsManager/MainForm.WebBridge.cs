@@ -101,6 +101,18 @@ public sealed partial class MainForm
 
     // ───────────────────────────── Requests ─────────────────────────────
 
+    /// <summary>
+    /// "firewall" if the Windows Firewall rules of the instance's server need repairing (another folder, other ports), so its
+    /// players may not get in. A start from the web goes on all the same, as an automatic one does: repairing needs the UAC
+    /// prompt of this PC, which nobody at a phone can answer. The page says so, and the PC shows its usual notice.
+    /// </summary>
+    private async Task<string?> WebFirewallWarningAsync(InstanceRun run) => await ForAsync(run, async () =>
+    {
+        if (!await UsesFirewallAsync() || ServerExePath is not { } program || !File.Exists(program)) return (string?)null;
+        var (check, _, _) = await CheckFirewallAsync(program);
+        return check is { State: not (FirewallState.Allowed or FirewallState.OldName) } ? "firewall" : null; // OldName: players get in
+    });
+
     private async Task AnswerWebAsync(WebMessage message)
     {
         if (message.Type != WebMessage.Request) return;
@@ -134,12 +146,13 @@ public sealed partial class MainForm
         {
             case WebBridge.Start:
                 if (!info.CanStart) return No(info.Running ? "The server is already running." : $"The server can't be started now ({info.State}).");
+                var startWarning = await WebFirewallWarningAsync(run);
                 For(run, () =>
                 {
                     Log($"Starting the server, as {who} asked in the Web Management UI.");
                     StartServer(interactive: false); // no questions on this PC
                 });
-                return done;
+                return done with { Warning = startWarning };
 
             case WebBridge.Stop:
                 if (!info.CanStop) return No(info.Running ? $"The server can't be stopped now ({info.State})." : "The server isn't running.");
@@ -152,9 +165,10 @@ public sealed partial class MainForm
             case WebBridge.Restart:
                 if (!info.CanRestart) return No(info.Running ? $"The server can't be restarted now ({info.State})." : "The server isn't running.");
                 if (run.Backup is { } saving) return No($"The world \"{saving.World}\" is being backed up: the server can be restarted when that has finished.");
+                var restartWarning = await WebFirewallWarningAsync(run);
                 For(run, () => Log($"Restarting the server, as {who} asked in the Web Management UI."));
                 await ForAsync(run, () => RestartServerAsync(run.Players.OnlineNames));
-                return done;
+                return done with { Warning = restartWarning };
 
             default: // WebBridge.Command
                 if (WebBridge.CommandProblem(request.Command) is { } problem) return No(problem);

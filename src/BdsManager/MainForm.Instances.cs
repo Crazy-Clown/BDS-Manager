@@ -164,6 +164,8 @@ public sealed partial class MainForm
             if (otherOpen) UseServerFolder(folder); // it was open under its other name
             else if (instance == _main.CurrentInstance) ShowInstance();
             else ShowInstanceList();
+            // Its firewall rules name the program in the old folder: Windows would ask about the server, or block it.
+            await ForAsync(RunOf(instance), () => OfferFirewallRepairAsync(quietWhenFine: true));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

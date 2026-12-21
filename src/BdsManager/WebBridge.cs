@@ -69,6 +69,9 @@ public sealed record WebMessage(string Type)
 
     /// <summary>reply: why not, in English.</summary>
     public string? Error { get; init; }
+
+    /// <summary>reply: done, but with something to know, as a code the page shows in its language ("firewall": its rules need repairing on the PC).</summary>
+    public string? Warning { get; init; }
 }
 
 public static class WebBridge

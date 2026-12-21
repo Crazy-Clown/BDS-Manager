@@ -491,16 +491,19 @@ public sealed partial class MainForm
         }
     }
 
-    /// <summary>From the notification after an automatic start: check again and offer the repair.</summary>
-    private async Task OfferFirewallRepairAsync()
+    /// <summary>
+    /// From the notification after an automatic start: check again and offer the repair. After an instance was moved
+    /// (<paramref name="quietWhenFine"/>), the same, without a word when the rules already fit its new folder.
+    /// </summary>
+    private async Task OfferFirewallRepairAsync(bool quietWhenFine = false)
     {
         _firewallRepairWaiting = false;
         if (!await UsesFirewallAsync()) return;
-        if (ServerExePath is not { } program) return;
+        if (ServerExePath is not { } program || !File.Exists(program)) return;
         var (check, tcp, udp) = await CheckFirewallAsync(program);
         if (check == null || check.State == FirewallState.Allowed)
         {
-            if (check != null) Info(T($"The Windows Firewall rules are fine now: " + $"{check.Summary}"));
+            if (check != null && !quietWhenFine) Info(T($"The Windows Firewall rules are fine now: " + $"{check.Summary}"));
             return;
         }
         if (AskFirewallRepair(check, program, tcp, udp, starting: false) == FirewallRepairChoice.Repair)

@@ -1038,6 +1038,7 @@
     "webui.confirm-restart": "{name} 上有玩家在線（{players}）。他們將被中斷連線。要重新啟動伺服器嗎？",
     "webui.failed": "未完成：{error}",
     "webui.lost": "與 BDS Manager 的連線已中斷。正在重試…",
+    "webui.warning-firewall": "{name} 正在啟動，但它的 Windows 防火牆規則需要在電腦上修復：玩家可能無法連線。請在電腦上的 BDS Manager 中，於「網路設定」頁面修復。",
     "web.https-name-help": "網頁管理介面的完整名稱，例如 bds.example.com，必須在權杖可以編輯的網域中。也可以是網域本身。",
     "web.https-type-full-name": "輸入完整名稱，例如 bds.example.com。",
     "web.https-name-long": "名稱太長：點與點之間最多 63 個字元，總共最多 253 個字元。",

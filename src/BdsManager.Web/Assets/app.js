@@ -30,9 +30,9 @@ function el(tag, attrs = {}, ...children) {
 
 // ─── Notices ───
 const notice = el("p", { class: "notice hidden", role: "status" });
-function say(text, bad = false) {
+function say(text, bad = false) { // bad: true for a problem, "warn" for done-but
   notice.textContent = text;
-  notice.className = "notice" + (bad ? " bad" : "") + (text ? "" : " hidden");
+  notice.className = "notice" + (bad === "warn" ? " warn" : bad ? " bad" : "") + (text ? "" : " hidden");
 }
 
 // ─── Asking BDS Manager ───
@@ -60,6 +60,7 @@ async function ask(instance, action, command) {
     if (response.status === 401 || response.redirected) { location.href = "/signin"; return false; }
     const answer = await response.json().catch(() => ({ ok: false, error: response.statusText }));
     if (!answer.ok) say(t("webui.failed", { error: answer.error ?? "" }), true);
+    else if (answer.warning) say(t("webui.warning-" + answer.warning, { name: instance.name }), "warn"); // done, with something to know
     else say("");
     return answer.ok;
   } catch {

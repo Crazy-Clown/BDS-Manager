@@ -1038,6 +1038,7 @@
     "webui.confirm-restart": "{name} 上有玩家在线（{players}）。他们将被断开连接。要重启服务器吗？",
     "webui.failed": "未完成：{error}",
     "webui.lost": "与 BDS Manager 的连接已断开。正在重试…",
+    "webui.warning-firewall": "{name} 正在启动，但它的 Windows 防火墙规则需要在电脑上修复：玩家可能无法连接。请在电脑上的 BDS Manager 中，于“网络设置”页面修复。",
     "web.https-name-help": "网页管理界面的完整名称，例如 bds.example.com，必须在令牌可以编辑的域名中。也可以是域名本身。",
     "web.https-type-full-name": "输入完整名称，例如 bds.example.com。",
     "web.https-name-long": "名称太长：点与点之间最多 63 个字符，总共最多 253 个字符。",

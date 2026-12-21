@@ -29,6 +29,7 @@ h1 { margin: 0; font-size: 24px; }
 /* Notices: the connection to BDS Manager, an answer that something didn't work. */
 .notice { margin: 0 0 14px; padding: 10px 12px; border: 2px solid var(--outline); background: var(--panel); color: var(--muted); }
 .notice.bad { color: var(--red); border-color: var(--red); }
+.notice.warn { color: var(--orange); border-color: var(--orange); }
 .hidden { display: none !important; }
 
 /* The cards of the instances, as on the Server page. */
@@ -40,8 +41,8 @@ h1 { margin: 0; font-size: 24px; }
 body.flat .card { box-shadow: inset 2px 2px 0 var(--panel-light), inset -2px -2px 0 var(--panel-dark); }
 .card-head { display: flex; align-items: center; gap: 10px; }
 .swatch { width: 14px; height: 14px; background: var(--accent); border: 2px solid var(--outline); flex: none; }
-.card h2 { margin: 0; font-size: 19px; overflow-wrap: anywhere; }
-.state { margin-left: auto; font-size: 14px; color: var(--muted); text-align: right; }
+.card h2 { margin: 0; font-size: 19px; flex: 0 1 auto; overflow-wrap: break-word; } /* a long state wraps, not the name */
+.state { margin-left: auto; flex: 1 1 auto; min-width: 0; font-size: 14px; color: var(--muted); text-align: right; }
 .state.on { color: var(--green); }
 .state.busy { color: var(--orange); }
 dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; font-size: 14px; }

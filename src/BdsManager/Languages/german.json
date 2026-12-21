@@ -1038,6 +1038,7 @@
     "webui.confirm-restart": "Auf {name} sind Spieler online ({players}). Sie werden getrennt. Den Server neu starten?",
     "webui.failed": "Es wurde nicht ausgeführt: {error}",
     "webui.lost": "Die Verbindung zu BDS Manager ist unterbrochen. Neuer Versuch…",
+    "webui.warning-firewall": "{name} startet, aber seine Windows-Firewall-Regeln müssen auf dem PC repariert werden: Spieler können sich vielleicht nicht verbinden. Repariere sie in BDS Manager auf dem PC, auf der Seite Netzwerkeinstellungen.",
     "web.https-name-help": "Der vollständige Name der Web-Verwaltungsoberfläche, etwa bds.example.com, in einer Domain, die das Token bearbeiten kann. Es kann auch die Domain selbst sein.",
     "web.https-type-full-name": "Gib den vollständigen Namen ein, etwa bds.example.com.",
     "web.https-name-long": "Der Name ist zu lang: höchstens 63 Zeichen zwischen den Punkten und 253 insgesamt.",

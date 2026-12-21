@@ -13,8 +13,9 @@ public sealed class WebPagesTests
     private static IReadOnlySet<string> UsedKeys()
     {
         var sources = Directory.GetFiles(WebFolder(), "*.cs").Append(Path.Combine(WebFolder(), "Assets", "app.js")).Select(File.ReadAllText);
-        var keys = sources.SelectMany(s => Regex.Matches(s, @"""(webui\.[a-z0-9-]+)""").Select(m => m.Groups[1].Value)).ToHashSet();
-        keys.UnionWith(["webui.start", "webui.stop", "webui.restart"]);
+        // Whole keys only, not a prefix such as "webui.warning-" that the script completes.
+        var keys = sources.SelectMany(s => Regex.Matches(s, @"""(webui\.[a-z0-9-]*[a-z0-9])""").Select(m => m.Groups[1].Value)).ToHashSet();
+        keys.UnionWith(["webui.start", "webui.stop", "webui.restart", "webui.warning-firewall"]);
         return keys;
     }
 

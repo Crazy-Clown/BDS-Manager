@@ -98,5 +98,5 @@ internal static class Api
 
     /// <summary>BDS Manager's answer: 200 if done, 409 with the reason if not.</summary>
     private static IResult Answer(WebMessage reply) =>
-        reply.Ok ? Results.Json(new { ok = true }) : Results.Json(new { ok = false, error = reply.Error ?? "It wasn't done." }, statusCode: 409);
+        reply.Ok ? Results.Json(new { ok = true, warning = reply.Warning }) : Results.Json(new { ok = false, error = reply.Error ?? "It wasn't done." }, statusCode: 409);
 }

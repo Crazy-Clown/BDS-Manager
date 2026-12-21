@@ -1038,6 +1038,7 @@
     "webui.confirm-restart": "Des joueurs sont en ligne sur {name} ({players}). Ils seront déconnectés. Redémarrer le serveur ?",
     "webui.failed": "Ce n'a pas été fait : {error}",
     "webui.lost": "La connexion à BDS Manager a été perdue. Nouvelle tentative…",
+    "webui.warning-firewall": "{name} démarre, mais ses règles du pare-feu Windows doivent être réparées sur le PC : les joueurs ne pourront peut-être pas se connecter. Réparez-les dans BDS Manager sur le PC, à la page Paramètres réseau.",
     "web.https-name-help": "Le nom complet de l'interface de gestion Web, comme bds.example.com, dans un domaine que le jeton peut modifier. Ce peut aussi être le domaine lui-même.",
     "web.https-type-full-name": "Saisissez le nom complet, comme bds.example.com.",
     "web.https-name-long": "Le nom est trop long : au plus 63 caractères entre les points, et 253 en tout.",

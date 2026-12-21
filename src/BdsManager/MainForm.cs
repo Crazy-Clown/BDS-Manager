@@ -417,7 +417,7 @@ public sealed partial class MainForm : OreForm
         tray.BalloonTipClicked += async (_, _) =>
         {
             ShowMainWindow();
-            if (_runs.Values.FirstOrDefault(r => r.FirewallRepairWaiting) is { } repair) await ForAsync(repair, OfferFirewallRepairAsync);
+            if (_runs.Values.FirstOrDefault(r => r.FirewallRepairWaiting) is { } repair) await ForAsync(repair, () => OfferFirewallRepairAsync());
             else if (Open.UpdateOfferWaiting) await ForAsync(Open, OfferUpdateAsync);
         };
         return tray;
