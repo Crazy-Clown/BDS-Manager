@@ -123,15 +123,10 @@ public sealed partial class MainForm
                 using var answered = new ManualResetEventSlim();
                 try { BeginInvoke(answered.Set); }
                 catch (InvalidOperationException) { return; } // closing
-                var samples = new List<string>();
-                // Held up for more than half a second: what the window is doing, looked at twice a second until it answers.
-                while (!answered.Wait(500) && samples.Count < 10 && !_exiting)
-                    if (WindowStack() is { } stack && (samples.Count == 0 || samples[^1] != stack)) samples.Add(stack);
                 answered.Wait(TimeSpan.FromMinutes(2));
                 var waited = (DateTime.Now - asked).TotalSeconds;
                 if (waited >= 1)
-                    _appLog.Info($"Startup: the window didn't answer for {Seconds(waited)}, from {Seconds((asked - ProcessStarted).TotalSeconds)}" +
-                        string.Concat(samples.Select((stack, i) => $"\n  What it was doing ({i + 1}):\n{stack}")));
+                    _appLog.Info($"Startup: the window didn't answer for {Seconds(waited)}, from {Seconds((asked - ProcessStarted).TotalSeconds)}");
                 Thread.Sleep(250);
             }
         }) { IsBackground = true, Name = "Startup watch: window" }.Start();
@@ -153,24 +148,15 @@ public sealed partial class MainForm
         }) { IsBackground = true, Name = "Startup watch: thread pool" }.Start();
     }
 
-    /// <summary>The thread of the window, whose stack is looked at while the window doesn't answer.</summary>
-    private readonly int _windowThread = Environment.CurrentManagedThreadId;
-
     /// <summary>
-    /// The managed methods the window's thread is in right now, innermost first (from a snapshot of this process), or a
-    /// note on why they can't be read.
+    /// The thread pool starts with one thread per processor and adds more only slowly. At start-up several reads (the
+    /// backups, folder sizes, firewall rules, the network adapters) each hold a thread while they wait on the disk or another
+    /// program, and on a PC with few processors everything else in the background (the web server, the update checks) then
+    /// waited behind them for seconds. With more threads ready, it doesn't.
     /// </summary>
-    private string? WindowStack()
+    internal static void ReadyMoreThreads()
     {
-        try
-        {
-            using var target = Microsoft.Diagnostics.Runtime.DataTarget.CreateSnapshotAndAttach(Environment.ProcessId);
-            using var runtime = target.ClrVersions[0].CreateRuntime();
-            var thread = runtime.Threads.FirstOrDefault(t => t.ManagedThreadId == _windowThread);
-            if (thread == null) return null;
-            var frames = thread.EnumerateStackTrace().Select(f => f.ToString()).Where(f => !string.IsNullOrWhiteSpace(f)).Take(40);
-            return string.Join("\n", frames.Select(f => "    " + f));
-        }
-        catch (Exception ex) { return "    (the stack could not be read: " + ex.Message + ")"; }
+        ThreadPool.GetMinThreads(out var workers, out var io);
+        ThreadPool.SetMinThreads(Math.Max(workers, 32), io);
     }
 }

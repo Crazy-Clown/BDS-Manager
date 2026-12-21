@@ -45,6 +45,7 @@ internal static class Program
         }
 
         ApplicationConfiguration.Initialize();
+        MainForm.ReadyMoreThreads(); // before anything starts in the background
         Ore.Start(); // before any window is created
         try { Ore.Use(OreThemes.Find(AppSettings.Load().Theme)); } // its colours too: controls take them when they are made
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException) { }
