@@ -1057,7 +1057,7 @@
     "webui.menu-console": "控制台",
     "webui.menu-worlds": "世界",
     "webui.instance": "实例",
-    "webui.instance-management": "实例管理",
+    "webui.menu-instances": "实例",
     "webui.worlds-coming": "“世界”页面即将推出。",
     "webui.signin": "登录",
     "webui.signin-sub": "登录以管理你的服务器。",

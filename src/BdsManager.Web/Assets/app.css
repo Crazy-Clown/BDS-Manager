@@ -198,3 +198,16 @@ input.switch:focus-visible { outline: 2px solid var(--focus); outline-offset: 2p
   .section-summary { display: none; }
   .move { margin-left: 0; }
 }
+
+/* ─── The Instances page and the console's bar ─── */
+.running-of { margin: 0 0 14px; color: var(--muted); font-family: "BDS Pixel", sans-serif; }
+.muted { color: var(--muted); }
+.console-bar {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; padding: 8px 12px;
+  background: var(--panel); border: 2px solid var(--outline); border-left: 6px solid var(--accent);
+}
+.console-bar .state { margin-left: 0; flex: 0 1 auto; text-align: left; }
+.console-bar-buttons { display: flex; gap: 8px; margin-left: auto; }
+@media (max-width: 760px) {
+  .console-bar-buttons { width: 100%; margin-left: 0; }
+}

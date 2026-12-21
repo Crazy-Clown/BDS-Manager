@@ -1057,7 +1057,7 @@
     "webui.menu-console": "وحدة التحكم",
     "webui.menu-worlds": "العوالم",
     "webui.instance": "النسخة",
-    "webui.instance-management": "إدارة النسخ",
+    "webui.menu-instances": "النسخ",
     "webui.worlds-coming": "صفحة العوالم قادمة قريبًا.",
     "webui.signin": "تسجيل الدخول",
     "webui.signin-sub": "سجّل الدخول لإدارة خوادمك.",

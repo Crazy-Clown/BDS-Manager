@@ -161,6 +161,21 @@ function card(instance, full) {
           onclick: () => ask(instance, "do", { key: "moveDown" }, "move") }, "▼")) : null));
 }
 
+/** The slim bar over the console: the instance's state, and Start or Stop and Restart. */
+function consoleBar(instance) {
+  const button = (action, cls, enabled, confirmKey) =>
+    el("button", { class: "btn small " + cls, type: "button", disabled: !enabled || isBusy(instance, action),
+      onclick: () => ask(instance, action, undefined, action, confirmKey) },
+      isBusy(instance, action) ? t("webui.busy") : t("webui." + action));
+  const stateClass = instance.canRestart ? "state on" : instance.running || instance.starting || instance.restarting ? "state busy" : "state";
+  return el("div", { class: "console-bar", style: "--accent:" + instance.colour },
+    el("span", { class: stateClass }, instance.state),
+    instance.players ? el("span", { class: "muted" }, t("webui.players") + ": " + instance.players) : null,
+    el("span", { class: "console-bar-buttons" },
+      instance.running ? button("stop", "red", instance.canStop, "webui.confirm-stop") : button("start", "green", instance.canStart),
+      button("restart", "", instance.canRestart, "webui.confirm-restart")));
+}
+
 /** One control of a section, as BDS Manager describes it. */
 function field(instance, f) {
   const set = (value) => ask(instance, "set", { key: f.key, value }, "set-" + f.key);
@@ -241,18 +256,17 @@ function render() {
   if (!connected) { bar.replaceChildren(); content.replaceChildren(el("p", { class: "notice" }, t("webui.waiting"))); return; }
   if (instances.length === 0) { bar.replaceChildren(); content.replaceChildren(el("p", { class: "notice" }, t("webui.no-instances"))); return; }
   if (!current()) choose(instances[0].name, true); // the remembered one is gone (deleted, renamed): the first one
-  bar.replaceChildren(instanceBar());
+  // The Instances page is about all of them: no instance bar there.
+  bar.replaceChildren(page === "instances" ? el("p", { class: "running-of" }, t("webui.running-of",
+    { running: instances.filter((i) => i.running).length, total: instances.length })) : instanceBar());
   const instance = current();
-  if (page === "server") {
-    content.replaceChildren(
-      el("div", { class: "server-page" },
-        sections.length ? sections.map((s) => section(instance, s)) : el("p", { class: "notice" }, t("webui.waiting")),
-        el("details", { class: "section", open: !closedSections().includes("instances"), ontoggle: (e) => rememberSection("instances", !e.target.open) },
-          el("summary", {}, el("span", { class: "section-name" }, t("webui.instance-management")),
-            el("span", { class: "section-summary" }, t("webui.running-of", { running: instances.filter((i) => i.running).length, total: instances.length }))),
-          el("div", { class: "section-body" }, el("div", { class: "cards" }, instances.map((i) => card(i, true)))))));
+  if (page === "instances") {
+    content.replaceChildren(el("div", { class: "cards" }, instances.map((i) => card(i, true))));
+  } else if (page === "server") {
+    content.replaceChildren(el("div", { class: "server-page" },
+      sections.length ? sections.map((s) => section(instance, s)) : el("p", { class: "notice" }, t("webui.waiting"))));
   } else if (page === "console") {
-    content.replaceChildren(card(instance, false));
+    content.replaceChildren(consoleBar(instance));
     commandBox.disabled = !instance.running;
     sendButton.disabled = !instance.running || isBusy(instance, "command");
   } else {
@@ -261,7 +275,7 @@ function render() {
 }
 
 function build() {
-  const title = el("h1", {}, t(page === "server" ? "webui.menu-server" : page === "console" ? "webui.menu-console" : "webui.menu-worlds"));
+  const title = el("h1", {}, t("webui.menu-" + page));
   if (page === "console") {
     const form = el("form", { class: "command" }, commandBox, sendButton);
     form.addEventListener("submit", async (e) => {
@@ -302,7 +316,7 @@ function addLines(lines, reset) {
 let events = null;
 let listeningFor = undefined;
 function listen() {
-  const want = page === "worlds" ? null : chosen;
+  const want = page === "server" || page === "console" ? chosen : null; // the pages that need one instance's page or console
   if (events && listeningFor === want) return;
   events?.close();
   listeningFor = want;
@@ -314,7 +328,7 @@ function listen() {
     instances = data.instances;
     if (notice.textContent === t("webui.lost")) say("");
     render();
-    if (listeningFor !== (page === "worlds" ? null : chosen)) listen(); // the first instance, once the instances say which one that is
+    if (listeningFor !== (page === "server" || page === "console" ? chosen : null)) listen(); // the first instance, once the instances say which one that is
   });
   events.addEventListener("page", (e) => { sections = JSON.parse(e.data).sections ?? []; render(); });
   events.addEventListener("console", (e) => {

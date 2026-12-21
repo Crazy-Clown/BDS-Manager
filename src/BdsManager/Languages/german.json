@@ -1057,7 +1057,7 @@
     "webui.menu-console": "Konsole",
     "webui.menu-worlds": "Welten",
     "webui.instance": "Instanz",
-    "webui.instance-management": "Instanzverwaltung",
+    "webui.menu-instances": "Instanzen",
     "webui.worlds-coming": "Die Seite Welten kommt bald.",
     "webui.signin": "Anmelden",
     "webui.signin-sub": "Melde dich an, um deine Server zu verwalten.",

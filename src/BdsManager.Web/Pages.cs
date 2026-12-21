@@ -8,7 +8,7 @@ namespace BdsManager.Web;
 /// server works). Each page is the same frame, like BDS Manager's window: the bar at the top, the menu on the left (tabs on a
 /// phone) and the page itself, which app.js fills in from the stream of events. The frame is centred and at most 1920
 /// pixels wide, so a very wide screen shows background on both sides instead of a stretched page.
-///   /server    the Server page          /console   the console of an instance          /worlds   its worlds
+///   /instances  every instance as a card   /server  the Server page of one   /console  its console   /worlds  its worlds
 /// The instance a page is about is chosen in the page (?i=name) and remembered in the browser: it never changes the
 /// instance that is open in BDS Manager on the PC.
 /// </summary>
@@ -20,13 +20,13 @@ internal static class Pages
     /// <summary>The pages of the menu, in its order: the path, the text's key.</summary>
     private static readonly (string Page, string Key)[] Menu =
     [
-        ("server", "webui.menu-server"), ("console", "webui.menu-console"), ("worlds", "webui.menu-worlds"),
+        ("instances", "webui.menu-instances"), ("server", "webui.menu-server"), ("console", "webui.menu-console"), ("worlds", "webui.menu-worlds"),
     ];
 
     public static void Map(WebApplication app)
     {
         app.MapGet("/health", () => Results.Json(new { ok = true, version = Version }));
-        app.MapGet("/", () => Results.Redirect("/server"));
+        app.MapGet("/", () => Results.Redirect("/instances"));
         app.MapGet("/console/{name}", (string name) => Results.Redirect("/console?i=" + Uri.EscapeDataString(name))); // the first pages' address
         foreach (var (page, key) in Menu)
             app.MapGet("/" + page, (HttpContext context, IAntiforgery antiforgery, Bridge bridge, WebText text) =>
@@ -55,7 +55,7 @@ internal static class Pages
             <body{(bridge.Settings?.Flat == true ? " class=\"flat\"" : "")} data-page="{page}" data-token="{Html.Encode(token)}">
             <div class="frame">
               <header class="top">
-                <a class="brand" href="/server">BDS Manager</a>
+                <a class="brand" href="/instances">BDS Manager</a>
                 <span class="who">{Html.Encode(text.Get(language, "webui.signed-in-as", ("name", user)))}</span>
                 <form method="post" action="/signout">
                   <input type="hidden" name="af" value="{Html.Encode(token)}">

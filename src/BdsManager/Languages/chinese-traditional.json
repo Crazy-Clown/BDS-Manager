@@ -1057,7 +1057,7 @@
     "webui.menu-console": "主控台",
     "webui.menu-worlds": "世界",
     "webui.instance": "執行個體",
-    "webui.instance-management": "執行個體管理",
+    "webui.menu-instances": "執行個體",
     "webui.worlds-coming": "「世界」頁面即將推出。",
     "webui.signin": "登入",
     "webui.signin-sub": "登入以管理你的伺服器。",
