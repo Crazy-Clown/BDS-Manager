@@ -28,6 +28,9 @@ public sealed class AppSettings
         public List<string> RunningNow = [];
         public bool AutoStartAll;
         public bool MetricsOn;
+        public bool WebUiOn;
+        public int WebUiPort = WebUiHost.DefaultPort;
+        public string WebUiCertificateKey = "";
         public bool AdvancedOn;
         public bool? UseWindowsFirewall;
         public bool ToldFirewallOff;
@@ -205,6 +208,22 @@ public sealed class AppSettings
     /// <summary>Server Metrics is on. Off by default: then nothing is measured at all.</summary>
     [AppWide]
     public bool MetricsOn { get => _wide.MetricsOn; set => _wide.MetricsOn = value; }
+
+    /// <summary>The master switch of the Web Management UI: BDS Manager from a phone or a browser. Off by default.</summary>
+    [AppWide]
+    public bool WebUiOn { get => _wide.WebUiOn; set => _wide.WebUiOn = value; }
+
+    /// <summary>The TCP port of the Web Management UI. 8080 at first.</summary>
+    [AppWide]
+    public int WebUiPort
+    {
+        get => _wide.WebUiPort is > 0 and < 65536 ? _wide.WebUiPort : WebUiHost.DefaultPort;
+        set => _wide.WebUiPort = value;
+    }
+
+    /// <summary>The password of the web server's certificate, encrypted for this Windows user (see <see cref="WebUiSecret"/>).</summary>
+    [AppWide]
+    public string WebUiCertificateKey { get => _wide.WebUiCertificateKey; set => _wide.WebUiCertificateKey = value; }
 
     /// <summary>Advanced Server Configurations shows the settings. Off by default: then they aren't read, and no cards are made.</summary>
     [AppWide]

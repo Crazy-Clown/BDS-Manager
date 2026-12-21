@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <!--
+    The web server of the Web Management UI: a process of its own, started by BDS Manager when the Web Management UI is on.
+    It runs on the shared ASP.NET Core Runtime (Microsoft Update keeps that patched), so BDS-Manager.exe itself needs only
+    the Desktop Runtime. It goes in Data\webui. No Windows-only code here: the Linux version is on hold, not given up.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>BDS-Manager-Web</AssemblyName>
+    <RootNamespace>BdsManager.Web</RootNamespace>
+    <Version>4.9.3</Version>
+    <Product>BDS Manager</Product>
+    <AssemblyTitle>BDS Manager Web UI</AssemblyTitle>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <ContinuousIntegrationBuild>true</ContinuousIntegrationBuild>
+    <DeterministicSourcePaths>true</DeterministicSourcePaths>
+    <PathMap>$(MSBuildProjectDirectory)=/_/</PathMap>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="BdsManager.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The accounts, shared with BDS Manager: it adds and deletes them, this signs them in. -->
+    <Compile Include="..\BdsManager\WebUsers.cs" Link="Shared\WebUsers.cs" />
+  </ItemGroup>
+
+</Project>

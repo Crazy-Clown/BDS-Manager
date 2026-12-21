@@ -145,6 +145,7 @@ public sealed partial class MainForm : OreForm
             else if (!modeFirst) StartOnLaunch();
             _runningNoted = true; // the servers that ran last time have been looked at: from now on, what runs is noted
             _ = ForAsync(null, () => KeepPublicIpsAsync(force: true)); // quick and silent
+            _ = ForAsync(null, StartWebUiAtLaunchAsync); // with the Web Management UI switched on
             // The first start, or the first one of a version with modes: Single-Instance or Multi-Instance Mode, before anything else is asked.
             // Also whenever there is no instance at all, whatever mode was chosen before: the mode comes first, then the welcome.
             if ((_main.Mode == null || AllInstances.Count == 0) && (Visible || ServerNeedsSetup))
@@ -304,6 +305,7 @@ public sealed partial class MainForm : OreForm
         FillPlayersToBottom(_permissionsTab);
         _tabs.Add(_addonsTab = BuildAddonsTab());
         _tabs.Add(_networkTab = TabWith(T("Network Settings"), OreIcons.Network, BuildRunningPortsGroup(), BuildNetworkSettingsGroup(), BuildAdaptersGroup(), BuildRouterGroup()));
+        _tabs.Add(BuildWebManagementTab());
         _tabs.Add(BuildBackupsTab());
         _tabs.Add(BuildMetricsTab());
         _tabs.Add(BuildLogsTab());
@@ -588,6 +590,10 @@ public sealed partial class MainForm : OreForm
         _exeStatusTimer.Dispose();
         _metricsTimer.Dispose();
         _exePlayersTip.Dispose();
+        _webUserTimer.Dispose();
+        CancelWebRestart();
+        _webUi.Dispose(); // the web server stops with BDS Manager
+        if (_webLogId != 0) _appLog.End(_webLogId);
         FinishDiscord();
         foreach (var run in _runs.Values) run.Dispose();
         _warningsForm?.Dispose();

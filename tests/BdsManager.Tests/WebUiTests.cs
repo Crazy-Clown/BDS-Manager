@@ -1,0 +1,80 @@
+using System.Net;
+using System.Security.Cryptography.X509Certificates;
+using BdsManager;
+
+namespace BdsManager.Tests;
+
+public sealed class WebUiTests
+{
+    [Theory]
+    [InlineData("info: Microsoft.Hosting.Lifetime[14] Now listening on: https://[::]:8080", AppLogLevel.Info, "Now listening on: https://[::]:8080")]
+    [InlineData("warn: Microsoft.AspNetCore.Server.Kestrel[0] Something odd", AppLogLevel.Warning, "Something odd")]
+    [InlineData("fail: Program[0] Broken: [x] y", AppLogLevel.Error, "Broken: [x] y")]
+    [InlineData("crit: X[1] Down", AppLogLevel.Error, "Down")]
+    [InlineData("plain text", AppLogLevel.Info, "plain text")]
+    public void Log_lines_of_the_web_server_get_their_level(string line, AppLogLevel level, string message) =>
+        Assert.Equal(new WebUiLogLine(level, message), WebUiHost.ParseLogLine(line));
+
+    [Fact]
+    public void Empty_log_lines_are_left_out()
+    {
+        Assert.Null(WebUiHost.ParseLogLine(null));
+        Assert.Null(WebUiHost.ParseLogLine("   "));
+    }
+
+    [Fact]
+    public void The_firewall_rule_is_changed_in_place_and_only_for_the_local_network()
+    {
+        var script = FirewallRules.BuildWebUiScript(@"C:\BDS\Data\webui\BDS-Manager-Web.exe", 8443, @"C:\Temp\e.txt");
+        Assert.Contains("Set-NetFirewallPortFilter -Protocol TCP -LocalPort 8443", script);
+        Assert.Contains(@"Set-NetFirewallApplicationFilter -Program 'C:\BDS\Data\webui\BDS-Manager-Web.exe'", script);
+        Assert.Contains("-RemoteAddress LocalSubnet", script);
+        Assert.Contains($"-DisplayName '{FirewallRules.WebUiRuleName}'", script);
+        Assert.DoesNotContain("Remove-NetFirewallRule", script); // never taken away and made again
+        Assert.DoesNotContain("UDP", script);
+    }
+
+    [Fact]
+    public void The_self_signed_certificate_is_for_this_PC_and_opens_with_its_password()
+    {
+        var folder = Path.Combine(Path.GetTempPath(), "bds-webui-test-" + Guid.NewGuid().ToString("N"));
+        var path = Path.Combine(folder, "certificate.pfx");
+        try
+        {
+            var password = WebUiHost.MakeSelfSignedCertificate(path, ["localhost", "MYPC"], [IPAddress.Loopback, IPAddress.Parse("192.0.2.5")], DateTimeOffset.Now);
+            Assert.True(password.Length >= 24);
+            Assert.NotNull(WebUiHost.Thumbprint(path, password));
+            Assert.Null(WebUiHost.Thumbprint(path, "wrong"));
+            using var certificate = X509CertificateLoader.LoadPkcs12FromFile(path, password);
+            Assert.True(certificate.HasPrivateKey);
+            Assert.True(certificate.NotAfter > DateTime.Now.AddYears(1));
+            var names = certificate.Extensions.OfType<X509SubjectAlternativeNameExtension>().Single();
+            Assert.Contains("MYPC", names.EnumerateDnsNames());
+            Assert.Contains(IPAddress.Parse("192.0.2.5"), names.EnumerateIPAddresses());
+        }
+        finally
+        {
+            if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void Secrets_are_kept_encrypted_and_read_back()
+    {
+        var kept = WebUiSecret.Protect("s3cret");
+        Assert.DoesNotContain("s3cret", kept);
+        Assert.Equal("s3cret", WebUiSecret.Unprotect(kept));
+        Assert.Null(WebUiSecret.Unprotect(""));
+        Assert.Null(WebUiSecret.Unprotect("not base64!"));
+    }
+
+    [Fact]
+    public void The_web_UI_is_off_at_first_on_port_8080()
+    {
+        var settings = new AppSettings();
+        Assert.False(settings.WebUiOn);
+        Assert.Equal(8080, settings.WebUiPort);
+        settings.WebUiPort = 0;
+        Assert.Equal(8080, settings.WebUiPort);
+    }
+}

@@ -376,6 +376,27 @@ internal static class OreIcons
         "                ",
     ];
 
+    /// <summary>Web Management: a globe, for BDS Manager in a browser.</summary>
+    public static readonly string[] Web =
+    [
+        "                ",
+        "     kkkkkk     ",
+        "   kkucccuukk   ",
+        "  kuuuCcCuuuuk  ",
+        "  kuuCuuuCuuuk  ",
+        " kcccccccccccck ",
+        " kuuCuuuuuCuuuk ",
+        " kuuCuuuuuCuuuk ",
+        " kuuCuuuuuCuuuk ",
+        " kcccccccccccck ",
+        "  kuuCuuuCuuuk  ",
+        "  kuuuCcCuuuuk  ",
+        "   kkuuccuukk   ",
+        "     kkkkkk     ",
+        "                ",
+        "                ",
+    ];
+
     /// <summary>Restart: an arrow that goes round.</summary>
     public static readonly string[] Again =
     [

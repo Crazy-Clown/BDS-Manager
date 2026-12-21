@@ -102,10 +102,50 @@ public static class FirewallRules
             .IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator);
     }
 
-    public static async Task<FirewallResult> ApplyAsync(IReadOnlyCollection<FirewallEntry> entries, IReadOnlyCollection<string>? remove = null)
+    public static Task<FirewallResult> ApplyAsync(IReadOnlyCollection<FirewallEntry> entries, IReadOnlyCollection<string>? remove = null) =>
+        RunElevatedAsync(errorFile => BuildScript(entries, remove ?? [], errorFile));
+
+    // ───────────────────────────── The Web Management UI ─────────────────────────────
+
+    /// <summary>The rule that lets phones and browsers on the local network reach the web server.</summary>
+    public const string WebUiRuleName = "BDS Manager Web UI (TCP)";
+
+    /// <summary>
+    /// The script that makes the web UI's rule, or changes the one there is (its port, program and reach) in place:
+    /// it is never taken away and made again. Only TCP, only for the web server's program, only from the local network.
+    /// </summary>
+    public static string BuildWebUiScript(string program, int port, string errorFile)
+    {
+        var script = new StringBuilder();
+        script.AppendLine("$ErrorActionPreference = 'Stop'");
+        script.AppendLine("try {");
+        script.AppendLine($"  $rule = @(Get-NetFirewallRule -Group {Quote(GroupName)} -ErrorAction SilentlyContinue | Where-Object {{ $_.DisplayName -eq {Quote(WebUiRuleName)} }}) | Select-Object -First 1");
+        script.AppendLine("  if ($rule) {");
+        script.AppendLine($"    $rule | Get-NetFirewallPortFilter | Set-NetFirewallPortFilter -Protocol TCP -LocalPort {port}");
+        script.AppendLine($"    $rule | Get-NetFirewallApplicationFilter | Set-NetFirewallApplicationFilter -Program {Quote(program)}");
+        script.AppendLine("    $rule | Get-NetFirewallAddressFilter | Set-NetFirewallAddressFilter -RemoteAddress LocalSubnet");
+        script.AppendLine("    $rule | Set-NetFirewallRule -Enabled True -Direction Inbound -Action Allow");
+        script.AppendLine("  } else {");
+        script.AppendLine($"    New-NetFirewallRule -DisplayName {Quote(WebUiRuleName)} -Group {Quote(GroupName)} -Direction Inbound -Action Allow " +
+                          $"-Protocol TCP -LocalPort {port} -Program {Quote(program)} -RemoteAddress LocalSubnet -Profile {AllProfiles} | Out-Null");
+        script.AppendLine("  }");
+        script.AppendLine("  exit 0");
+        script.AppendLine("} catch {");
+        script.AppendLine($"  $_.Exception.Message | Set-Content -LiteralPath {Quote(errorFile)} -Encoding UTF8");
+        script.AppendLine("  exit 1");
+        script.AppendLine("}");
+        return script.ToString();
+    }
+
+    /// <summary>Makes or updates the web UI's rule: one UAC prompt.</summary>
+    public static Task<FirewallResult> ApplyWebUiAsync(string program, int port) =>
+        RunElevatedAsync(errorFile => BuildWebUiScript(program, port, errorFile));
+
+    /// <summary>Runs a script that changes the firewall, with the UAC prompt unless BDS Manager runs as administrator.</summary>
+    private static async Task<FirewallResult> RunElevatedAsync(Func<string, string> buildScript)
     {
         var errorFile = Path.Combine(Path.GetTempPath(), $"bds-manager-firewall-{Guid.NewGuid():N}.txt");
-        var script = BuildScript(entries, remove ?? [], errorFile);
+        var script = buildScript(errorFile);
         var arguments = "-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -EncodedCommand " +
                         Convert.ToBase64String(Encoding.Unicode.GetBytes(script));
         var psi = IsAdministrator()
