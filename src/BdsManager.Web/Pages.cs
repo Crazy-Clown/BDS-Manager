@@ -7,7 +7,7 @@ namespace BdsManager.Web;
 /// The pages. Every page needs a signed-in account except /signin and /health (which BDS Manager opens to check the web
 /// server works). Each page is the same frame, like BDS Manager's window: the bar at the top, the menu on the left (tabs on a
 /// phone) and the page itself, which app.js fills in from the stream of events. The frame is centred and at most 1920
-/// pixels wide, so a very wide screen shows background on both sides instead of a stretched page.
+/// pixels of the screen wide (whatever its scaling), so a very wide screen shows background on both sides instead of a stretched page.
 ///   /instances  every instance as a card (the first page)   /updates  the Bedrock server updater of one
 ///   /players  the players of every instance   /worlds  the worlds of every instance, as tiles   /console  its console
 ///   /recovery  its restart and recovery settings   /summary  its status, and a tile for each page

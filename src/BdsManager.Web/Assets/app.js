@@ -78,6 +78,11 @@ document.addEventListener("keydown", (e) => { if (e.key === "Escape" && body.cla
 window.matchMedia("(min-width: 761px)").addEventListener("change", (m) => { if (m.matches) showMenu(false); }); // the sidebar again
 window.addEventListener("pageshow", () => showMenu(false)); // back to a page kept by the browser
 
+// ─── The frame: at most 1920 pixels of the screen wide, whatever Windows' scaling or the browser's zoom (at 150 %, 1280 of the page's) ───
+function fitFrame() { document.documentElement.style.setProperty("--frame-max", Math.round(1920 / (window.devicePixelRatio || 1)) + "px"); }
+fitFrame();
+window.addEventListener("resize", fitFrame); // a zoom changes the ratio, and is a resize
+
 // ─── Notices ───
 const notice = el("p", { class: "notice hidden", role: "status" });
 function say(text, tone = "") { // tone: "bad", "warn" or nothing

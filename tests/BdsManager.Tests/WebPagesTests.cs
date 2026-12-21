@@ -35,7 +35,7 @@ public sealed class WebPagesTests
     {
         var css = File.ReadAllText(Path.Combine(WebFolder(), "Assets", "app.css"));
         var used = Regex.Matches(css, @"var\(--([a-z0-9-]+)").Select(m => m.Groups[1].Value)
-            .Where(v => v is not ("accent" or "chosen" or "face" or "light" or "lip" or "ink" or "hover" or "top-h")) // set in app.css itself, or by app.js (accent, chosen: an instance's colour; top-h: where the bar ends)
+            .Where(v => v is not ("accent" or "chosen" or "face" or "light" or "lip" or "ink" or "hover" or "top-h" or "frame-max")) // set in app.css itself, or by app.js (accent, chosen: an instance's colour; top-h: where the bar ends; frame-max: 1920 pixels of the screen)
             .ToHashSet();
         foreach (var theme in OreThemes.All)
         {

@@ -18,7 +18,8 @@ a { color: inherit; }
 
 /* ─── The frame ─── */
 .frame {
-  max-width: 1920px; min-height: 100vh; margin: 0 auto; display: flex; flex-direction: column;
+  /* At most 1920 pixels of the screen: app.js sets --frame-max for the screen's scaling and the zoom. */
+  max-width: var(--frame-max, 1920px); min-height: 100vh; margin: 0 auto; display: flex; flex-direction: column;
   background: var(--page); border-left: 2px solid var(--outline); border-right: 2px solid var(--outline);
 }
 .top {
