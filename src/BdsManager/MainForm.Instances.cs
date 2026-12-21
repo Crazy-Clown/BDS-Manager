@@ -782,7 +782,7 @@ public sealed partial class MainForm
                 {
                     Log($"The folder with the backups of \"{name}\" keeps its old name \"{instance.BackupFolder}\": {ex.Message}");
                 }
-                For(null, RefreshAll);
+                For(null, () => RefreshAll());
                 ShowInstanceList();
                 await OfferFirewallRenameAsync(instance);
             }

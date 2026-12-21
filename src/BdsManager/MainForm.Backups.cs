@@ -535,6 +535,25 @@ public sealed partial class MainForm
 
     private void RefreshBackupList() => For(null, ReadBackupList);
 
+    /// <summary>
+    /// The backups, read after the window is on screen instead of before: each one is opened for its note, and a full backup
+    /// of a big world (tens of thousands of files) takes a second or more to open. They are read in the background first,
+    /// which keeps what was read, so the list is then filled at once.
+    /// </summary>
+    private async Task ReadBackupsAfterStartAsync()
+    {
+        var roots = AllInstances.Select(i => For(RunOf(i), () => BackupRoot)).OfType<string>().ToList();
+        await Task.Run(() =>
+        {
+            foreach (var root in roots)
+            {
+                try { WorldBackup.ListAllBackups(root); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { } // said when the list is filled
+            }
+        });
+        if (!_exiting && !IsDisposed) RefreshBackupList();
+    }
+
     private void ReadBackupList()
     {
         _backupsSeen = BackupsStamp();

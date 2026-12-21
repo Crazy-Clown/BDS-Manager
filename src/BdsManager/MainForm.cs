@@ -113,7 +113,7 @@ public sealed partial class MainForm : OreForm
         StartupStepDone("the installed version and downloads");
 
         LangForms.Remember(this, _tray.ContextMenuStrip!, _worldMenu, _worldListMenu, _adapterMenu);
-        RefreshAll();
+        RefreshAll(backups: false); // read once the window is on screen: see ReadBackupsAfterStartAsync
         StartupStepDone("filling in every page");
         ApplyBackupSchedule();
         var settingsFolders = AllInstances.Select(Store.FolderOf).ToList();
@@ -149,6 +149,7 @@ public sealed partial class MainForm : OreForm
             startupCheck.Stop();
             startupCheck.Dispose();
             WatchStartup(); // in the tray, the window is never shown: watched from here
+            _ = TimeStartupAsync("reading the backups", ReadBackupsAfterStartAsync);
             _ = AutoCheckAppUpdateAsync(); // in the background: it never opens a window
             if (startServer) StartAfterLaunch();
             else if (!modeFirst) StartOnLaunch();
@@ -1600,14 +1601,15 @@ public sealed partial class MainForm : OreForm
 
     // ───────────────────────────── UI state ─────────────────────────────
 
-    private void RefreshAll()
+    /// <param name="backups">False while the window is made: the backups are read after it is on screen (see ReadBackupsAfterStartAsync).</param>
+    private void RefreshAll(bool backups = true)
     {
         if (Elsewhere) return;
         RefreshVersions();
         RefreshServerState();
         RefreshWorld();
         RefreshInternet();
-        RefreshBackupList();
+        if (backups) RefreshBackupList();
     }
 
     private void RefreshVersions()
