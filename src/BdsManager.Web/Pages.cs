@@ -5,28 +5,36 @@ namespace BdsManager.Web;
 
 /// <summary>
 /// The pages. Every page needs a signed-in account except /signin and /health (which BDS Manager opens to check the web
-/// server works). Each page is a frame: the bar at the top, the texts in the chosen language, and app.js, which fills it in
-/// from the stream of events and asks BDS Manager for what is clicked.
-///   /                 Servers: every instance as a card, with Start, Stop, Restart and its console
-///   /console/{name}   one instance with its live console and a command box
+/// server works). Each page is the same frame, like BDS Manager's window: the bar at the top, the menu on the left (tabs on a
+/// phone) and the page itself, which app.js fills in from the stream of events. The frame is centred and at most 1920
+/// pixels wide, so a very wide screen shows background on both sides instead of a stretched page.
+///   /server    the Server page          /console   the console of an instance          /worlds   its worlds
+/// The instance a page is about is chosen in the page (?i=name) and remembered in the browser: it never changes the
+/// instance that is open in BDS Manager on the PC.
 /// </summary>
 internal static class Pages
 {
     public static string Version { get; } =
         typeof(Pages).Assembly.GetName().Version is { } v ? $"{v.Major}.{v.Minor}.{v.Build}" : "?";
 
+    /// <summary>The pages of the menu, in its order: the path, the text's key.</summary>
+    private static readonly (string Page, string Key)[] Menu =
+    [
+        ("server", "webui.menu-server"), ("console", "webui.menu-console"), ("worlds", "webui.menu-worlds"),
+    ];
+
     public static void Map(WebApplication app)
     {
         app.MapGet("/health", () => Results.Json(new { ok = true, version = Version }));
-        app.MapGet("/", (HttpContext context, IAntiforgery antiforgery, Bridge bridge, WebText text) =>
-            Frame(context, antiforgery, bridge, text, "servers", null, text.Get(bridge.Settings?.Language, "webui.servers")))
-            .RequireAuthorization();
-        app.MapGet("/console/{name}", (string name, HttpContext context, IAntiforgery antiforgery, Bridge bridge, WebText text) =>
-            Frame(context, antiforgery, bridge, text, "console", name, name))
-            .RequireAuthorization();
+        app.MapGet("/", () => Results.Redirect("/server"));
+        app.MapGet("/console/{name}", (string name) => Results.Redirect("/console?i=" + Uri.EscapeDataString(name))); // the first pages' address
+        foreach (var (page, key) in Menu)
+            app.MapGet("/" + page, (HttpContext context, IAntiforgery antiforgery, Bridge bridge, WebText text) =>
+                Frame(context, antiforgery, bridge, text, page, text.Get(bridge.Settings?.Language, key)))
+                .RequireAuthorization();
     }
 
-    private static IResult Frame(HttpContext context, IAntiforgery antiforgery, Bridge bridge, WebText text, string page, string? instance, string title)
+    private static IResult Frame(HttpContext context, IAntiforgery antiforgery, Bridge bridge, WebText text, string page, string title)
     {
         var token = antiforgery.GetAndStoreTokens(context).RequestToken ?? "";
         var language = bridge.Settings?.Language;
@@ -34,30 +42,31 @@ internal static class Pages
         // A <script type="application/json"> is data, not run (and the security policy allows no script in the page);
         // the serializer writes < and > as \u003C and \u003E, so a text can't end the element.
         var texts = JsonSerializer.Serialize(text.All(language));
-        var flat = bridge.Settings?.Flat == true ? " class=\"flat\"" : "";
+        var menu = string.Concat(Menu.Select(m =>
+            $"""<a class="menu-item{(m.Page == page ? " on" : "")}" href="/{m.Page}" data-page="{m.Page}"{(m.Page == page ? " aria-current=\"page\"" : "")}>{Html.Encode(text.Get(language, m.Key))}</a>"""));
         var html = $"""
             <!DOCTYPE html>
             <html>
             <head>
-            <meta charset="utf-8">
-            <meta name="viewport" content="width=device-width, initial-scale=1">
-            <meta name="referrer" content="no-referrer">
-            <title>{Html.Encode(title)} · BDS Manager</title>
-            <link rel="stylesheet" href="/assets/theme.css">
-            <link rel="stylesheet" href="/assets/app.css?v={Version}">
+            {Html.Head(title)}
             <script type="application/json" id="texts">{texts}</script>
             <script src="/assets/app.js?v={Version}" defer></script>
             </head>
-            <body{flat} data-page="{page}" data-instance="{Html.Encode(instance ?? "")}" data-token="{Html.Encode(token)}">
-            <header class="top">
-              <a class="brand" href="/">BDS Manager</a>
-              <span class="who">{Html.Encode(text.Get(language, "webui.signed-in-as", ("name", user)))}</span>
-              <form method="post" action="/signout">
-                <input type="hidden" name="af" value="{Html.Encode(token)}">
-                <button class="btn small" type="submit">{Html.Encode(text.Get(language, "webui.sign-out"))}</button>
-              </form>
-            </header>
-            <main id="app"></main>
+            <body{(bridge.Settings?.Flat == true ? " class=\"flat\"" : "")} data-page="{page}" data-token="{Html.Encode(token)}">
+            <div class="frame">
+              <header class="top">
+                <a class="brand" href="/server">BDS Manager</a>
+                <span class="who">{Html.Encode(text.Get(language, "webui.signed-in-as", ("name", user)))}</span>
+                <form method="post" action="/signout">
+                  <input type="hidden" name="af" value="{Html.Encode(token)}">
+                  <button class="btn small" type="submit">{Html.Encode(text.Get(language, "webui.sign-out"))}</button>
+                </form>
+              </header>
+              <div class="body">
+                <nav class="menu" aria-label="{Html.Encode(text.Get(language, "webui.menu"))}">{menu}</nav>
+                <main id="app"></main>
+              </div>
+            </div>
             </body>
             </html>
             """;

@@ -1,39 +1,65 @@
 /* The Ore look of BDS Manager in a browser. The colours are those of the theme chosen in BDS Manager (theme.css, sent by
    BDS Manager as custom properties); the pixel fonts are BDS Manager's own. Boxes have a lip underneath, or flat edges in
-   the Java themes (body.flat). Phones get one column, bigger buttons and the command box at the bottom. */
+   the Java themes (body.flat).
+   Layout: a frame centred on the screen, at most 1920 pixels wide (made for a 1920 × 1080 screen), with the bar on top,
+   the menu on the left (250 pixels, as in BDS Manager's window) and the page. Narrower screens shrink it; on a phone the
+   menu becomes a row of tabs and everything is one column. */
 
 * { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
 body {
-  margin: 0; min-height: 100vh; background: var(--page); color: var(--text);
+  margin: 0; min-height: 100vh; color: var(--text);
+  background: var(--panel-dark); /* around the frame, on screens wider than it */
   font: 15px/1.4 system-ui, "Segoe UI", sans-serif;
 }
 a { color: inherit; }
-.pixel, h1, h2, .btn, .state, dt { font-family: "BDS Pixel", system-ui, sans-serif; font-weight: normal; }
+.pixel, h1, h2, h3, .btn, .state, dt, .menu-item { font-family: "BDS Pixel", system-ui, sans-serif; font-weight: normal; }
+.hidden { display: none !important; }
 
-/* The bar at the top, like BDS Manager's header. */
-.top {
-  display: flex; align-items: center; gap: 12px; padding: 8px 16px;
-  background: var(--header); color: var(--header-ink); border-bottom: 4px solid var(--header-lip);
-  position: sticky; top: 0; z-index: 2;
+/* ─── The frame ─── */
+.frame {
+  max-width: 1920px; min-height: 100vh; margin: 0 auto; display: flex; flex-direction: column;
+  background: var(--page); border-left: 2px solid var(--outline); border-right: 2px solid var(--outline);
 }
-.brand { font-family: "BDS Hero", "BDS Pixel", sans-serif; font-size: 30px; line-height: 1; text-decoration: none; margin-right: auto; }
+.top {
+  display: flex; align-items: center; gap: 14px; padding: 8px 20px;
+  background: var(--header); color: var(--header-ink); border-bottom: 4px solid var(--header-lip);
+  position: sticky; top: 0; z-index: 5;
+}
+.brand { font-family: "BDS Hero", "BDS Pixel", sans-serif; font-size: 32px; line-height: 1; text-decoration: none; margin-right: auto; font-weight: normal; }
 .who { font-size: 13px; opacity: .8; }
 .top form { margin: 0; }
+.body { flex: 1; display: grid; grid-template-columns: 250px minmax(0, 1fr); }
 
-main { padding: 16px; max-width: 1200px; margin: 0 auto; }
+/* The menu on the left, like BDS Manager's sidebar. */
+.menu { display: flex; flex-direction: column; gap: 2px; padding: 14px 10px; border-right: 2px solid var(--outline); }
+.menu-item { display: block; padding: 10px 14px; font-size: 18px; text-decoration: none; color: var(--text); border: 2px solid transparent; }
+.menu-item:hover { background: var(--page-light); }
+.menu-item.on { background: var(--panel); border-color: var(--outline); box-shadow: inset 4px 0 0 var(--green); }
+.menu-item:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+
+main { padding: 18px 24px 32px; min-width: 0; }
+
+/* The bar with the instance a page is about. */
+.instance-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin: 0 0 16px; }
+.instance-bar label { font-family: "BDS Pixel", sans-serif; color: var(--muted); }
+.instance-bar .swatch { width: 16px; height: 16px; }
+select.field, input.field {
+  font: inherit; padding: 8px 10px; color: var(--text); background: var(--page);
+  border: 2px solid var(--outline); box-shadow: inset 0 3px 0 var(--field-shade); min-width: 0;
+}
+select.field:focus, input.field:focus { outline: 2px solid var(--focus); outline-offset: 1px; }
 .title { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin: 4px 0 14px; }
-h1 { margin: 0; font-size: 24px; }
-.back { font-size: 14px; color: var(--muted); }
+h1 { margin: 0; font-size: 26px; }
+.section-title { margin: 6px 0 12px; font-size: 19px; color: var(--muted); }
 
 /* Notices: the connection to BDS Manager, an answer that something didn't work. */
 .notice { margin: 0 0 14px; padding: 10px 12px; border: 2px solid var(--outline); background: var(--panel); color: var(--muted); }
 .notice.bad { color: var(--red); border-color: var(--red); }
 .notice.warn { color: var(--orange); border-color: var(--orange); }
-.hidden { display: none !important; }
 
-/* The cards of the instances, as on the Server page. */
-.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 14px; }
+/* ─── Sections and cards ─── */
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 14px; }
 .card {
   background: var(--panel); border: 2px solid var(--outline); border-top: 6px solid var(--accent, var(--panel-light));
   box-shadow: inset 0 -4px 0 var(--panel-dark); padding: 12px 14px 16px; display: flex; flex-direction: column; gap: 10px;
@@ -50,7 +76,7 @@ dt { color: var(--muted); font-size: 13px; }
 dd { margin: 0; overflow-wrap: anywhere; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 2px; }
 
-/* Buttons: face, a lighter edge at the top, the lip underneath. */
+/* ─── Buttons: face, a lighter edge at the top, the lip underneath ─── */
 .btn {
   --face: var(--btn-grey-face); --light: var(--btn-grey-light); --lip: var(--btn-grey-lip); --ink: var(--btn-grey-ink);
   --hover: var(--btn-grey-hover-face);
@@ -67,28 +93,45 @@ body.flat .btn { padding: 8px 16px; box-shadow: inset 2px 2px 0 var(--light), in
 .btn.small { min-height: 32px; padding: 3px 10px 7px; font-size: 14px; }
 body.flat .btn.small { padding: 5px 10px; }
 
-/* The console page: the card on top, the console, the command box. */
+/* ─── The console ─── */
 .console-page { display: flex; flex-direction: column; gap: 12px; }
 #log {
-  margin: 0; height: 60vh; min-height: 240px; overflow-y: auto; padding: 10px 12px;
+  margin: 0; height: calc(100vh - 360px); min-height: 280px; overflow-y: auto; padding: 10px 12px;
   background: var(--field-shade); color: var(--text); border: 2px solid var(--outline);
   font: 13px/1.45 ui-monospace, "Cascadia Mono", Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere;
 }
 .command { display: flex; gap: 8px; }
-.command input {
-  flex: 1; min-width: 0; font: inherit; padding: 10px; color: var(--text); background: var(--page);
-  border: 2px solid var(--outline); box-shadow: inset 0 3px 0 var(--field-shade);
-}
-.command input:focus { outline: 2px solid var(--focus); outline-offset: 1px; }
+.command input { flex: 1; }
 
-@media (max-width: 640px) {
+/* ─── The sign-in page: a card in the middle of the screen ─── */
+body.alone { display: grid; place-items: center; padding: 16px; background: var(--page); }
+.signin { width: min(400px, 100%); gap: 4px; border-top-width: 2px; }
+.signin .brand { font-size: 36px; margin: 0; }
+.signin .sub { margin: 0 0 10px; color: var(--muted); }
+.signin label { margin-top: 8px; color: var(--muted); font-family: "BDS Pixel", sans-serif; }
+.signin .check { display: flex; gap: 8px; align-items: center; margin: 12px 0 6px; font-family: inherit; }
+.signin .check input { width: 18px; height: 18px; }
+.signin .btn { margin-top: 8px; }
+
+/* ─── Narrower screens ─── */
+@media (max-width: 1100px) {
+  .body { grid-template-columns: 200px minmax(0, 1fr); }
+}
+@media (max-width: 760px) {
+  .frame { border: 0; }
   .top { padding: 6px 12px; }
   .brand { font-size: 26px; }
   .who { display: none; }
+  .body { grid-template-columns: 1fr; grid-template-rows: auto 1fr; align-items: start; }
+  /* The menu becomes a row of tabs under the bar. */
+  .menu { flex-direction: row; overflow-x: auto; padding: 8px 8px 0; gap: 4px; border-right: 0; border-bottom: 2px solid var(--outline); }
+  .menu-item { padding: 8px 14px; font-size: 16px; white-space: nowrap; }
+  .menu-item.on { box-shadow: inset 0 -4px 0 var(--green); }
   main { padding: 12px; }
   .cards { grid-template-columns: 1fr; }
   .btn { min-height: 44px; font-size: 17px; flex: 1 1 auto; }
-  #log { height: calc(100vh - 330px); font-size: 12px; }
+  .instance-bar select { flex: 1; }
+  #log { height: calc(100vh - 380px); font-size: 12px; }
   /* The command box stays at the bottom of the screen, above the phone's keyboard. */
   .command { position: sticky; bottom: 0; padding: 8px 0; background: var(--page); }
   .command .btn { flex: none; } /* the box gets the room, not the button */

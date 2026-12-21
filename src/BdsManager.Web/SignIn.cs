@@ -92,7 +92,7 @@ internal sealed class SignIn(WebUserStore store, ILogger<SignIn> log)
 
     private async Task<IResult> PostAsync(HttpContext context, IAntiforgery antiforgery)
     {
-        if (!await antiforgery.IsRequestValidAsync(context)) return Page(context, antiforgery, "The page had expired. Please sign in again.", "");
+        if (!await antiforgery.IsRequestValidAsync(context)) return Page(context, antiforgery, "webui.signin-expired", "");
         var form = await context.Request.ReadFormAsync();
         var name = form["name"].ToString().Trim();
         var password = form["password"].ToString();
@@ -103,7 +103,7 @@ internal sealed class SignIn(WebUserStore store, ILogger<SignIn> log)
         if (AddressHeldOff(address, now))
         {
             log.LogWarning("Sign-in refused: {Address} failed too often and must wait.", address);
-            return Page(context, antiforgery, "Too many failed sign-ins from this device. Try again later.", name);
+            return Page(context, antiforgery, "webui.signin-device-wait", name);
         }
 
         TimeSpan delay;
@@ -115,7 +115,7 @@ internal sealed class SignIn(WebUserStore store, ILogger<SignIn> log)
             if (user != null && WebLockout.Left(logon!, user, now) is { } left)
             {
                 log.LogWarning("Sign-in refused: {Name} is locked out for {Minutes} more minutes ({Address}).", user.Name, Math.Ceiling(left.TotalMinutes), address);
-                return Page(context, antiforgery, $"This account is locked out after too many failed sign-ins. Try again in {Math.Ceiling(left.TotalMinutes)} minutes.", name);
+                return Page(context, antiforgery, "webui.signin-locked", name, ("minutes", $"{Math.Ceiling(left.TotalMinutes)}"));
             }
             var right = WebPasswords.Verify(password, user?.PasswordHash ?? WebPasswords.Decoy);
             if (user != null && right)
@@ -148,7 +148,7 @@ internal sealed class SignIn(WebUserStore store, ILogger<SignIn> log)
         finally { _one.Release(); }
         // The wait comes after the lock, so wrong passwords for one account don't hold up sign-ins for others.
         await Task.Delay(delay);
-        return Page(context, antiforgery, "Wrong name or password.", name);
+        return Page(context, antiforgery, "webui.signin-wrong", name);
     }
 
     private bool AddressHeldOff(IPAddress address, DateTime now)
@@ -174,23 +174,27 @@ internal sealed class SignIn(WebUserStore store, ILogger<SignIn> log)
 
     private void ForgetAddress(IPAddress address) => _byAddress.TryRemove(address, out _);
 
-    private static IResult Page(HttpContext context, IAntiforgery antiforgery, string? problem, string name)
+    /// <param name="problem">The key of what went wrong (webui.signin-…), with its values; null for none.</param>
+    private static IResult Page(HttpContext context, IAntiforgery antiforgery, string? problem, string name, params (string Name, string Value)[] values)
     {
         var token = antiforgery.GetAndStoreTokens(context).RequestToken ?? "";
+        var (text, bridge) = (context.RequestServices.GetRequiredService<WebText>(), context.RequestServices.GetRequiredService<Bridge>());
+        var language = bridge.Settings?.Language;
+        string T(string key, params (string, string)[] v) => Html.Encode(text.Get(language, key, v));
         var body = $"""
-            <form method="post" action="/signin" class="card" autocomplete="on">
-              <h1>BDS Manager</h1>
-              <p class="sub">Sign in to manage your servers.</p>
-              {(problem == null ? "" : $"<p class=\"problem\" role=\"alert\">{Html.Encode(problem)}</p>")}
+            <form method="post" action="/signin" class="signin card" autocomplete="on">
+              <h1 class="brand">BDS Manager</h1>
+              <p class="sub">{T("webui.signin-sub")}</p>
+              {(problem == null ? "" : $"<p class=\"notice bad\" role=\"alert\">{T(problem, values)}</p>")}
               <input type="hidden" name="af" value="{Html.Encode(token)}">
-              <label for="name">Name</label>
-              <input id="name" name="name" autocomplete="username" required maxlength="{WebUserStore.MaxNameLength}" value="{Html.Encode(name)}" {(name.Length == 0 ? "autofocus" : "")}>
-              <label for="password">Password</label>
-              <input id="password" name="password" type="password" autocomplete="current-password" required {(name.Length > 0 ? "autofocus" : "")}>
-              <label class="check"><input type="checkbox" name="remember"> Remember this device for 30 days</label>
-              <button type="submit">Sign In</button>
+              <label for="name">{T("webui.name")}</label>
+              <input class="field" id="name" name="name" autocomplete="username" required maxlength="{WebUserStore.MaxNameLength}" value="{Html.Encode(name)}" {(name.Length == 0 ? "autofocus" : "")}>
+              <label for="password">{T("webui.password")}</label>
+              <input class="field" id="password" name="password" type="password" autocomplete="current-password" required {(name.Length > 0 ? "autofocus" : "")}>
+              <label class="check"><input type="checkbox" name="remember"> {T("webui.remember")}</label>
+              <button class="btn green" type="submit">{T("webui.signin")}</button>
             </form>
             """;
-        return Results.Content(Html.Page("Sign In", body), "text/html; charset=utf-8");
+        return Results.Content(Html.Page(text.Get(language, "webui.signin"), body, bridge.Settings?.Flat == true), "text/html; charset=utf-8");
     }
 }
