@@ -122,12 +122,38 @@ public sealed partial class MainForm
                 var answered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
                 try { BeginInvoke(() => answered.TrySetResult()); }
                 catch (InvalidOperationException) { return; } // closing
+                var samples = new List<string>();
+                // Held up for more than half a second: what the window is doing, looked at twice a second until it answers.
+                while (await Task.WhenAny(answered.Task, Task.Delay(500)) != answered.Task && samples.Count < 10 && !_exiting)
+                    if (WindowStack() is { } stack && (samples.Count == 0 || samples[^1] != stack)) samples.Add(stack);
                 await Task.WhenAny(answered.Task, Task.Delay(TimeSpan.FromMinutes(2)));
                 var waited = (DateTime.Now - asked).TotalSeconds;
                 if (waited >= 1)
-                    _appLog.Info($"Startup: the window didn't answer for {Seconds(waited)}, from {Seconds((asked - ProcessStarted).TotalSeconds)}");
+                    _appLog.Info($"Startup: the window didn't answer for {Seconds(waited)}, from {Seconds((asked - ProcessStarted).TotalSeconds)}" +
+                        string.Concat(samples.Select((stack, i) => $"\n  What it was doing ({i + 1}):\n{stack}")));
                 await Task.Delay(250);
             }
         });
+    }
+
+    /// <summary>The thread of the window, whose stack is looked at while the window doesn't answer.</summary>
+    private readonly int _windowThread = Environment.CurrentManagedThreadId;
+
+    /// <summary>
+    /// The managed methods the window's thread is in right now, innermost first (from a snapshot of this process), or a
+    /// note on why they can't be read.
+    /// </summary>
+    private string? WindowStack()
+    {
+        try
+        {
+            using var target = Microsoft.Diagnostics.Runtime.DataTarget.CreateSnapshotAndAttach(Environment.ProcessId);
+            using var runtime = target.ClrVersions[0].CreateRuntime();
+            var thread = runtime.Threads.FirstOrDefault(t => t.ManagedThreadId == _windowThread);
+            if (thread == null) return null;
+            var frames = thread.EnumerateStackTrace().Select(f => f.ToString()).Where(f => !string.IsNullOrWhiteSpace(f)).Take(40);
+            return string.Join("\n", frames.Select(f => "    " + f));
+        }
+        catch (Exception ex) { return "    (the stack could not be read: " + ex.Message + ")"; }
     }
 }

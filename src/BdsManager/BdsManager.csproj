@@ -36,6 +36,7 @@
 
   <ItemGroup>
     <PackageReference Include="Certes" Version="4.1.0" />
+    <PackageReference Include="Microsoft.Diagnostics.Runtime" Version="4.2.751201" />
   </ItemGroup>
 
   <!--
@@ -49,10 +50,8 @@
       <_WebUiDrop>RuntimeIdentifier;SelfContained;PublishSingleFile;PublishReadyToRun;PublishTrimmed;_IsPublishing</_WebUiDrop>
     </PropertyGroup>
     <!-- Restore on its own first (a restore and a build in one call can read stale package information). -->
-    <MSBuild Projects="..\BdsManager.Web\BdsManager.Web.csproj" Targets="Restore"
-             Properties="Configuration=$(Configuration);MSBuildRestoreSessionId=$([System.Guid]::NewGuid())" RemoveProperties="$(_WebUiDrop)" />
-    <MSBuild Projects="..\BdsManager.Web\BdsManager.Web.csproj" Targets="Publish"
-             Properties="Configuration=$(Configuration);PublishDir=$(_WebUiOut)" RemoveProperties="$(_WebUiDrop)" />
+    <MSBuild Projects="..\BdsManager.Web\BdsManager.Web.csproj" Targets="Restore" Properties="Configuration=$(Configuration);MSBuildRestoreSessionId=$([System.Guid]::NewGuid())" RemoveProperties="$(_WebUiDrop)" />
+    <MSBuild Projects="..\BdsManager.Web\BdsManager.Web.csproj" Targets="Publish" Properties="Configuration=$(Configuration);PublishDir=$(_WebUiOut)" RemoveProperties="$(_WebUiDrop)" />
   </Target>
 
 </Project>
