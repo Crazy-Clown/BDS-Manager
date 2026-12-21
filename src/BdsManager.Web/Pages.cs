@@ -59,6 +59,7 @@ internal static class Pages
             <body{(bridge.Settings?.Flat == true ? " class=\"flat\"" : "")} data-page="{page}" data-token="{Html.Encode(token)}">
             <div class="frame">
               <header class="top">
+                <button class="menu-button" type="button" aria-controls="menu" aria-expanded="false" aria-label="{Html.Encode(text.Get(language, "webui.menu"))}"><span></span><span></span><span></span></button>
                 <a class="brand" href="/instances">BDS Manager</a>
                 <span class="who">{Html.Encode(text.Get(language, "webui.signed-in-as", ("name", user)))}</span>
                 <form method="post" action="/signout">
@@ -67,7 +68,7 @@ internal static class Pages
                 </form>
               </header>
               <div class="body">
-                <nav class="menu" aria-label="{Html.Encode(text.Get(language, "webui.menu"))}">{menu}</nav>
+                <nav class="menu" id="menu" aria-label="{Html.Encode(text.Get(language, "webui.menu"))}">{menu}</nav>
                 <main id="app"></main>
               </div>
             </div>

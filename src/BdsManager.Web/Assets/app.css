@@ -41,6 +41,7 @@ a { color: inherit; }
   box-shadow: inset 4px 0 0 var(--chosen, var(--green));
 }
 .menu-item:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.menu-button { display: none; } /* a phone's: see below */
 
 main { padding: 18px 24px 32px; min-width: 0; }
 
@@ -128,10 +129,24 @@ body.alone { display: grid; place-items: center; padding: 16px; background: var(
   .brand { font-size: 26px; }
   .who { display: none; }
   .body { grid-template-columns: 1fr; grid-template-rows: auto 1fr; align-items: start; }
-  /* The menu becomes a row of tabs under the bar. */
-  .menu { flex-direction: row; overflow-x: auto; padding: 8px 8px 0; gap: 4px; border-right: 0; border-bottom: 2px solid var(--outline); }
-  .menu-item { padding: 8px 14px; font-size: 16px; white-space: nowrap; }
-  .menu-item.on { box-shadow: inset 0 -4px 0 var(--chosen, var(--green)); }
+  .body { grid-template-rows: 1fr; }
+  /* The menu: a button with three bars left of "BDS Manager" opens it as a panel under the bar, over a shaded page. */
+  .top { z-index: 60; gap: 10px; }
+  .menu-button {
+    display: inline-flex; flex-direction: column; justify-content: center; gap: 5px; flex: none; width: 44px; height: 44px; padding: 9px 8px;
+    background: transparent; color: var(--header-ink); border: 2px solid transparent; cursor: pointer;
+  }
+  .menu-button span { display: block; height: 3px; background: currentColor; }
+  .menu-button:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+  body.menu-open .menu-button { border-color: currentColor; }
+  .menu {
+    display: none; position: fixed; top: var(--top-h, 60px); left: 0; z-index: 50; width: min(300px, 85vw);
+    max-height: calc(100vh - var(--top-h, 60px)); overflow-y: auto; overscroll-behavior: contain; padding: 10px; gap: 2px;
+    background: var(--page); border: 2px solid var(--outline); border-top: 0; border-left: 0; box-shadow: 6px 6px 0 rgb(0 0 0 / .35);
+  }
+  body.menu-open .menu { display: flex; }
+  body.menu-open .body::before { content: ""; position: fixed; inset: 0; z-index: 40; background: rgb(0 0 0 / .5); }
+  .menu-item { padding: 12px 14px; font-size: 18px; }
   main { padding: 12px; }
   .cards { grid-template-columns: 1fr; }
   .btn { min-height: 44px; font-size: 17px; flex: 1 1 auto; }
@@ -347,19 +362,10 @@ body.flat .play { box-shadow: inset 2px 2px 0 var(--btn-green-light), inset -2px
 .section { border-left: 6px solid var(--accent, var(--outline)); }
 .section > summary::before { color: var(--accent, var(--muted)); }
 
-/* ─── World tiles: Stop on the banner of the running world, Start or Stop under the facts ─── */
+/* ─── World tiles: Start or Stop under the facts ─── */
 .world { display: flex; flex-direction: column; }
 .world-body { flex: 1; }
 .world-body .actions { margin-top: auto; padding-top: 4px; }
-.banner-stop {
-  position: absolute; top: 8px; right: 8px; width: 34px; height: 34px; padding: 0 0 3px; font-size: 15px; cursor: pointer;
-  color: var(--btn-red-ink); background: var(--btn-red-face); border: 2px solid var(--outline);
-  box-shadow: inset 0 2px 0 var(--btn-red-light), inset 0 -4px 0 var(--btn-red-lip);
-}
-body.flat .banner-stop { box-shadow: inset 2px 2px 0 var(--btn-red-light), inset -2px -2px 0 var(--btn-red-lip); }
-.banner-stop:hover:not(:disabled) { background: var(--btn-red-hover-face); }
-.banner-stop:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-.banner-stop:disabled { cursor: default; opacity: .5; }
 
 @media (max-width: 760px) {
   /* The colour menu opens over the whole row of tools, so it stays on the screen. */

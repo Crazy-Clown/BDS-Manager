@@ -62,6 +62,22 @@ function showChosenColour(colour) {
 }
 try { const c = localStorage.getItem("bdsm-chosen-colour"); if (c) document.documentElement.style.setProperty("--chosen", c); } catch { /* none yet */ }
 
+// ─── The menu on a phone: the button left of "BDS Manager" opens it over the page, under the bar ───
+const menuButton = document.querySelector(".menu-button");
+const menuPanel = document.getElementById("menu");
+function showMenu(open) {
+  if (open) document.documentElement.style.setProperty("--top-h", document.querySelector(".top").getBoundingClientRect().bottom + "px");
+  body.classList.toggle("menu-open", open);
+  menuButton?.setAttribute("aria-expanded", open ? "true" : "false");
+}
+menuButton?.addEventListener("click", () => showMenu(!body.classList.contains("menu-open")));
+document.addEventListener("click", (e) => { // a tap beside it closes it
+  if (body.classList.contains("menu-open") && !menuPanel.contains(e.target) && !menuButton.contains(e.target)) showMenu(false);
+});
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && body.classList.contains("menu-open")) { showMenu(false); menuButton.focus(); } });
+window.matchMedia("(min-width: 761px)").addEventListener("change", (m) => { if (m.matches) showMenu(false); }); // the sidebar again
+window.addEventListener("pageshow", () => showMenu(false)); // back to a page kept by the browser
+
 // ─── Notices ───
 const notice = el("p", { class: "notice hidden", role: "status" });
 function say(text, tone = "") { // tone: "bad", "warn" or nothing
@@ -252,8 +268,8 @@ function field(instance, f) {
 
 /** The sections of the Server page that each page shows. */
 const sectionsOf = { summary: ["status"], updates: ["updater"], recovery: ["keep-running"] };
-/** A section of the Server page: folds open and shut like BDS Manager's, open when the page opens; edged in the instance's colour. */
-const openSections = new Set(["status", "updater", "keep-running"]);
+/** A section of the Server page: folds open and shut like BDS Manager's; only the updater is open when the page opens. Edged in the instance's colour. */
+const openSections = new Set(["updater"]);
 function section(instance, s) {
   const buttons = s.fields.filter((f) => f.kind === "button");
   const controls = s.fields.filter((f) => f.kind !== "button");
@@ -388,8 +404,7 @@ function worldTile(instance, world) {
         : starting || busy ? el("span", { class: "world-wait" }, busy ? t("webui.busy") : instance.state)
         : el("button", { class: "play", type: "button", disabled: !canPlay, title: startLabel, "aria-label": startLabel,
             onclick: () => startWorld(instance, world) }, "▶"),
-      live ? el("button", { class: "banner-stop", type: "button", disabled: !instance.canStop || busy, title: stopLabel, "aria-label": stopLabel,
-        onclick: () => stopWorld(instance) }, "■") : null),
+),
     el("div", { class: "world-body" },
       el("div", { class: "card-head" },
         el("button", { class: "fold", type: "button", "aria-expanded": folded ? "false" : "true",
