@@ -187,13 +187,20 @@ public sealed partial class MainForm
                 {
                     var name = plan.Name;
                     window.Warn(WebHttpsStage.Test, T("This PC doesn't find the name yet"),
-                        T($"This PC can't find {name} yet. A new name can take a few minutes to be known. If it stays like this, the router may block names that point into your own network (\"DNS rebinding protection\"): allow your domain there, as an exception."));
+                        T($"This PC can't find {name} yet. A new name can take a few minutes to be known. If it stays like this, the router or a DNS filter such as Pi-hole may block names that point into your own network (\"DNS rebinding protection\"): allow your domain there, or add the name there as a local DNS record."));
+                }
+                else if (_webLocalOnly)
+                {
+                    // It listens on localhost only, so the name (this PC's network address) can't answer: no need to try.
+                    _appLog.Warning($"Web UI: {address} wasn't tested: the web server listens on this PC only, as its firewall rule is missing.");
+                    window.Warn(WebHttpsStage.Test, T("It answers on this PC only"),
+                        T($"The Web Management UI listens on this PC only, because its firewall rule for port {port} is missing, so other devices can't open {address} yet. Turn the Web Management UI switch off and on to add the rule."));
                 }
                 else if (await WebHttpsTest.OpenAsync(plan.Name, port, plan.Staging) is { } why)
                 {
-                    _appLog.Warning($"Web UI: {address} didn't answer from this PC: {why}");
-                    window.Warn(WebHttpsStage.Test, T("It didn't answer by its name"),
-                        T($"{address} didn't answer from this PC: {why}. If the Web Management UI runs on this PC only, its firewall rule is missing: turn the switch off and on to add it."));
+                    why = why.TrimEnd().TrimEnd('.');
+                    _appLog.Warning($"Web UI: {address} didn't answer from this PC: {why}.");
+                    window.Warn(WebHttpsStage.Test, T("It didn't answer by its name"), T($"{address} didn't answer from this PC: {why}."));
                 }
                 else window.End(WebHttpsStage.Test, T($"{address} answers"));
             }
@@ -238,7 +245,7 @@ public sealed partial class MainForm
         WebUiHost.WriteCertificate(issued.Pfx);
         _main.WebUiCertificateKey = WebUiSecret.Protect(issued.Password);
         (https.Thumbprint, https.IssuedUtc, https.ExpiresUtc) = (issued.Thumbprint, issued.IssuedUtc, issued.ExpiresUtc);
-        (https.Problem, https.ProblemUtc, https.ProblemPosted) = (null, null, false);
+        (https.Problem, https.ProblemUtc, https.ProblemPosted, https.ProblemIsAddress) = (null, null, false, false);
         _main.WebUiHttps = https;
         SaveSettings();
         return await UseWebCertificateNowAsync(issued.Password, issued.Thumbprint);
@@ -267,7 +274,7 @@ public sealed partial class MainForm
         if (_exiting || IsDisposed) return;
         await CheckWebTokenAsync();
         await RenewWebCertificateAsync(force: false);
-        await UpdateWebAddressAsync();
+        await UpdateWebAddressAsync(readRecord: true);
     }
 
     /// <summary>
@@ -352,31 +359,51 @@ public sealed partial class MainForm
     }
 
     /// <summary>This PC has another address: the A record follows it. Only the record of the setup is changed.</summary>
-    private async Task UpdateWebAddressAsync()
+    /// <param name="readRecord">
+    /// The hourly check: Cloudflare's record is read even if this PC's address is the one noted, since an update that timed
+    /// out may or may not have been made. Without it (a network change), Cloudflare is asked only when the address changed
+    /// or the last update failed.
+    /// </param>
+    private async Task UpdateWebAddressAsync(bool readRecord = false)
     {
         if (_httpsBusy || _exiting || IsDisposed || _main.WebUiHttps is not { RecordId.Length: > 0 } https) return;
         var addresses = await Task.Run(PcAddresses);
-        if (addresses.Count == 0 || addresses.Any(a => a.Address == https.Address)) return; // no network just now, or nothing changed
-        var address = addresses[0].Address;
+        if (addresses.Count == 0) return; // no network just now
+        // The address noted, as long as this PC still has it; otherwise the first one (that of the internet connection).
+        var address = addresses.Any(a => a.Address == https.Address) ? https.Address : addresses[0].Address;
+        // (Saved before ProblemIsAddress existed, an address problem is known by its words.)
+        var failedBefore = https.Problem != null && (https.ProblemIsAddress || https.Problem.StartsWith("the A record", StringComparison.Ordinal));
+        if (address == https.Address && !readRecord && !failedBefore) return;
         var name = DiscordWebhook.Bold(https.Name);
         var told = T($"The address of the Web Management UI ({name}) could not be updated in Cloudflare. The Logs page of BDS Manager shows why.");
         if (WebUiSecret.Unprotect(https.ProtectedToken) is not { } token)
         {
-            WebHttpsFailed(https, "the A record could not be updated: the Cloudflare token can't be read by this Windows user on this PC. Set up Let's Encrypt again.", told);
+            WebHttpsFailed(https, "the A record could not be updated: the Cloudflare token can't be read by this Windows user on this PC. Set up Let's Encrypt again.", told, aboutAddress: true);
             return;
         }
         _httpsBusy = true;
         try
         {
             using var api = new CloudflareApi(token);
-            await api.UpdateAddressAsync(https.ZoneId, https.RecordId, address);
-            _appLog.Info($"Web UI: this PC's address changed from {https.Address} to {address}, so the A record {https.Name} was updated.");
-            Log($"The Web Management UI's name {https.Name} now points at {address}.");
+            var record = await api.RecordAsync(https.ZoneId, https.RecordId);
+            if (record == null)
+            {
+                // Deleted in Cloudflare: made again, since the name is what the certificate is for.
+                record = await api.CreateAsync(https.ZoneId, "A", https.Name, address);
+                https.RecordId = record.Id;
+                _appLog.Info($"Web UI: the A record {https.Name} was gone from Cloudflare, so it was made again, pointing at {address}.");
+            }
+            else if (record.Content != address)
+            {
+                await api.UpdateAddressAsync(https.ZoneId, https.RecordId, address);
+                _appLog.Info($"Web UI: the A record {https.Name} pointed at {record.Content}, not at this PC ({address}), so it was updated.");
+                Log($"The Web Management UI's name {https.Name} now points at {address}.");
+            }
             https.Address = address;
-            (https.Problem, https.ProblemUtc, https.ProblemPosted) = (null, null, false);
+            if (failedBefore) (https.Problem, https.ProblemUtc, https.ProblemPosted, https.ProblemIsAddress) = (null, null, false, false);
             SaveSettings();
         }
-        catch (CloudflareException ex) { WebHttpsFailed(https, $"the A record {https.Name} could not be pointed at {address}: {ex.Message}", told); }
+        catch (CloudflareException ex) { WebHttpsFailed(https, $"the A record {https.Name} could not be pointed at {address}: {ex.Message}", told, aboutAddress: true); }
         finally
         {
             _httpsBusy = false;
@@ -386,10 +413,10 @@ public sealed partial class MainForm
     }
 
     /// <summary>Logged and shown; posted on Discord once, until it works again.</summary>
-    private void WebHttpsFailed(WebHttps https, string problem, string discordText)
+    private void WebHttpsFailed(WebHttps https, string problem, string discordText, bool aboutAddress = false)
     {
         _appLog.Warning("Web UI: " + problem);
-        (https.Problem, https.ProblemUtc) = (problem, DateTime.UtcNow);
+        (https.Problem, https.ProblemUtc, https.ProblemIsAddress) = (problem, DateTime.UtcNow, aboutAddress);
         if (!https.ProblemPosted)
         {
             foreach (var address in DiscordChannels(DiscordEvent.WebUiProblem)) _discord.Post(address, "⚠️ " + discordText);

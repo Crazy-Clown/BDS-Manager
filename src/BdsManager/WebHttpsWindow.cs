@@ -114,7 +114,7 @@ internal sealed class WebHttpsWindow : WizardWindow<WebHttpsStage>
 
     private string? NameProblem()
     {
-        if (!TokenOk || Zone == null) return T("Check the token first.");
+        if (!TokenOk || Zone == null) return _checking ? T("Waiting for the token check: the domains come from it…") : T("Check the token first.");
         return WebHttps.LabelProblem(NamePart) switch
         {
             "too long" => T("The name can be at most 63 characters long."),

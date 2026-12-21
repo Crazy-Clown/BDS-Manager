@@ -42,6 +42,9 @@ public sealed class WebHttps
     public string? Problem { get; set; }
     public DateTime? ProblemUtc { get; set; }
 
+    /// <summary><see cref="Problem"/> is about the A record, so a check that finds it right clears it.</summary>
+    public bool ProblemIsAddress { get; set; }
+
     /// <summary>Discord was told about <see cref="Problem"/>: once until it works again.</summary>
     public bool ProblemPosted { get; set; }
 

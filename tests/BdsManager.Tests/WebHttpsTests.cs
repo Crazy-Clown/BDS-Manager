@@ -208,6 +208,23 @@ public sealed class WebHttpsTests
     }
 
     [Fact]
+    public async Task A_record_is_read_by_its_id()
+    {
+        using var fake = new FakeCloudflare(_ => (HttpStatusCode.OK, Ok("""{"id":"r1","type":"A","name":"bds.example.com","content":"192.168.1.5"}""")));
+        using var api = new CloudflareApi("t", fake);
+        Assert.Equal("192.168.1.5", (await api.RecordAsync("z1", "r1"))!.Content);
+        Assert.Equal((HttpMethod.Get, "/client/v4/zones/z1/dns_records/r1"), (fake.Calls.Single().Method, fake.Calls.Single().Path));
+    }
+
+    [Fact]
+    public async Task A_record_deleted_in_Cloudflare_is_null()
+    {
+        using var fake = new FakeCloudflare(_ => (HttpStatusCode.NotFound, """{"success":false,"errors":[{"code":81044,"message":"Record does not exist."}]}"""));
+        using var api = new CloudflareApi("t", fake);
+        Assert.Null(await api.RecordAsync("z1", "gone"));
+    }
+
+    [Fact]
     public async Task Cloudflare_errors_are_told()
     {
         using var fake = new FakeCloudflare(_ => (HttpStatusCode.BadRequest, """{"success":false,"errors":[{"code":81057,"message":"Record already exists."}]}"""));

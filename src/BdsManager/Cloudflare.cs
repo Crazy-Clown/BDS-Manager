@@ -16,10 +16,13 @@ public sealed record CloudflareToken(bool Active, DateTime? ExpiresUtc);
 public sealed record CloudflareRecord(string Id, string Type, string Name, string Content);
 
 /// <summary>Cloudflare said no, or could not be reached. The message says why, in English, for the log.</summary>
-public sealed class CloudflareException(string message, bool tokenRefused = false) : Exception(message)
+public sealed class CloudflareException(string message, bool tokenRefused = false, HttpStatusCode? status = null) : Exception(message)
 {
     /// <summary>The token is wrong, expired, or may not do this.</summary>
     public bool TokenRefused { get; } = tokenRefused;
+
+    /// <summary>What Cloudflare answered; null if it could not be reached.</summary>
+    public HttpStatusCode? Status { get; } = status;
 }
 
 /// <summary>
@@ -93,6 +96,13 @@ public sealed class CloudflareApi : IDisposable
         return Record(await SendAsync(HttpMethod.Patch, $"zones/{Uri.EscapeDataString(zoneId)}/dns_records/{Uri.EscapeDataString(recordId)}", body, ct) as JsonObject ?? []);
     }
 
+    /// <summary>One record by its id; null if it no longer exists (deleted in Cloudflare).</summary>
+    public async Task<CloudflareRecord?> RecordAsync(string zoneId, string recordId, CancellationToken ct = default)
+    {
+        try { return Record(await SendAsync(HttpMethod.Get, $"zones/{Uri.EscapeDataString(zoneId)}/dns_records/{Uri.EscapeDataString(recordId)}", null, ct) as JsonObject ?? []); }
+        catch (CloudflareException ex) when (ex.Status == HttpStatusCode.NotFound) { return null; }
+    }
+
     public async Task DeleteAsync(string zoneId, string recordId, CancellationToken ct = default) =>
         await SendAsync(HttpMethod.Delete, $"zones/{Uri.EscapeDataString(zoneId)}/dns_records/{Uri.EscapeDataString(recordId)}", null, ct);
 
@@ -123,7 +133,7 @@ public sealed class CloudflareApi : IDisposable
             var refused = response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden || codes.Any(TokenErrorCodes.Contains);
             throw new CloudflareException(errors.Count > 0
                 ? $"Cloudflare refused it: {string.Join("; ", errors)}"
-                : $"Cloudflare answered {(int)response.StatusCode} {response.ReasonPhrase}.", refused);
+                : $"Cloudflare answered {(int)response.StatusCode} {response.ReasonPhrase}.", refused, response.StatusCode);
         }
     }
 
