@@ -156,7 +156,10 @@ public sealed partial class MainForm
                     if (!int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var choice) || !Enum.IsDefined((RestartWithPlayers)choice)) return "That isn't one of the choices.";
                     SetDailyRestart(_settings.DailyRestart, _settings.DailyRestartMinute, (RestartWithPlayers)choice);
                     return null;
-                case "windowsStart" when on is { } v: SetWindowsStart(v); return null;
+                case "windowsStart" when on is { } v:
+                    SetWindowsStart(v);
+                    ShowWindowsStart(); // the web page shows this PC's switch, which otherwise only follows for the open instance
+                    return null;
                 case "colour":
                     if (!int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var colour) || colour >= InstanceColours.All.Length) return "That colour isn't one of the choices.";
                     SetInstanceColour(run.Instance!, colour);

@@ -98,9 +98,8 @@ public sealed partial class MainForm
         var list = AllInfo.Select(i => WebInstanceOf(i) with { Online = RunOf(i.Instance).Players.OnlineNames }).ToList();
         var message = new WebMessage(WebMessage.Instances) { List = list };
         var encoded = WebBridge.Encode(message);
-        if (encoded == _webInstancesSent) return;
-        if (_webUi.Send(message)) _webInstancesSent = encoded;
-        SendWebPages();
+        if (encoded != _webInstancesSent && _webUi.Send(message)) _webInstancesSent = encoded;
+        SendWebPages(); // every time too: most settings on them don't show on the cards
     }
 
     internal static WebInstance WebInstanceOf(InstanceInfo info) => new(info.Name, Hex(info.Colour),

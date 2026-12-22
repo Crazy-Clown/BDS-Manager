@@ -230,7 +230,12 @@ function consoleBar(instance) {
 
 /** One control of a section, as BDS Manager describes it. */
 function field(instance, f) {
-  const set = (value) => ask(instance, "set", { key: f.key, value }, "set-" + f.key);
+  // Shown as chosen at once; back to what it was if BDS Manager doesn't take it.
+  const set = async (value) => {
+    const before = f.value;
+    f.value = value;
+    if (!await ask(instance, "set", { key: f.key, value }, "set-" + f.key)) { f.value = before; render(); }
+  };
   const busy = isBusy(instance, "set-" + f.key);
   switch (f.kind) {
     case "switch":
