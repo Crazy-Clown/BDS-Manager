@@ -2,7 +2,7 @@ using System.Globalization;
 
 namespace BdsManager;
 
-// Web Management → User Accounts: the accounts that can sign in to the Web Management UI, in a list like the worlds list.
+// Web Management → Web UI User Accounts: the accounts that can sign in to the Web Management UI, in a list like the worlds list.
 // Add, new password and delete, with buttons and a right-click menu. Sign-ins and lockouts come from the web server
 // (logons.json); while an account is locked out, the time left counts down here.
 public sealed partial class MainForm
@@ -82,7 +82,7 @@ public sealed partial class MainForm
         _webUserTimer.Start();
         _tabs.SelectedIndexChanged += (_, _) => { if (_tabs.SelectedTab == _webTab) ShowWebUsers(force: true); };
         ShowWebUsers(force: true);
-        return Foldable("web-users", Group(T("User Accounts"), grid), OreIcons.Permissions, openAtFirst: true);
+        return Foldable("web-users", Group(T("Web UI User Accounts"), grid), OreIcons.Permissions, openAtFirst: true);
     }
 
     private void UpdateWebUserButtons() =>

@@ -29,6 +29,7 @@ public sealed partial class MainForm
         grid.Controls.Add(_webStatus);
         _webPortRow = Row(new Label { Text = T("Port:"), AutoSize = true, Margin = new Padding(23, 3, 8, 3) }, _webPortBox, _webPortApply);
         grid.Controls.Add(_webPortRow);
+        AddWebUiAbout(grid);
         var section = Foldable("web-ui", Group(T("Web Management UI"), grid), OreIcons.Web, openAtFirst: true);
 
         _webPortBox.Text = _main.WebUiPort.ToString(CultureInfo.InvariantCulture);
@@ -55,6 +56,38 @@ public sealed partial class MainForm
         WireWebBridge();
         ShowWebUi(T("Off"), Ore.Muted);
         return _webTab = TabWith(T("Web Management"), OreIcons.Web, section, BuildWebHttpsGroup(), BuildWebUsersGroup());
+    }
+
+    /// <summary>
+    /// What the web pages can do and what only BDS Manager on this PC can, folded away behind a button. To be kept in step
+    /// with the web pages (BdsManager.Web).
+    /// </summary>
+    private static void AddWebUiAbout(TableLayoutPanel grid)
+    {
+        static Label Say(string text, int below, bool heading = false) => new()
+        {
+            Text = text, AutoSize = true, MaximumSize = new Size(740, 0), Margin = new Padding(12, 0, 12, below), UseMnemonic = false,
+            Font = heading ? Ore.Heading : null!, BackColor = Ore.PanelDark,
+        };
+        var about = new TableLayoutPanel
+        {
+            ColumnCount = 1, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, BackColor = Ore.PanelDark,
+            Padding = new Padding(0, 10, 0, 4), Margin = new Padding(23, 2, 3, 6), Visible = false,
+        };
+        about.Controls.Add(Say(T("Manage your servers from a browser on a phone or another PC. It covers everyday tasks. Everything else is done here, in BDS Manager on this PC."), 10));
+        about.Controls.Add(Say(T("Available in the browser"), 4, heading: true));
+        about.Controls.Add(Say(T("•  Instances: start, stop and restart each server, see its status, version, ports and player count, and change its colour\n•  Updates: check for and install Bedrock server updates, and set up automatic ones\n•  Players: see who is online, and who on an allowlist is offline\n•  Worlds: see every instance's worlds, and start or stop one\n•  Console: watch it live, send commands, and message players\n•  Recovery: automatic starts, the daily restart, and starting BDS Manager with Windows"), 10));
+        about.Controls.Add(Say(T("Only in BDS Manager on this PC"), 4, heading: true));
+        about.Controls.Add(Say(T("•  Creating, importing, renaming and deleting instances\n•  Creating, editing, importing, exporting, backing up and restoring worlds\n•  Managing allowlists and player permissions\n•  Server settings, ports, network and firewall rules\n•  Discord, themes and language\n•  Web Management accounts and the HTTPS certificate"), 10));
+        about.Controls.Add(Say(T("BDS Manager must be running on this PC for the web pages to work."), 6));
+        var button = new OreButton { Text = T("+ What can I do in the browser?"), AutoSize = true, Margin = new Padding(23, 4, 3, 6) };
+        button.Click += (_, _) =>
+        {
+            about.Visible = !about.Visible;
+            button.Text = about.Visible ? T("– What can I do in the browser?") : T("+ What can I do in the browser?");
+        };
+        grid.Controls.Add(button);
+        grid.Controls.Add(about);
     }
 
     /// <summary>
