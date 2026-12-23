@@ -1228,6 +1228,7 @@
     "webusers.edit-password-done": "Se cambió la contraseña.",
     "webusers.email": "Correo",
     "webusers.email-colon": "Correo:",
+    "webusers.email-note": "Opcional. Para las notificaciones del servidor por correo electrónico, cuando estén configuradas.",
     "webusers.email-bad": "No es una dirección de correo válida. Tiene la forma name@example.com.",
     "webusers.add-account": "Añadir cuenta",
     "webusers.type-password": "Escribe una contraseña.",

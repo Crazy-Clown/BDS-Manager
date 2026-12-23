@@ -1228,6 +1228,7 @@
     "webusers.edit-password-done": "密码已更改。",
     "webusers.email": "电子邮件",
     "webusers.email-colon": "电子邮件：",
+    "webusers.email-note": "可选。用于服务器电子邮件通知（配置后）。",
     "webusers.email-bad": "这不是有效的电子邮件地址。格式应类似 name@example.com。",
     "webusers.add-account": "添加账户",
     "webusers.type-password": "请输入密码。",

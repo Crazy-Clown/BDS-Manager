@@ -43,7 +43,7 @@ internal sealed class WebUiSetupWindow : WizardWindow<WebUiSetupStage>
         _rulePort = port;
         _port.Text = port.ToString(CultureInfo.InvariantCulture);
         Add(_accountStep, T("Name"), _name, T("The account you sign in with from a phone or browser. More accounts can be added later, on the Web Management page."));
-        Add(_accountStep, T("Email"), _email);
+        Add(_accountStep, T("Email"), _email, WebUserDialog.EmailNote);
         Add(_accountStep, T("Password"), _password);
         Add(_accountStep, T("Password again"), _again);
         Add(_portStep, T("Port"), _port, T("Phones and browsers reach BDS Manager at this port: https://this-pc:8080. 8080 suits most networks; change it only if another program uses it."));

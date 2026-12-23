@@ -1228,6 +1228,7 @@
     "webusers.edit-password-done": "密碼已變更。",
     "webusers.email": "電子郵件",
     "webusers.email-colon": "電子郵件：",
+    "webusers.email-note": "選填。用於伺服器電子郵件通知（設定後）。",
     "webusers.email-bad": "這不是有效的電子郵件地址。格式應類似 name@example.com。",
     "webusers.add-account": "新增帳戶",
     "webusers.type-password": "請輸入密碼。",

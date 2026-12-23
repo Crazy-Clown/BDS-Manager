@@ -52,7 +52,7 @@ internal sealed class WebUserEditDialog : OreForm
         }
         var password = new OreButton { Text = T("Change Password…"), AutoSize = true };
         Field(T("Name:"), _name, T("With a new name, devices signed in with this account are signed out."));
-        Field(T("Email:"), _email, "");
+        Field(T("Email:"), _email, WebUserDialog.EmailNote);
         Field(T("Permission:"), _permission, T("Permissions can't be chosen yet: every account can do everything."));
         Field(T("Password:"), password, "");
 

@@ -1228,6 +1228,7 @@
     "webusers.edit-password-done": "تم تغيير كلمة المرور.",
     "webusers.email": "البريد الإلكتروني",
     "webusers.email-colon": "البريد الإلكتروني:",
+    "webusers.email-note": "اختياري. لإشعارات الخادم عبر البريد الإلكتروني، عند إعدادها.",
     "webusers.email-bad": "هذا ليس عنوان بريد إلكتروني صالحًا. يكون بالشكل name@example.com.",
     "webusers.add-account": "إضافة الحساب",
     "webusers.type-password": "اكتب كلمة مرور.",

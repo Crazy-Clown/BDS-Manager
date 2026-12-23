@@ -1228,6 +1228,7 @@
     "webusers.edit-password-done": "Das Passwort wurde geändert.",
     "webusers.email": "E-Mail",
     "webusers.email-colon": "E-Mail:",
+    "webusers.email-note": "Optional. Für E-Mail-Benachrichtigungen des Servers, wenn sie eingerichtet sind.",
     "webusers.email-bad": "Das ist keine gültige E-Mail-Adresse. Sie sieht aus wie name@example.com.",
     "webusers.add-account": "Konto hinzufügen",
     "webusers.type-password": "Gib ein Passwort ein.",

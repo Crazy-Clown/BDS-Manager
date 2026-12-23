@@ -61,6 +61,9 @@ internal sealed class WebUserDialog : OreForm
             _email.PlaceholderText = T("Optional");
             Field(T("Name:"), _name);
             Field(T("Email:"), _email);
+            var note = new Label { Text = EmailNote, AutoSize = true, MaximumSize = new Size(420, 0), UseMnemonic = false, ForeColor = Ore.Muted, Margin = new Padding(6, 2, 3, 10) };
+            grid.Controls.Add(note);
+            grid.SetColumnSpan(note, 2);
         }
         Field(T("Password:"), _password);
         Field(T("Password again:"), _again);
@@ -96,6 +99,9 @@ internal sealed class WebUserDialog : OreForm
         _problem.Text = problem ?? "";
         return problem == null;
     }
+
+    /// <summary>What the email address of an account is for, under its box here, in Edit User and in the first setup.</summary>
+    internal static string EmailNote => T("Optional. For server email notifications, when they are configured.");
 
     /// <summary>What is wrong with an email address, for the user, or null. None at all is fine.</summary>
     internal static string? EmailProblem(string? email) =>
