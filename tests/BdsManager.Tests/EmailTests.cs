@@ -223,16 +223,22 @@ public sealed class EmailTests : IDisposable
     {
         var seen = new List<bool>();
         var sent = 0;
+        List<string> asked = [], sentTo = [];
+        IReadOnlyList<string>? typed = ["you@example.org"];
         OreTests.OnUiThread(() =>
         {
             Exception? answer = new SocketException(10061);
             using var window = new SmtpSetupWindow(new() { Server = "smtp.example.com", Username = "me", SenderEmail = "me@example.com" }, [], SystemIcons.Application,
-                (_, _) => { sent++; return answer == null ? Task.CompletedTask : Task.FromException(answer); });
+                (_, to, _) => { sentTo.Add(string.Join(',', to)); sent++; return answer == null ? Task.CompletedTask : Task.FromException(answer); },
+                first => { asked.Add(string.Join(',', first)); return typed; });
             T Part<T>(string name) => (T)typeof(SmtpSetupWindow).GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(window)!;
             var run = typeof(SmtpSetupWindow).GetMethod("TestAsync", BindingFlags.NonPublic | BindingFlags.Instance)!;
             void Test() { ((Task)run.Invoke(window, null)!).GetAwaiter().GetResult(); seen.Add(Part<OreButton>("_test").Enabled); }
 
             Test(); // fails: can be tried again
+            typed = null;
+            Test(); // cancelled: nothing is sent
+            typed = ["other@example.org"];
             answer = null;
             Test(); // works: greyed out
             Part<OreTextBox>("_server").Text = "mail.example.com";
@@ -242,7 +248,9 @@ public sealed class EmailTests : IDisposable
             Part<OreTextBox>("_senderEmail").Text = "nobody";
             Test(); // not an address: nothing is sent
         });
-        Assert.Equal([true, false, true, false, true], seen);
+        Assert.Equal([true, true, false, true, false, true], seen);
+        Assert.Equal(["me@example.com", "you@example.org", "you@example.org"], asked);
+        Assert.Equal(["you@example.org", "other@example.org"], sentTo);
         Assert.Equal(2, sent);
     }
 }

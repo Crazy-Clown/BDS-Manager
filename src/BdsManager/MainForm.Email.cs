@@ -124,9 +124,9 @@ public sealed partial class MainForm
 
     private void SetUpSmtp()
     {
-        SaveEmailTexts(left: true); // the test goes to what is typed now
-        using var window = new SmtpSetupWindow(_main.Smtp, _main.EmailRecipients, _appIcon, (settings, cancel) =>
-            EmailSender.SendAsync("the test email", settings, _main.EmailRecipients, SmtpSetupWindow.TestSubject, SmtpSetupWindow.TestBody, _appLog, cancel));
+        SaveEmailTexts(left: true); // the test starts with the addresses typed now
+        using var window = new SmtpSetupWindow(_main.Smtp, _main.EmailRecipients, _appIcon, (settings, to, cancel) =>
+            EmailSender.SendAsync("the test email", settings, to, SmtpSetupWindow.TestSubject, SmtpSetupWindow.TestBody, _appLog, cancel));
         if (window.ShowDialog(this) != DialogResult.OK) return;
         _main.Smtp = window.Settings;
         SaveSettings();

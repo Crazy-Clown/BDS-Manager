@@ -1,6 +1,6 @@
 namespace BdsManager;
 
-/// <summary>"SMTP Setup": the mail server and sender of the email notifications. Test Settings sends an email with what is typed, saved or not.</summary>
+/// <summary>"SMTP Setup": the mail server and sender of the email notifications. Test Settings asks for an address and sends an email there with what is typed, saved or not.</summary>
 internal sealed class SmtpSetupWindow : OreForm
 {
     private const int BoxWidth = 330;
@@ -17,8 +17,9 @@ internal sealed class SmtpSetupWindow : OreForm
     private readonly Label _result = new() { AutoSize = true, MaximumSize = new Size(540, 0), UseMnemonic = false, Margin = new Padding(6, 8, 3, 0) };
     private readonly OreButton _test = new() { Text = T("Test Settings"), AutoSize = true, Kind = ButtonKind.Caution, Anchor = AnchorStyles.Left };
     private readonly CancellationTokenSource _closed = new();
-    private readonly Func<SmtpSettings, CancellationToken, Task> _send;
-    private readonly IReadOnlyList<string> _recipients;
+    private readonly Func<SmtpSettings, IReadOnlyList<string>, CancellationToken, Task> _send;
+    private readonly Func<IReadOnlyList<string>, IReadOnlyList<string>?> _askTo;
+    private IReadOnlyList<string> _recipients;
     private bool _testing;
     private bool _passed;
 
@@ -34,12 +35,15 @@ internal sealed class SmtpSetupWindow : OreForm
     internal static string TestSubject => T("Test message from BDS-Manager Notification System");
     internal static string TestBody => T("You've successfully configured your BDS-Manager Email Notification System.\n\nEnsure to select the options you'd like to enable for notification, under Server, Email Notification Configuration within the BDS-Manager app.\n\nHappy Mining!");
 
-    /// <param name="recipients">Who the emails go to, as chosen on the Server page.</param>
-    /// <param name="send">Sends the test email.</param>
-    public SmtpSetupWindow(SmtpSettings settings, IReadOnlyList<string> recipients, Icon icon, Func<SmtpSettings, CancellationToken, Task> send)
+    /// <param name="recipients">Who the emails go to, as chosen on the Server page: the addresses the test starts with.</param>
+    /// <param name="send">Sends the test email to these addresses.</param>
+    /// <param name="askTo">Asks where the test email goes, starting with these addresses; null if it isn't sent after all.</param>
+    public SmtpSetupWindow(SmtpSettings settings, IReadOnlyList<string> recipients, Icon icon, Func<SmtpSettings, IReadOnlyList<string>, CancellationToken, Task> send,
+        Func<IReadOnlyList<string>, IReadOnlyList<string>?>? askTo = null)
     {
         _send = send;
         _recipients = recipients;
+        _askTo = askTo ?? AskTo;
         SuspendLayout();
         AutoScaleDimensions = new SizeF(96F, 96F);
         AutoScaleMode = AutoScaleMode.Dpi;
@@ -84,7 +88,6 @@ internal sealed class SmtpSetupWindow : OreForm
         Line(_secure);
         Field(T("Sender name:"), _senderName);
         Field(T("Sender email:"), _senderEmail);
-        Line(new Label { Text = T("The test email goes to the addresses under Deliver to, or to the sender email if there are none."), AutoSize = true, MaximumSize = new Size(540, 0), UseMnemonic = false, ForeColor = Ore.Muted, Margin = new Padding(6, 6, 3, 0) });
 
         var save = new OreButton { Text = T("Save"), AutoSize = true, Kind = ButtonKind.Primary, MinimumSize = new Size(100, 0) };
         var cancel = new OreButton { Text = T("Cancel"), AutoSize = true, DialogResult = DialogResult.Cancel, MinimumSize = new Size(100, 0) };
@@ -147,19 +150,27 @@ internal sealed class SmtpSetupWindow : OreForm
         return problem == null;
     }
 
+    private IReadOnlyList<string>? AskTo(IReadOnlyList<string> first)
+    {
+        using var window = new TestEmailDialog(first, Icon!);
+        return window.ShowDialog(this) == DialogResult.OK ? window.Recipients : null;
+    }
+
     private async Task TestAsync()
     {
         if (_testing || _passed || !Check()) return;
         var typed = Settings;
+        if (_askTo(EmailSender.To(typed, _recipients)) is not { Count: > 0 } to) return;
+        _recipients = to; // where another test starts
         _testing = true;
         Freeze(true);
         Say(T("Sending a test email…"), Ore.Muted);
         try
         {
-            await _send(typed, _closed.Token);
+            await _send(typed, to, _closed.Token);
             if (IsDisposed || _closed.IsCancellationRequested) return;
             _passed = true;
-            Say(T($"The test email was sent to {string.Join(", ", EmailSender.To(typed, _recipients))}."), Ore.Green);
+            Say(T($"The test email was sent to {string.Join(", ", to)}."), Ore.Green);
         }
         catch (OperationCanceledException) { } // the window was closed
         catch (Exception ex) when (EmailSender.IsFailure(ex))
