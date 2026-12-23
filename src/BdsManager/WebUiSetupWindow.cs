@@ -3,7 +3,7 @@ using System.Globalization;
 namespace BdsManager;
 
 /// <summary>What the setup of the Web Management UI was told.</summary>
-internal sealed record WebUiSetupPlan(string Name, string Password, int Port);
+internal sealed record WebUiSetupPlan(string Name, string? Email, string Password, int Port);
 
 /// <summary>The steps of setting up the Web Management UI, in their order.</summary>
 internal enum WebUiSetupStage { Account, Port, Firewall, Start }
@@ -20,6 +20,7 @@ internal sealed class WebUiSetupWindow : WizardWindow<WebUiSetupStage>
     private readonly SetupStep _firewallStep = new(T("Firewall rule"), OreIcons.Network, choices: false);
     private readonly SetupStep _startStep = new(T("Start"), OreIcons.Web, choices: false);
     private readonly OreTextBox _name = new() { Width = 260, MaxLength = WebUserStore.MaxNameLength, Text = "Admin" };
+    private readonly OreTextBox _email = new() { Width = 260, MaxLength = 254, PlaceholderText = T("Optional") };
     private readonly OreTextBox _password = new() { Width = 260, UseSystemPasswordChar = true };
     private readonly OreTextBox _again = new() { Width = 260, UseSystemPasswordChar = true };
     private readonly OreTextBox _port = new() { Width = 120, MaxLength = 5 };
@@ -42,12 +43,13 @@ internal sealed class WebUiSetupWindow : WizardWindow<WebUiSetupStage>
         _rulePort = port;
         _port.Text = port.ToString(CultureInfo.InvariantCulture);
         Add(_accountStep, T("Name"), _name, T("The account you sign in with from a phone or browser. More accounts can be added later, on the Web Management page."));
+        Add(_accountStep, T("Email"), _email);
         Add(_accountStep, T("Password"), _password);
         Add(_accountStep, T("Password again"), _again);
         Add(_portStep, T("Port"), _port, T("Phones and browsers reach BDS Manager at this port: https://this-pc:8080. 8080 suits most networks; change it only if another program uses it."));
         _go.Click += async (_, _) => await GoAsync();
         PreviousButton.Click += (_, _) => { if (OpenStep is { } open && Array.IndexOf(Editable, open) is > 0 and var at) Toggle(Editable[at - 1]); };
-        foreach (var box in new[] { _name, _password, _again, _port }) box.TextChanged += (_, _) => Check();
+        foreach (var box in new[] { _name, _email, _password, _again, _port }) box.TextChanged += (_, _) => Check();
         Build(T("Set Up the Web Management UI"), icon, [_accountStep, _portStep, _firewallStep, _startStep],
             new Dictionary<WebUiSetupStage, SetupStep>
             {
@@ -62,6 +64,8 @@ internal sealed class WebUiSetupWindow : WizardWindow<WebUiSetupStage>
 
     private int? Port => int.TryParse(_port.Text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var p) && p is > 0 and < 65536 ? p : null;
 
+    private string? Email => _email.Text.Trim() is { Length: > 0 } typed ? typed : null;
+
     private string? AccountProblem()
     {
         var name = _name.Text.Trim();
@@ -70,7 +74,7 @@ internal sealed class WebUiSetupWindow : WizardWindow<WebUiSetupStage>
             "empty" => T("Type a name."),
             "taken" => T($"There is an account named \"{name}\" already."),
             "too long" => T($"A name can be at most {WebUserStore.MaxNameLength} characters long."),
-            null => _password.Text.Length == 0 ? T("Choose a password.") : _password.Text != _again.Text ? T("The two passwords are not the same.") : null,
+            null => WebUserDialog.EmailProblem(Email) is { } email ? email : _password.Text.Length == 0 ? T("Choose a password.") : _password.Text != _again.Text ? T("The two passwords are not the same.") : null,
             _ => T("The name has characters that can't be used."),
         };
     }
@@ -127,7 +131,7 @@ internal sealed class WebUiSetupWindow : WizardWindow<WebUiSetupStage>
         _go.Visible = false;
         ShowProgress([WebUiSetupStage.Account, WebUiSetupStage.Port, WebUiSetupStage.Firewall, WebUiSetupStage.Start],
             T("Setting up the Web Management UI"), T("This takes a few seconds. Windows asks once for permission to add the firewall rule."));
-        await Run(new WebUiSetupPlan(_name.Text.Trim(), _password.Text, port));
+        await Run(new WebUiSetupPlan(_name.Text.Trim(), Email, _password.Text, port));
         if (Working) Fail(T("The Web Management UI was not set up"), T("Something went wrong. BDS Manager's log on the Logs page has the details."));
         Cancel.Text = T("Close");
     }

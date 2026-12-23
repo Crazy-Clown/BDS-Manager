@@ -205,8 +205,8 @@ public sealed class EmailTests : IDisposable
         var read = JsonSerializer.Deserialize<AppSettings>(json)!;
         Assert.True(read.EmailModule && read.Smtp.Ready);
         Assert.Equal(Password, WebUiSecret.Unprotect(read.Smtp.ProtectedPassword));
-        Assert.False(new AppSettings().EmailModule || new AppSettings().EmailAppUpdates || new AppSettings().Smtp.Ready);
-        foreach (var name in new[] { nameof(AppSettings.EmailModule), nameof(AppSettings.EmailAppUpdates), nameof(AppSettings.EmailAppUpdateSent), nameof(AppSettings.Smtp), nameof(AppSettings.SmtpPerInstance), nameof(AppSettings.EmailRecipients), nameof(AppSettings.EmailSubjectPrefix) })
+        Assert.False(new AppSettings().EmailModule || new AppSettings().EmailTriggers.Count > 0 || new AppSettings().Smtp.Ready);
+        foreach (var name in new[] { nameof(AppSettings.EmailModule), nameof(AppSettings.EmailTriggers), nameof(AppSettings.EmailAppUpdateSent), nameof(AppSettings.Smtp), nameof(AppSettings.SmtpPerInstance), nameof(AppSettings.EmailRecipients), nameof(AppSettings.EmailSubjectPrefix) })
             Assert.True(typeof(AppSettings).GetProperty(name)!.IsDefined(typeof(AppWideAttribute), false));
     }
 
@@ -282,6 +282,56 @@ public sealed class EmailTests : IDisposable
             seen.Add($"{keep.Invoke(window, null)} {window.ForAll} {window.ChangedShared == null} {string.Join(',', window.ChangedInstances.Select(c => $"{c.Instance}={c.Settings.Server}"))}");
         });
         Assert.Equal(["all.example.com", "all.example.com", "two.example.com", "False 0", "one.example.com", "True False True 0=one.example.com"], seen);
+    }
+
+    [Fact]
+    public void Without_instances_the_switch_can_still_be_used()
+    {
+        var seen = new List<string>();
+        OreTests.OnUiThread(() =>
+        {
+            using var window = new SmtpSetupWindow(new(), true, [], 0, [], SystemIcons.Application, (_, _, _) => Task.CompletedTask);
+            var forAll = (OreCheckBox)typeof(SmtpSetupWindow).GetField("_forAll", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(window)!;
+            var keep = typeof(SmtpSetupWindow).GetMethod("Keep", BindingFlags.NonPublic | BindingFlags.Instance)!;
+            seen.Add($"{forAll.Enabled} {forAll.Checked}");
+            forAll.Checked = false;
+            seen.Add($"{keep.Invoke(window, null)} {window.ForAll} {window.ChangedShared == null}");
+        });
+        Assert.Equal(["True True", "True False True"], seen);
+    }
+
+    [Fact]
+    public void Every_trigger_has_a_switch_and_starts_as_chosen()
+    {
+        var changed = new List<string>();
+        var texts = new List<string>();
+        OreTests.OnUiThread(() =>
+        {
+            using var window = new SendTriggersWindow(what => what == DiscordEvent.Crash, (what, on) => changed.Add($"{what} {on}"), SystemIcons.Application);
+            IEnumerable<Control> All(Control c) => c.Controls.Cast<Control>().SelectMany(x => All(x).Prepend(x));
+            var boxes = All(window).OfType<OreCheckBox>().ToList();
+            texts.AddRange(boxes.Where(b => b.Checked).Select(b => b.Text).Prepend($"{boxes.Count}"));
+            foreach (var box in boxes.Where(b => b.Text is "Server crashes" or "Backup failed")) box.Checked = !box.Checked;
+        });
+        Assert.Equal(["12", "Server crashes"], texts);
+        Assert.Equal(["Crash False", "BackupFailed True"], changed);
+    }
+
+    [Fact]
+    public void Queued_emails_go_in_order_and_one_that_fails_does_not_stop_the_rest()
+    {
+        var (sent, done) = (new List<string>(), new List<bool>());
+        using var log = new AppLog(_folder);
+        var queue = new EmailQueue(log, async (_, _, _, subject, _) =>
+        {
+            await Task.Delay(subject == "1" ? 50 : 1);
+            if (subject == "2") throw new IOException("no");
+            sent.Add(subject);
+        });
+        foreach (var subject in new[] { "1", "2", "3" }) queue.Add("an email", new(), [], subject, "", done.Add);
+        queue.Finish(TimeSpan.FromSeconds(10));
+        Assert.Equal(["1", "3"], sent);
+        Assert.Equal([true, false, true], done);
     }
 
     [Fact]

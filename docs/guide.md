@@ -3,7 +3,7 @@
 What each page does, and what is good to know. To install BDS Manager, see the [README](../README.md#installing). The servers, players and addresses in the pictures are made up.
 
 - [Getting started](#getting-started)
-- [Server](#server): [instances](#instances), [updates](#server-updates), [restarts](#restart-and-recovery), [Discord](#discord), [settings](#server-settings)
+- [Server](#server): [instances](#instances), [updates](#server-updates), [restarts](#restart-and-recovery), [Discord](#discord), [email](#email), [settings](#server-settings)
 - [Console](#console)
 - [Worlds](#worlds)
 - [Game Rules](#game-rules)
@@ -75,6 +75,17 @@ BDS Manager can post to two Discord channels for each instance: a public one for
 3. Click **Set Up Discord Integration…** for the channel, paste the URL and click **Save and Send Test Message**.
 
 Treat the URL like a password: anyone who has it can post in the channel. BDS Manager keeps it encrypted. Player names are only posted if you switch that on.
+
+### Email
+
+BDS Manager can send an email when something happens, through your own mail server.
+
+1. On the Server page, open **Email Notification Configuration** and switch on **Enable Email Notifications**.
+2. Click **SMTP Setup**, fill in your mail server and click **Test Settings**. Turn off **Apply to all instances** to give an instance its own mail server.
+3. Under **Deliver to**, type the addresses, separated by commas or Enter. The **Subject prefix** starts every subject.
+4. Click **Send Triggers** and switch on what you want to hear about. Everything is off at first.
+
+The password is kept encrypted. Every email, and every error, is noted in `Data\logs\BDS-Manager logs`.
 
 ### Server settings
 

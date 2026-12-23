@@ -122,7 +122,7 @@ public sealed partial class MainForm
     {
         if (_webSetup is not { } window) return;
         window.Begin(WebUiSetupStage.Account);
-        try { _webUsers.Add(plan.Name, plan.Password, DateTime.UtcNow); }
+        try { _webUsers.Add(plan.Name, plan.Password, DateTime.UtcNow, email: plan.Email); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
         {
             _appLog.Error($"Web UI: the main account could not be made: {ex.Message}");

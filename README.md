@@ -18,7 +18,7 @@
 - **Live console** with suggestions, coloured messages and announcements.
 - **Restarts** after a crash and every day at a set time, with a warning in the chat.
 - **Network help.** Ports, Windows Firewall rules, and what to forward on your router.
-- **Discord messages** when servers start, stop or crash and when players join.
+- **Discord messages and emails** when servers start, stop or crash, a backup fails or an update is out.
 - **Metrics and logs.** Processor, memory and storage use, and who played when.
 
 It comes in English, German, French, Spanish, Arabic and Chinese (Simplified and Traditional), with six themes.

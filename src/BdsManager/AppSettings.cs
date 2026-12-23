@@ -48,7 +48,7 @@ public sealed class AppSettings
         public bool DiscordModule;
         public string? DiscordAppUpdatePosted;
         public bool EmailModule;
-        public bool EmailAppUpdates;
+        public List<string> EmailTriggers = [];
         public string? EmailAppUpdateSent;
         public SmtpSettings? Smtp;
         public bool SmtpPerInstance;
@@ -369,9 +369,9 @@ public sealed class AppSettings
     [AppWide]
     public bool EmailModule { get => _wide.EmailModule; set => _wide.EmailModule = value; }
 
-    /// <summary>"Email notification for BDS Manager Updates".</summary>
+    /// <summary>What emails are sent about: names of <see cref="DiscordEvent"/>. Nothing until it is chosen.</summary>
     [AppWide]
-    public bool EmailAppUpdates { get => _wide.EmailAppUpdates; set => _wide.EmailAppUpdates = value; }
+    public List<string> EmailTriggers { get => _wide.EmailTriggers; set => _wide.EmailTriggers = value ?? []; }
 
     /// <summary>The version of BDS Manager last emailed about as available, so each is mentioned once.</summary>
     [AppWide]
@@ -387,6 +387,9 @@ public sealed class AppSettings
 
     /// <summary>The mail server of this instance, used while <see cref="SmtpPerInstance"/> is on; null for the one for all instances.</summary>
     public SmtpSettings? OwnSmtp { get; set; }
+
+    /// <summary>The version of the Bedrock server last emailed about as available for this instance, so each is mentioned once.</summary>
+    public string? EmailServerUpdateSent { get; set; }
 
     /// <summary>The addresses the emails go to; empty for the sender's own.</summary>
     [AppWide]

@@ -7,6 +7,7 @@ public sealed partial class MainForm
 {
     private const int MaxDiscordAddressLength = 400;
     private static readonly TimeSpan DiscordExitWait = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan EmailExitWait = TimeSpan.FromSeconds(20); // a mail server can take more than 5 seconds for one email
 
     /// <summary>The part of the section for one of the two channels of the instance.</summary>
     private sealed class DiscordPanel(bool isPrivate)
@@ -350,37 +351,47 @@ public sealed partial class MainForm
     private List<string> DiscordChannels(DiscordEvent what) =>
         _main.DiscordModule ? [.. AllInstances.SelectMany(i => DiscordOf(i).Addresses(what)).Distinct()] : [];
 
-    private string DiscordWorld() => DiscordWebhook.Bold(RunningWorldName() ?? ActiveWorldName() ?? _settings.CurrentInstance?.Name ?? "");
+    /// <summary>Says something about the instance at hand on Discord, with the name in bold, and in an email.</summary>
+    private void Tell(DiscordEvent what, string icon, string name, Func<string, string> text)
+    {
+        PostOnDiscord(what, icon + " " + text(DiscordWebhook.Bold(name)));
+        EmailAbout(what, text(name));
+    }
+
+    /// <summary>The same about BDS Manager itself: once in each channel, however many instances post there.</summary>
+    private void TellAboutApp(DiscordEvent what, string icon, string text)
+    {
+        foreach (var address in DiscordChannels(what)) _discord.Post(address, icon + " " + text);
+        EmailAbout(what, text, aboutApp: true);
+    }
+
+    private string WorldToTell() => RunningWorldName() ?? ActiveWorldName() ?? _settings.CurrentInstance?.Name ?? "";
 
     private void DiscordServerOnline()
     {
         if (_runningOnce) return;
-        var world = DiscordWorld();
-        _discordOnline = world;
+        _discordOnline = WorldToTell();
         _discordBackSoon = false;
-        PostOnDiscord(DiscordEvent.Online, "🟢 " +
-            (_settings.InstalledVersion is { } version ? T($"{world} is online (version {version}).") : T($"{world} is online.")));
+        Tell(DiscordEvent.Online, "🟢", _discordOnline,
+            world => _settings.InstalledVersion is { } version ? T($"{world} is online (version {version}).") : T($"{world} is online."));
     }
 
     /// <summary>The server is about to be stopped and started again, by itself. This takes the place of "offline".</summary>
     private void DiscordBackSoon(bool update)
     {
-        if (_discordOnline is not { } world) return;
+        if (_discordOnline is not { } name) return;
         _discordBackSoon = true;
-        PostOnDiscord(DiscordEvent.Offline, "🔄 " +
-            (update ? T($"{world} is being updated and will be back soon.") : T($"{world} is restarting and will be back soon.")));
+        Tell(DiscordEvent.Offline, "🔄", name,
+            world => update ? T($"{world} is being updated and will be back soon.") : T($"{world} is restarting and will be back soon."));
     }
 
-    private void DiscordRestartWarning(int minutes)
-    {
-        var world = DiscordWorld();
-        PostOnDiscord(DiscordEvent.RestartWarning, "⏰ " +
-            (minutes == 1 ? T($"{world} restarts in 1 minute.") : T($"{world} restarts in {minutes} minutes.")));
-    }
+    private void DiscordRestartWarning(int minutes) =>
+        Tell(DiscordEvent.RestartWarning, "⏰", WorldToTell(),
+            world => minutes == 1 ? T($"{world} restarts in 1 minute.") : T($"{world} restarts in {minutes} minutes."));
 
     private void DiscordServerStopped()
     {
-        if (_discordOnline is { } world && !_discordBackSoon) PostOnDiscord(DiscordEvent.Offline, "⚪ " + T($"{world} is offline."));
+        if (_discordOnline is { } name && !_discordBackSoon) Tell(DiscordEvent.Offline, "⚪", name, world => T($"{world} is offline."));
         _discordOnline = null;
         _discordBackSoon = false;
     }
@@ -389,19 +400,22 @@ public sealed partial class MainForm
     private void DiscordServerCrashed(int? attempt)
     {
         var known = _discordOnline;
-        var world = known ?? DiscordWorld();
+        var name = known ?? WorldToTell();
         _discordOnline = null; // no "offline" after this
         _discordBackSoon = false;
         var most = CrashRestarts.MaxPerHour;
+        string Crashed(string world) => attempt != null
+            ? T($"{world} stopped unexpectedly and is being started again (attempt {attempt} of {most}).")
+            : T($"{world} stopped unexpectedly and stays stopped.");
+        string Away(string world) => attempt != null ? T($"{world} is restarting and will be back soon.") : T($"{world} is offline.");
+        var bold = DiscordWebhook.Bold(name);
         var told = DiscordAddresses(DiscordEvent.Crash);
-        foreach (var address in told)
-            PostTo(address, "🔴 " + (attempt != null
-                ? T($"{world} stopped unexpectedly and is being started again (attempt {attempt} of {most}).")
-                : T($"{world} stopped unexpectedly and stays stopped.")));
+        foreach (var address in told) PostTo(address, "🔴 " + Crashed(bold));
+        if (EmailWanted(DiscordEvent.Crash)) EmailAbout(DiscordEvent.Crash, Crashed(name));
         // A channel without crashes, such as the public one, still hears that the server is away, if it was told it was online.
         if (known == null) return;
-        foreach (var address in DiscordAddresses(DiscordEvent.Offline).Except(told))
-            PostTo(address, attempt != null ? "🔄 " + T($"{world} is restarting and will be back soon.") : "⚪ " + T($"{world} is offline."));
+        foreach (var address in DiscordAddresses(DiscordEvent.Offline).Except(told)) PostTo(address, (attempt != null ? "🔄 " : "⚪ ") + Away(bold));
+        if (!EmailWanted(DiscordEvent.Crash)) EmailAbout(DiscordEvent.Offline, Away(name));
     }
 
     /// <summary>True if this player hasn't been on any world of this instance before, as far as BDS Manager knows. Ask before the visit is noted.</summary>
@@ -426,21 +440,16 @@ public sealed partial class MainForm
         foreach (var address in DiscordAddresses(DiscordEvent.Joined).Except(first)) PostTo(address, "➡️ " + T($"{player} joined ({count} online)."));
     }
 
-    private void DiscordBackupSaved(string world)
-    {
-        var name = DiscordWebhook.Bold(world);
-        PostOnDiscord(DiscordEvent.BackupSucceeded, "💾 " + T($"The backup of {name} was saved."));
-    }
+    private void DiscordBackupSaved(string saved) =>
+        Tell(DiscordEvent.BackupSucceeded, "💾", saved, name => T($"The backup of {name} was saved."));
 
     /// <summary>Without the reason, which may name folders of this PC.</summary>
-    private void DiscordBackupFailed(string world)
-    {
-        var name = DiscordWebhook.Bold(world);
-        PostOnDiscord(DiscordEvent.BackupFailed, "⚠️ " + T($"The backup of {name} failed. The Logs page of BDS Manager shows why."));
-    }
+    private void DiscordBackupFailed(string failed) =>
+        Tell(DiscordEvent.BackupFailed, "⚠️", failed, name => T($"The backup of {name} failed. The Logs page of BDS Manager shows why."));
 
     private void DiscordUpdateFound(ServerRelease release)
     {
+        EmailServerUpdateFound(release);
         var own = _settings.Discord;
         if (own.UpdatePosted == release.DisplayText || DiscordAddresses(DiscordEvent.ServerUpdate).Count == 0) return;
         own.UpdatePosted = release.DisplayText;
@@ -452,7 +461,9 @@ public sealed partial class MainForm
     private void DiscordUpdated(ServerRelease release)
     {
         var version = release.DisplayText;
-        PostOnDiscord(DiscordEvent.ServerUpdate, "✅ " + T($"The server was updated to version {version}."));
+        var text = T($"The server was updated to version {version}.");
+        PostOnDiscord(DiscordEvent.ServerUpdate, "✅ " + text);
+        EmailAbout(DiscordEvent.ServerUpdate, text);
     }
 
     /// <summary>About BDS Manager itself: once in each channel, however many instances post there.</summary>
@@ -468,15 +479,14 @@ public sealed partial class MainForm
     private void DiscordAppUpdated()
     {
         var version = AppUpdate.Current;
-        foreach (var address in DiscordChannels(DiscordEvent.AppUpdateSucceeded)) _discord.Post(address, "✅ " + T($"BDS Manager was updated to version {version}."));
+        TellAboutApp(DiscordEvent.AppUpdateSucceeded, "✅", T($"BDS Manager was updated to version {version}."));
     }
 
     /// <summary>Without the reason, which may name folders of this PC.</summary>
     private void DiscordAppUpdateFailed(AppRelease release)
     {
         var (version, installed) = (release.Text, AppUpdate.Current);
-        foreach (var address in DiscordChannels(DiscordEvent.AppUpdateFailed))
-            _discord.Post(address, "⚠️ " + T($"BDS Manager could not be updated to version {version}. It still runs version {installed}."));
+        TellAboutApp(DiscordEvent.AppUpdateFailed, "⚠️", T($"BDS Manager could not be updated to version {version}. It still runs version {installed}."));
     }
 
     // ───────────────────────────── Announcements ─────────────────────────────
@@ -487,9 +497,11 @@ public sealed partial class MainForm
     /// </summary>
     private void DiscordConsoleCommand(string command)
     {
-        if (!_main.ConsoleToDiscord || DiscordWebhook.Announcement(command) is not { } text) return;
+        if (DiscordWebhook.Announcement(command) is not { } text) return;
         // A title is marked, as it is not in the chat of the game.
         if (command.TrimStart().TrimStart('/').StartsWith("title ", StringComparison.OrdinalIgnoreCase)) text = "[TITLE] " + text;
+        EmailAbout(DiscordEvent.Say, text); // whether or not it goes to Discord
+        if (!_main.ConsoleToDiscord) return;
         var colour = ConsoleInput.Runs(command).FirstOrDefault(r => r.Colour != null).Colour;
         foreach (var address in DiscordAddresses(DiscordEvent.Say))
         {
@@ -498,21 +510,22 @@ public sealed partial class MainForm
         }
     }
 
-    /// <summary>BDS Manager is closing: posts what is still to be said, for a few seconds at most.</summary>
     /// <summary>
-    /// Before quitting, while the window can still move: says on Discord that the servers are offline and waits, off the
+    /// Before quitting, while the window can still move: says on Discord and by email that the servers are offline and waits, off the
     /// window's own thread, until that is sent. Left to <see cref="FinishDiscord"/>, the window stood still for as long.
     /// </summary>
     private async Task SendLastDiscordAsync()
     {
         foreach (var run in _runs.Values) For(run, DiscordServerStopped);
-        await Task.Run(() => _discord.Finish(DiscordExitWait));
+        await Task.WhenAll(Task.Run(() => _discord.Finish(DiscordExitWait)), Task.Run(() => _emails.Finish(EmailExitWait)));
     }
 
+    /// <summary>BDS Manager is closing: sends what is still to be said, for a few seconds at most.</summary>
     private void FinishDiscord()
     {
         foreach (var run in _runs.Values) For(run, DiscordServerStopped); // if the window closes before the end of the server was noticed
         _discord.Finish(DiscordExitWait);
+        _emails.Finish(DiscordExitWait);
         _discord.Dispose();
     }
 }

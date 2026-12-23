@@ -353,7 +353,7 @@ public sealed partial class MainForm
         if (https.TokenExpiresSoon(now) && https.TokenWarnedFor != https.TokenExpiresUtc)
         {
             _appLog.Warning($"Web UI: the Cloudflare token expires on {https.TokenExpiresUtc:u}. Make a new one and use Change Setup…, or renewals stop.");
-            foreach (var address in DiscordChannels(DiscordEvent.WebUiProblem)) _discord.Post(address, "⚠️ " + TokenWarningText(https, refused: false));
+            TellAboutApp(DiscordEvent.WebUiProblem, "⚠️", TokenWarningText(https, refused: false));
             https.TokenWarnedFor = https.TokenExpiresUtc;
             SaveSettings();
         }
@@ -460,14 +460,14 @@ public sealed partial class MainForm
         }
     }
 
-    /// <summary>Logged and shown; posted on Discord once, until it works again.</summary>
+    /// <summary>Logged and shown; told on Discord and by email once, until it works again.</summary>
     private void WebHttpsFailed(WebHttps https, string problem, string discordText, bool aboutAddress = false)
     {
         _appLog.Warning("Web UI: " + problem);
         (https.Problem, https.ProblemUtc, https.ProblemIsAddress) = (problem, DateTime.UtcNow, aboutAddress);
         if (!https.ProblemPosted)
         {
-            foreach (var address in DiscordChannels(DiscordEvent.WebUiProblem)) _discord.Post(address, "⚠️ " + discordText);
+            TellAboutApp(DiscordEvent.WebUiProblem, "⚠️", discordText);
             https.ProblemPosted = true;
         }
         SaveSettings();

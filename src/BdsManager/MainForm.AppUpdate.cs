@@ -155,8 +155,7 @@ public sealed partial class MainForm
             if (_appUpdate != null)
             {
                 DiscordAppUpdateFound(_appUpdate);
-                var found = _appUpdate;
-                _ = ForAsync(null, () => EmailAppUpdateFoundAsync(found));
+                EmailAppUpdateFound(_appUpdate);
             }
         }
         catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or InvalidDataException or IOException)

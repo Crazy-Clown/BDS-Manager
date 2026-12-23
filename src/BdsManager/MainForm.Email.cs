@@ -1,14 +1,15 @@
+using System.Globalization;
+
 namespace BdsManager;
 
 // "Email Notification Configuration" on the Server page: emails about what happens, through the user's own mail server.
-// So far there is one: a new version of BDS Manager, switched on in the Bedrock Server Updater panel. What is done and what
-// goes wrong is written in the log of BDS Manager (Data\logs\BDS-Manager logs).
+// They go out at the same moments as the messages on Discord (MainForm.Discord.cs), for what is switched on behind Send
+// Triggers. What is done and what goes wrong is written in the log of BDS Manager (Data\logs\BDS-Manager logs).
 public sealed partial class MainForm
 {
-    private const int EmailChoiceCount = 8;
-
     private readonly OreCheckBox _emailOnBox = KeepRunningSwitch(T("Enable Email Notifications"));
     private readonly OreButton _smtpButton = new() { Text = T("SMTP Setup"), AutoSize = true, Margin = new Padding(16, 3, 3, 3) };
+    private readonly OreButton _triggersButton = new() { Text = T("Send Triggers"), AutoSize = true, Margin = new Padding(8, 3, 3, 3) };
     private readonly OreCheckBox _emailAppUpdatesBox = KeepRunningSwitch(T("Email notification for BDS Manager Updates"));
     private OreSection? _emailSection;
     private TableLayoutPanel? _emailBody;
@@ -21,13 +22,15 @@ public sealed partial class MainForm
     private readonly OreTextBox _emailPrefixBox = new() { Width = 460, MinimumSize = new Size(460, 34), /* laid out while hidden, it would shrink */ MaxLength = 60, AccessibleName = T("Subject prefix") };
     private readonly Label _emailSubjectExample = new() { AutoSize = true, UseMnemonic = false, ForeColor = Ore.Muted, Margin = new Padding(4, 2, 3, 6) };
     private readonly System.Windows.Forms.Timer _emailTyped = new() { Interval = 1000 };
-    private bool _emailSending;
+    private readonly HashSet<string> _emailsPending = []; // the versions an email is on its way about
+    private EmailQueue? _emailQueue;
+    private EmailQueue _emails => _emailQueue ??= new(_appLog);
 
     private OreSection BuildEmailGroup()
     {
         var all = Grid(1);
         all.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        all.Controls.Add(Row(_emailOnBox, _smtpButton));
+        all.Controls.Add(Row(_emailOnBox, _smtpButton, _triggersButton));
 
         // Shown while the module is on.
         var body = _emailBody = Grid(1);
@@ -53,12 +56,6 @@ public sealed partial class MainForm
         _emailPrefixBox.Text = _main.EmailSubjectPrefix;
         ShowEmailSubject();
 
-        // Placeholders: these switches do nothing yet and aren't saved.
-        var choices = Grid(4);
-        for (var i = 0; i < 4; i++) choices.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 25));
-        choices.Margin = new Padding(0, 8, 0, 0);
-        for (var i = 0; i < EmailChoiceCount; i++) choices.Controls.Add(Row(KeepRunningSwitch(T($"Dummy option {i + 1}"))), i % 4, i / 4);
-        body.Controls.Add(choices);
         all.Controls.Add(body);
 
         _emailSection = Group(T("Email Notification Configuration"), all);
@@ -73,6 +70,7 @@ public sealed partial class MainForm
             box.Leave += (_, _) => For(null, () => SaveEmailTexts(left: true));
         }
         _smtpButton.Click += (_, _) => For(null, SetUpSmtp);
+        _triggersButton.Click += (_, _) => For(null, ShowTriggers);
         return _emailSection;
     }
 
@@ -98,7 +96,7 @@ public sealed partial class MainForm
     private void ShowEmail()
     {
         _emailOnBox.Checked = _emailBody!.Visible = _main.EmailModule;
-        _emailAppUpdatesBox.Checked = _main.EmailAppUpdates;
+        _emailAppUpdatesBox.Checked = EmailTrigger(DiscordEvent.AppUpdateAvailable);
         _emailSection!.SetSummary(_main.EmailModule ? "" : T("Off"), Ore.Muted);
     }
 
@@ -114,12 +112,27 @@ public sealed partial class MainForm
     /// <summary>"Email notification for BDS Manager Updates". It needs the module and a mail server, so says so if they aren't there yet.</summary>
     private void SwitchEmailAppUpdates(bool on)
     {
-        if (_main.EmailAppUpdates == on) return;
-        _main.EmailAppUpdates = on;
-        SaveSettings();
-        _appLog.Info($"SMTP: emails about new versions of BDS Manager were turned {(on ? "on" : "off")}");
+        if (EmailTrigger(DiscordEvent.AppUpdateAvailable) == on) return;
+        SwitchTrigger(DiscordEvent.AppUpdateAvailable, on);
         if (on && !(_main.EmailModule && SmtpForApp.Ready))
             Prompt.Message(this, T("Emails are sent once Email Notification Configuration, further down on this page, is on and its SMTP Setup is filled in."), TaskDialogIcon.Information);
+    }
+
+    private bool EmailTrigger(DiscordEvent what) => _main.EmailTriggers.Contains(what.ToString());
+
+    private void SwitchTrigger(DiscordEvent what, bool on)
+    {
+        if (EmailTrigger(what) == on) return;
+        _main.EmailTriggers = on ? [.. _main.EmailTriggers, what.ToString()] : [.. _main.EmailTriggers.Where(t => t != what.ToString())];
+        SaveSettings();
+        _appLog.Info($"SMTP: the trigger {what} was turned {(on ? "on" : "off")}");
+        ShowEmail(); // one of them has a switch in the Bedrock Server Updater panel too
+    }
+
+    private void ShowTriggers()
+    {
+        using var window = new SendTriggersWindow(EmailTrigger, (what, on) => For(null, () => SwitchTrigger(what, on)), _appIcon);
+        window.ShowDialog(this);
     }
 
     private void SetUpSmtp()
@@ -167,27 +180,56 @@ public sealed partial class MainForm
         }
     }
 
-    /// <summary>One email for each new version of BDS Manager. One that couldn't be sent is tried again at the next check.</summary>
-    private async Task EmailAppUpdateFoundAsync(AppRelease release)
+    private bool EmailWanted(DiscordEvent what) => _main.EmailModule && EmailTrigger(what);
+
+    /// <summary>Sends an email about something that happened with the instance at hand, or with BDS Manager itself, if that is wanted.</summary>
+    /// <param name="subject">The event, for the subject; its name and that of the instance if null.</param>
+    /// <param name="done">Called afterwards on the window's thread, with whether it was sent.</param>
+    /// <returns>False if no email is sent.</returns>
+    private bool EmailAbout(DiscordEvent what, string text, string? subject = null, bool aboutApp = false, Action<bool>? done = null)
     {
-        if (_emailSending || !_main.EmailAppUpdates || _main.EmailAppUpdateSent == release.Text) return;
-        var smtp = SmtpForApp;
-        if (!_main.EmailModule || !smtp.Ready)
+        if (!EmailWanted(what)) return false;
+        var instance = aboutApp ? null : Here.Instance;
+        var smtp = aboutApp ? SmtpForApp : _main.SmtpPerInstance && _settings.OwnSmtp is { Ready: true } own ? own : _main.Smtp;
+        if (!smtp.Ready)
         {
-            _appLog.Warning($"SMTP: no email about BDS Manager {release.Text}: {(_main.EmailModule ? "SMTP Setup isn't filled in" : "email notifications are off")}");
-            return;
+            _appLog.Warning($"SMTP: the trigger {what} sent no email: SMTP Setup isn't filled in");
+            return false;
         }
-        _emailSending = true;
-        try
-        {
-            var (version, installed) = (release.Text, AppUpdate.Current);
-            await EmailSender.SendAsync($"the email about BDS Manager {version}", smtp, _main.EmailRecipients,
-                EmailSender.Subject(_main.EmailSubjectPrefix, T($"BDS Manager update available: {version}")),
-                T($"BDS Manager {version} is available (installed: {installed}).") + $"\n\n{release.Page.AbsoluteUri}", _appLog);
-            _main.EmailAppUpdateSent = version;
-            SaveSettings();
-        }
-        catch (Exception ex) when (EmailSender.IsFailure(ex)) { } // it is in the log
-        finally { _emailSending = false; }
+        subject ??= DiscordEventName(what) + (instance != null ? $": {instance.Name}" : "");
+        var body = text + "\n\n" + (instance != null ? $"{T("Instance:")} {instance.Name}\n" : "") + DateTime.Now.ToString("g", CultureInfo.CurrentCulture);
+        _emails.Add($"the {what} email", smtp, [.. _main.EmailRecipients], EmailSender.Subject(_main.EmailSubjectPrefix, subject), body,
+            done == null ? null : sent => RunOnUi(() => done(sent)));
+        return true;
+    }
+
+    /// <summary>One email for each new version of BDS Manager. One that couldn't be sent is tried again at the next check.</summary>
+    private void EmailAppUpdateFound(AppRelease release)
+    {
+        var (version, installed) = (release.Text, AppUpdate.Current);
+        if (_main.EmailAppUpdateSent == version || !_emailsPending.Add(version)) return;
+        if (!EmailAbout(DiscordEvent.AppUpdateAvailable, T($"BDS Manager {version} is available (installed: {installed}).") + $"\n{release.Page.AbsoluteUri}",
+            T($"BDS Manager update available: {version}"), aboutApp: true, done: sent => For(null, () =>
+            {
+                _emailsPending.Remove(version);
+                if (!sent) return;
+                _main.EmailAppUpdateSent = version;
+                SaveSettings();
+            }))) _emailsPending.Remove(version);
+    }
+
+    /// <summary>The same for each new version of the Bedrock server, for the instance at hand.</summary>
+    private void EmailServerUpdateFound(ServerRelease release)
+    {
+        var (run, version, installed) = (Here, release.DisplayText, InstalledText);
+        var key = $"{run.Instance?.Name}|{version}";
+        if (_settings.EmailServerUpdateSent == version || !_emailsPending.Add(key)) return;
+        if (!EmailAbout(DiscordEvent.ServerUpdate, T($"Version {version} of the Bedrock server is available (installed: {installed})."), done: sent => For(run, () =>
+            {
+                _emailsPending.Remove(key);
+                if (!sent) return;
+                _settings.EmailServerUpdateSent = version;
+                SaveSettings();
+            }))) _emailsPending.Remove(key);
     }
 }

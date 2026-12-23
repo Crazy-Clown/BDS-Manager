@@ -87,8 +87,8 @@ internal sealed class SmtpSetupWindow : OreForm
         AutoSize = true;
         AutoSizeMode = AutoSizeMode.GrowAndShrink;
 
-        _forAll.Checked = forAll || instances.Count == 0;
-        _forAll.Enabled = instances.Count > 0;
+        _forAll.Checked = forAll;
+        if (instances.Count == 0) _inherits.Text = T("There are no instances yet. New ones use these settings until you give them their own here.");
         _instance = new()
         {
             DropDownStyle = ComboBoxStyle.DropDownList, Width = BoxWidth, MinimumSize = new Size(BoxWidth, 0), AccessibleName = T("Instance the SMTP settings apply to"),
@@ -178,7 +178,7 @@ internal sealed class SmtpSetupWindow : OreForm
     /// <summary>Shows the settings for all instances or those of the instance chosen.</summary>
     private void Display()
     {
-        _shown = _forAll.Checked ? ForAllKey : _instance.SelectedIndex;
+        _shown = _forAll.Checked || _instances.Count == 0 ? ForAllKey : _instance.SelectedIndex;
         var shared = _changed.GetValueOrDefault(ForAllKey) ?? _shared;
         var own = _changed.GetValueOrDefault(_shown) ?? (_shown == ForAllKey ? shared : _instances[_shown].Own);
         var settings = own ?? shared;
@@ -194,7 +194,7 @@ internal sealed class SmtpSetupWindow : OreForm
         _senderEmail.Text = settings.SenderEmail;
         _loading = false;
         _instanceLabel.Visible = _instance.Visible = _shown != ForAllKey;
-        _inherits.Visible = own == null;
+        _inherits.Visible = own == null || (_instances.Count == 0 && !_forAll.Checked);
         EnableAccount();
         _passed = false;
         _test.Enabled = true;
@@ -208,7 +208,7 @@ internal sealed class SmtpSetupWindow : OreForm
     private bool Keep()
     {
         Remember();
-        if (_forAll.Checked && !Check()) return false;
+        if ((_forAll.Checked || (_instances.Count == 0 && _changed.ContainsKey(ForAllKey))) && !Check()) return false;
         foreach (var (key, settings) in _changed.OrderBy(c => c.Key).ToList())
         {
             if (Problem(settings) is not { } problem) continue;
@@ -229,7 +229,7 @@ internal sealed class SmtpSetupWindow : OreForm
     {
         if (_testing || _loading) return; // the boxes are greyed out during a test
         _dirty = true;
-        _inherits.Visible = false;
+        if (_shown != ForAllKey) _inherits.Visible = false;
         _passed = false;
         _test.Enabled = true;
         _result.Text = "";
@@ -295,7 +295,7 @@ internal sealed class SmtpSetupWindow : OreForm
         foreach (var control in new Control[] { _instance, _server, _port, _verify, _authenticate, _secure, _senderName, _senderEmail }) control.Enabled = !on;
         if (on) _username.Enabled = _password.Enabled = false;
         else EnableAccount();
-        _forAll.Enabled = !on && _instances.Count > 0;
+        _forAll.Enabled = !on;
         _test.Enabled = !on && !_passed;
     }
 
