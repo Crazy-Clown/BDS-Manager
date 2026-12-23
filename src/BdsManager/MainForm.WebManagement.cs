@@ -55,7 +55,9 @@ public sealed partial class MainForm
         _webUi.Crashed += code => RunOnUi(() => WebUiCrashed(code));
         WireWebBridge();
         ShowWebUi(T("Off"), Ore.Muted);
-        return _webTab = TabWith(T("Web Management"), OreIcons.Web, section, BuildWebHttpsGroup(), BuildWebUsersGroup());
+        _webTab = TabWith(T("Web Management"), OreIcons.Web, section, BuildWebHttpsGroup(), BuildWebUsersGroup());
+        FitWebUsers(_webTab);
+        return _webTab;
     }
 
     /// <summary>

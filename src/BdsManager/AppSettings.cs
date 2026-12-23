@@ -51,6 +51,7 @@ public sealed class AppSettings
         public bool EmailAppUpdates;
         public string? EmailAppUpdateSent;
         public SmtpSettings? Smtp;
+        public bool SmtpPerInstance;
         public List<string> EmailRecipients = [];
         public string EmailSubjectPrefix = EmailSender.DefaultSubjectPrefix;
     }
@@ -376,9 +377,16 @@ public sealed class AppSettings
     [AppWide]
     public string? EmailAppUpdateSent { get => _wide.EmailAppUpdateSent; set => _wide.EmailAppUpdateSent = value; }
 
-    /// <summary>The mail server emails are sent through.</summary>
+    /// <summary>The mail server emails are sent through: the one for all instances.</summary>
     [AppWide]
     public SmtpSettings Smtp { get => _wide.Smtp ??= new(); set => _wide.Smtp = value; }
+
+    /// <summary>Whether each instance can have a mail server of its own (<see cref="OwnSmtp"/>) in place of <see cref="Smtp"/>.</summary>
+    [AppWide]
+    public bool SmtpPerInstance { get => _wide.SmtpPerInstance; set => _wide.SmtpPerInstance = value; }
+
+    /// <summary>The mail server of this instance, used while <see cref="SmtpPerInstance"/> is on; null for the one for all instances.</summary>
+    public SmtpSettings? OwnSmtp { get; set; }
 
     /// <summary>The addresses the emails go to; empty for the sender's own.</summary>
     [AppWide]

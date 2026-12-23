@@ -206,7 +206,7 @@ public sealed class EmailTests : IDisposable
         Assert.True(read.EmailModule && read.Smtp.Ready);
         Assert.Equal(Password, WebUiSecret.Unprotect(read.Smtp.ProtectedPassword));
         Assert.False(new AppSettings().EmailModule || new AppSettings().EmailAppUpdates || new AppSettings().Smtp.Ready);
-        foreach (var name in new[] { nameof(AppSettings.EmailModule), nameof(AppSettings.EmailAppUpdates), nameof(AppSettings.EmailAppUpdateSent), nameof(AppSettings.Smtp), nameof(AppSettings.EmailRecipients), nameof(AppSettings.EmailSubjectPrefix) })
+        foreach (var name in new[] { nameof(AppSettings.EmailModule), nameof(AppSettings.EmailAppUpdates), nameof(AppSettings.EmailAppUpdateSent), nameof(AppSettings.Smtp), nameof(AppSettings.SmtpPerInstance), nameof(AppSettings.EmailRecipients), nameof(AppSettings.EmailSubjectPrefix) })
             Assert.True(typeof(AppSettings).GetProperty(name)!.IsDefined(typeof(AppWideAttribute), false));
     }
 
@@ -228,7 +228,7 @@ public sealed class EmailTests : IDisposable
         OreTests.OnUiThread(() =>
         {
             Exception? answer = new SocketException(10061);
-            using var window = new SmtpSetupWindow(new() { Server = "smtp.example.com", Username = "me", SenderEmail = "me@example.com" }, [], SystemIcons.Application,
+            using var window = new SmtpSetupWindow(new() { Server = "smtp.example.com", Username = "me", SenderEmail = "me@example.com" }, true, [], 0, [], SystemIcons.Application,
                 (_, to, _) => { sentTo.Add(string.Join(',', to)); sent++; return answer == null ? Task.CompletedTask : Task.FromException(answer); },
                 first => { asked.Add(string.Join(',', first)); return typed; });
             T Part<T>(string name) => (T)typeof(SmtpSetupWindow).GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(window)!;
@@ -252,5 +252,43 @@ public sealed class EmailTests : IDisposable
         Assert.Equal(["me@example.com", "you@example.org", "you@example.org"], asked);
         Assert.Equal(["you@example.org", "other@example.org"], sentTo);
         Assert.Equal(2, sent);
+    }
+
+    /// <summary>What is typed for one instance is kept while another is shown, and only what was changed is saved.</summary>
+    [Fact]
+    public void Settings_apply_to_all_instances_or_to_each()
+    {
+        var seen = new List<string>();
+        OreTests.OnUiThread(() =>
+        {
+            SmtpSettings Of(string server) => new() { Server = server, Username = "me", SenderEmail = "me@example.com" };
+            using var window = new SmtpSetupWindow(Of("all.example.com"), true, [new("One", Color.Red, null), new("Two", Color.Blue, Of("two.example.com")), new("Three", Color.Green, null)], 0, [], SystemIcons.Application, (_, _, _) => Task.CompletedTask);
+            T Part<T>(string name) => (T)typeof(SmtpSetupWindow).GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(window)!;
+            var keep = typeof(SmtpSetupWindow).GetMethod("Keep", BindingFlags.NonPublic | BindingFlags.Instance)!;
+            var (forAll, choice, server) = (Part<OreCheckBox>("_forAll"), Part<OreComboBox>("_instance"), Part<OreTextBox>("_server"));
+            seen.Add(server.Text);
+            forAll.Checked = false;
+            seen.Add(server.Text); // One has none of its own: that of all
+            choice.SelectedIndex = 1;
+            seen.Add(server.Text);
+            choice.SelectedIndex = 0;
+            server.Text = "";
+            choice.SelectedIndex = 2;
+            seen.Add($"{keep.Invoke(window, null)} {choice.SelectedIndex}"); // One can't be saved so, and is shown again
+            server.Text = "one.example.com";
+            choice.SelectedIndex = 1;
+            choice.SelectedIndex = 0;
+            seen.Add(server.Text);
+            seen.Add($"{keep.Invoke(window, null)} {window.ForAll} {window.ChangedShared == null} {string.Join(',', window.ChangedInstances.Select(c => $"{c.Instance}={c.Settings.Server}"))}");
+        });
+        Assert.Equal(["all.example.com", "all.example.com", "two.example.com", "False 0", "one.example.com", "True False True 0=one.example.com"], seen);
+    }
+
+    [Fact]
+    public void An_instance_has_its_own_mail_server()
+    {
+        Assert.False(typeof(AppSettings).GetProperty(nameof(AppSettings.OwnSmtp))!.IsDefined(typeof(AppWideAttribute), false));
+        Assert.Null(new AppSettings().OwnSmtp);
+        Assert.False(new AppSettings().SmtpPerInstance);
     }
 }

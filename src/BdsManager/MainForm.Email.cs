@@ -118,26 +118,61 @@ public sealed partial class MainForm
         _main.EmailAppUpdates = on;
         SaveSettings();
         _appLog.Info($"SMTP: emails about new versions of BDS Manager were turned {(on ? "on" : "off")}");
-        if (on && !(_main.EmailModule && _main.Smtp.Ready))
+        if (on && !(_main.EmailModule && SmtpForApp.Ready))
             Prompt.Message(this, T("Emails are sent once Email Notification Configuration, further down on this page, is on and its SMTP Setup is filled in."), TaskDialogIcon.Information);
     }
 
     private void SetUpSmtp()
     {
         SaveEmailTexts(left: true); // the test starts with the addresses typed now
-        using var window = new SmtpSetupWindow(_main.Smtp, _main.EmailRecipients, _appIcon, (settings, to, cancel) =>
+        var instances = AllInstances;
+        var shown = AllInfo.Select(i => new SmtpInstance(i.Name, i.Colour, For(RunOf(i.Instance), () => _settings.OwnSmtp))).ToList();
+        using var window = new SmtpSetupWindow(_main.Smtp, !_main.SmtpPerInstance, shown, _main.CurrentInstance is { } open ? instances.IndexOf(open) : 0, _main.EmailRecipients, _appIcon, (settings, to, cancel) =>
             EmailSender.SendAsync("the test email", settings, to, SmtpSetupWindow.TestSubject, SmtpSetupWindow.TestBody, _appLog, cancel));
         if (window.ShowDialog(this) != DialogResult.OK) return;
-        _main.Smtp = window.Settings;
+        if (_main.SmtpPerInstance == window.ForAll)
+        {
+            _main.SmtpPerInstance = !window.ForAll;
+            _appLog.Info(window.ForAll ? "SMTP: the settings apply to all instances" : "SMTP: each instance can have its own settings");
+        }
+        if (window.ChangedShared is { } shared)
+        {
+            _main.Smtp = shared;
+            _appLog.Info($"SMTP: the settings for all instances were saved ({shared.Server}:{shared.Port})");
+        }
         SaveSettings();
-        _appLog.Info($"SMTP: the settings were saved ({_main.Smtp.Server}:{_main.Smtp.Port})");
+        foreach (var (index, own) in window.ChangedInstances)
+        {
+            if (!AllInstances.Contains(instances[index])) continue; // deleted meanwhile
+            For(RunOf(instances[index]), () =>
+            {
+                _settings.OwnSmtp = own;
+                SaveSettings();
+            });
+            _appLog.Info($"SMTP: the settings of an instance were saved ({own.Server}:{own.Port})");
+        }
+    }
+
+    /// <summary>
+    /// The mail server for emails about BDS Manager itself, which belong to no instance: the one for all instances. If only
+    /// instances have one, that of the open instance, else of the first that has one.
+    /// </summary>
+    private SmtpSettings SmtpForApp
+    {
+        get
+        {
+            if (_main.Smtp.Ready || !_main.SmtpPerInstance) return _main.Smtp;
+            var open = _main.CurrentInstance;
+            return AllInstances.OrderByDescending(i => i == open).Select(i => For(RunOf(i), () => _settings.OwnSmtp)).FirstOrDefault(s => s is { Ready: true }) ?? _main.Smtp;
+        }
     }
 
     /// <summary>One email for each new version of BDS Manager. One that couldn't be sent is tried again at the next check.</summary>
     private async Task EmailAppUpdateFoundAsync(AppRelease release)
     {
         if (_emailSending || !_main.EmailAppUpdates || _main.EmailAppUpdateSent == release.Text) return;
-        if (!_main.EmailModule || !_main.Smtp.Ready)
+        var smtp = SmtpForApp;
+        if (!_main.EmailModule || !smtp.Ready)
         {
             _appLog.Warning($"SMTP: no email about BDS Manager {release.Text}: {(_main.EmailModule ? "SMTP Setup isn't filled in" : "email notifications are off")}");
             return;
@@ -146,7 +181,7 @@ public sealed partial class MainForm
         try
         {
             var (version, installed) = (release.Text, AppUpdate.Current);
-            await EmailSender.SendAsync($"the email about BDS Manager {version}", _main.Smtp, _main.EmailRecipients,
+            await EmailSender.SendAsync($"the email about BDS Manager {version}", smtp, _main.EmailRecipients,
                 EmailSender.Subject(_main.EmailSubjectPrefix, T($"BDS Manager update available: {version}")),
                 T($"BDS Manager {version} is available (installed: {installed}).") + $"\n\n{release.Page.AbsoluteUri}", _appLog);
             _main.EmailAppUpdateSent = version;

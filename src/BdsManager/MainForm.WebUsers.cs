@@ -8,7 +8,9 @@ namespace BdsManager;
 public sealed partial class MainForm
 {
     private readonly WebUserStore _webUsers = new(WebUiHost.Folder);
-    private readonly OreListView _webUserList = new() { MultiSelect = true, Dock = DockStyle.Fill, MinimumSize = new Size(0, 140) };
+    private readonly OreListView _webUserList = new() { MultiSelect = true, Dock = DockStyle.Fill, MinimumSize = new Size(0, WebUsersMinHeight) };
+    private const int WebUsersMinHeight = 96, WebUsersHeight = 190;
+    private OreFrame? _webUserFrame;
     private readonly Label _webUserNote = new() { AutoSize = true, ForeColor = Ore.Muted, Margin = new Padding(3, 4, 3, 3), UseMnemonic = false };
     private readonly OreButton _addWebUserButton = new() { Text = T("Add User…"), AutoSize = true };
     private readonly OreButton _resetWebUserButton = new() { Text = T("Reset Password…"), AutoSize = true };
@@ -16,6 +18,31 @@ public sealed partial class MainForm
     private readonly ContextMenuStrip _webUserMenu = new();
     private readonly System.Windows.Forms.Timer _webUserTimer = new() { Interval = 1000 };
     private DateTime _webUsersShown = DateTime.MinValue, _webLogonsShown = DateTime.MinValue;
+
+    /// <summary>
+    /// Makes the list of accounts as high as there is room for under the rest of the page, so the page needs no scroll bar.
+    /// It has a scroll bar of its own when there are more accounts than fit.
+    /// </summary>
+    private void FitWebUsers(OrePage page)
+    {
+        var (stack, queued) = (page.Controls[0], false);
+        void Fit()
+        {
+            if (queued || !IsHandleCreated || !page.Visible) return;
+            queued = true;
+            BeginInvoke(() =>
+            {
+                queued = false;
+                if (IsDisposed || _webUserFrame is not { Visible: true } frame) return;
+                var room = page.ClientSize.Height - page.Padding.Vertical - (stack.Height - frame.Height);
+                var height = Math.Clamp(room, LogicalToDeviceUnits(WebUsersMinHeight), LogicalToDeviceUnits(WebUsersHeight));
+                if (frame.Height != height) frame.Height = height;
+            });
+        }
+        stack.SizeChanged += (_, _) => Fit();
+        page.SizeChanged += (_, _) => Fit();
+        page.VisibleChanged += (_, _) => Fit();
+    }
 
     private OreSection BuildWebUsersGroup()
     {
@@ -27,7 +54,7 @@ public sealed partial class MainForm
         _webUserList.Columns.Add(T("Last Logon"), 170);
         _webUserList.Columns.Add(T("Status"), 110);
         _webUserList.Columns.Add(T("Lockout Time Left"), 140);
-        var frame = new OreFrame(_webUserList) { Dock = DockStyle.Top, Height = LogicalToDeviceUnits(190) };
+        var frame = _webUserFrame = new OreFrame(_webUserList) { Dock = DockStyle.Top, Height = LogicalToDeviceUnits(WebUsersHeight) };
         grid.Controls.Add(frame);
         grid.Controls.Add(_webUserNote);
         var buttons = new TableLayoutPanel { Dock = DockStyle.Top, ColumnCount = 3, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Margin = new Padding(0, 2, 0, 0) };
