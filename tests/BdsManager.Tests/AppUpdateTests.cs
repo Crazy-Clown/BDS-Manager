@@ -102,5 +102,33 @@ public sealed class AppUpdateTests : IDisposable
     }
 
     [Fact]
+    public void Automatic_installs_are_off_and_wait_120_minutes_for_all_instances_alike()
+    {
+        var settings = new AppSettings();
+        Assert.False(settings.AutoInstallAppUpdates);
+        Assert.Equal(new DurationSetting(120, DurationUnit.Minutes), settings.AppUpdateQuietTime);
+        (settings.AutoInstallAppUpdates, settings.AppUpdateQuietTime) = (true, new(3, DurationUnit.Days));
+        var read = System.Text.Json.JsonSerializer.Deserialize<AppSettings>(System.Text.Json.JsonSerializer.Serialize(settings))!;
+        Assert.True(read.AutoInstallAppUpdates);
+        Assert.Equal(new DurationSetting(3, DurationUnit.Days), read.AppUpdateQuietTime);
+        Assert.Equal(new DurationSetting(90, DurationUnit.Minutes), read.AutoInstallQuietTime); // that of the Bedrock server is its own
+        foreach (var name in new[] { nameof(AppSettings.AutoInstallAppUpdates), nameof(AppSettings.AppUpdateQuietTime), nameof(AppSettings.AppUpdateTried) })
+            Assert.True(typeof(AppSettings).GetProperty(name)!.IsDefined(typeof(AppWideAttribute), false));
+    }
+
+    [Fact]
+    public void The_quiet_time_is_that_of_the_server_with_the_latest_player()
+    {
+        var start = new DateTime(2026, 12, 23, 8, 0, 0);
+        var (empty, played) = (new PlayerActivity(start), new PlayerActivity(start));
+        Assert.Equal(TimeSpan.FromMinutes(30), MainForm.QuietEverywhere(start, [], start.AddMinutes(30)));
+        Assert.Equal(TimeSpan.FromMinutes(30), MainForm.QuietEverywhere(start, [empty, played], start.AddMinutes(30)));
+        played.OnLine("Player connected: Alex, xuid: 2535400000000001", start.AddMinutes(40));
+        Assert.Equal(TimeSpan.Zero, MainForm.QuietEverywhere(start, [empty, played], start.AddMinutes(300)));
+        played.OnLine("Player disconnected: Alex, xuid: 2535400000000001", start.AddMinutes(300));
+        Assert.Equal(TimeSpan.FromMinutes(20), MainForm.QuietEverywhere(start, [empty, played], start.AddMinutes(320)));
+    }
+
+    [Fact]
     public void Automatic_updates_are_on_unless_turned_off() => Assert.True(new AppSettings().CheckForAppUpdates);
 }

@@ -15,6 +15,9 @@ public sealed class AppSettings
         public bool PlayerHistoryFromLogs;
         public bool CheckForAppUpdates = true;
         public DateTime? LastAppUpdateCheck;
+        public bool AutoInstallAppUpdates;
+        public DurationSetting AppUpdateQuietTime = DefaultAppUpdateQuietTime;
+        public string? AppUpdateTried;
         public List<string> OpenSections = [];
         public List<string> ClosedSections = [];
         public List<string> PausedMetrics = [MetricsPanel.Storage];
@@ -193,6 +196,23 @@ public sealed class AppSettings
     /// <summary>"Automatic updates" on the About page: look for a new BDS Manager on GitHub at start-up and every 24 hours. On by default.</summary>
     [AppWide]
     public bool CheckForAppUpdates { get => _wide.CheckForAppUpdates; set => _wide.CheckForAppUpdates = value; }
+
+    /// <summary>Install updates of BDS Manager itself without asking, once nobody has been online on any server for <see cref="AppUpdateQuietTime"/>. Off by default.</summary>
+    [AppWide]
+    public bool AutoInstallAppUpdates { get => _wide.AutoInstallAppUpdates; set => _wide.AutoInstallAppUpdates = value; }
+
+    public static readonly DurationSetting DefaultAppUpdateQuietTime = new(120, DurationUnit.Minutes);
+
+    [AppWide]
+    public DurationSetting AppUpdateQuietTime
+    {
+        get => _wide.AppUpdateQuietTime;
+        set => _wide.AppUpdateQuietTime = DurationSetting.Normalize(value, DefaultAppUpdateQuietTime, MinQuietMinutes);
+    }
+
+    /// <summary>The version BDS Manager last closed for to install by itself. If it is still an update afterwards, that didn't work and isn't repeated.</summary>
+    [AppWide]
+    public string? AppUpdateTried { get => _wide.AppUpdateTried; set => _wide.AppUpdateTried = value; }
 
     /// <summary>When GitHub was last checked successfully for a new BDS Manager.</summary>
     [AppWide]

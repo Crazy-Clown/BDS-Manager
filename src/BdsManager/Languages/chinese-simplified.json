@@ -916,6 +916,8 @@
     "worlds.copyw-takes": "对于大型世界，这可能需要一段时间。",
     "worlds.copyw-stays-stopped": "服务器已为复制而停止，并保持停止。请在“服务器”页面自行重新启动。要玩副本，请先在“世界”页面加载它。",
     "worlds.about-auto-updates": "自动更新",
+    "worlds.about-auto-install": "无玩家活动达到以下时长后安装 BDS Manager 更新",
+    "worlds.about-auto-install-tip": "仅适用于 BDS Manager 本身。正在运行的服务器会安全停止，新版本运行后会重新启动相同的服务器。",
     "worlds.about-auto-updates-tip": "启动时以及每 24 小时在 GitHub 上检查新版 BDS Manager。",
     "worlds.allowlist-unknown": "设置未知。",
     "worlds.card-manage": "管理实例",

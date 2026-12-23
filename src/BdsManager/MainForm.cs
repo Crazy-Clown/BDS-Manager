@@ -156,7 +156,9 @@ public sealed partial class MainForm : OreForm
             _ = TimeStartupAsync("reading the backups", ReadBackupsAfterStartAsync);
             var settled = Task.Delay(StartupCheckDelay);
             _ = CheckAppUpdateOnceAsync(settled); // in the background: it never opens a window
-            if (startServer) HeldAtStartup("starting the servers", StartAfterLaunch);
+            // After an update of BDS Manager exactly the servers that ran before it are started, so with none of them, none.
+            if (startServer || _main.StartAfterUpdate.Count > 0) HeldAtStartup("starting the servers", StartAfterLaunch);
+            else if (updated) Log("No server was running before the update of BDS Manager, so none is started.");
             else if (!modeFirst) HeldAtStartup("starting the servers", StartOnLaunch);
             _runningNoted = true; // the servers that ran last time have been looked at: from now on, what runs is noted
             _ = TimeStartupAsync("the public address", () => ForAsync(null, () => KeepPublicIpsAsync(force: true))); // quick and silent

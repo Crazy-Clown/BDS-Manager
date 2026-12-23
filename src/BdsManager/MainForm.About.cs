@@ -88,6 +88,9 @@ public sealed partial class MainForm
                 // The switch under the name, on the line of Check Now
                 grid.Controls.Add(_appUpdateBox, 0, ++row);
                 grid.Controls.Add(BuildAppUpdateControls(), 1, row);
+                var autoInstall = BuildAppAutoInstallRow();
+                grid.Controls.Add(autoInstall, 0, ++row);
+                grid.SetColumnSpan(autoInstall, 2);
             }
             _aboutRows.Add((title, names[i], value));
             _aboutValues[names[i]] = value;

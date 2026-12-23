@@ -916,6 +916,8 @@
     "worlds.copyw-takes": "قد يستغرق هذا بعض الوقت لعالم كبير.",
     "worlds.copyw-stays-stopped": "تم إيقاف الخادم من أجل النسخ ويبقى متوقفًا. شغّله بنفسك من صفحة الخادم. للعب بالنسخة، حمّلها أولًا في صفحة العوالم.",
     "worlds.about-auto-updates": "التحديثات التلقائية",
+    "worlds.about-auto-install": "تثبيت تحديثات BDS Manager بعد عدم وجود نشاط للاعبين لمدة",
+    "worlds.about-auto-install-tip": "لبرنامج BDS Manager نفسه فقط. تُوقَف الخوادم قيد التشغيل بأمان، ثم تُشغَّل الخوادم نفسها من جديد بعد بدء الإصدار الجديد.",
     "worlds.about-auto-updates-tip": "يبحث في GitHub عن إصدار جديد من BDS Manager عند بدء التشغيل وكل 24 ساعة.",
     "worlds.allowlist-unknown": "الإعداد غير معروف.",
     "worlds.card-manage": "إدارة المثيل",

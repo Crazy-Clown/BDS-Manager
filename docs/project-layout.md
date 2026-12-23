@@ -24,7 +24,7 @@ Where to find things in the source. Most files start with a comment that says wh
 | Running a server | `ServerController.cs`, `CrashRestarts.cs`, `RestartSchedule.cs`, `MainForm.KeepRunning.cs` |
 | Server updates | `UpdateChecker.cs`, `Downloader.cs`, `ServerInstaller.cs`, `MainForm.AutoInstall.cs` |
 | Email notifications | `EmailSender.cs`, `EmailQueue.cs`, `SendTriggersWindow.cs`, `SmtpSetupWindow.cs`, `TestEmailDialog.cs`, `MainForm.Email.cs` |
-| Updates of BDS Manager | `AppUpdate.cs`, `MainForm.AppUpdate.cs` |
+| Updates of BDS Manager | `AppUpdate.cs`, `MainForm.AppUpdate.cs`, `MainForm.AppAutoInstall.cs` |
 | Server settings | `ServerProperties.cs`, `ServerOptions.cs`, `SettingsReset.cs`, `SettingsBackups.cs`, `WorldSettings.cs` |
 | Console | `ConsoleInput.cs`, `ConsoleBox.cs`, `MainForm.ConsoleBox.cs` |
 | Worlds | `LevelDat.cs`, `NewWorldWindow.cs`, `WorldImport.cs`, `WorldExport.cs`, `WorldCopies.cs`, `MainForm.Worlds.cs` |

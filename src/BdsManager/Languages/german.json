@@ -916,6 +916,8 @@
     "worlds.copyw-takes": "Bei einer großen Welt kann das eine Weile dauern.",
     "worlds.copyw-stays-stopped": "Der Server wurde für die Kopie gestoppt und bleibt gestoppt. Starte ihn selbst wieder auf der Seite „Server“. Um die Kopie zu spielen, lade sie zuerst auf der Seite „Welten“.",
     "worlds.about-auto-updates": "Automatische Updates",
+    "worlds.about-auto-install": "BDS-Manager-Updates installieren nach keiner Spieleraktivität seit",
+    "worlds.about-auto-install-tip": "Nur für BDS Manager selbst. Laufende Server werden sicher gestoppt, und dieselben werden wieder gestartet, sobald die neue Version läuft.",
     "worlds.about-auto-updates-tip": "Sucht beim Start und alle 24 Stunden auf GitHub nach einem neuen BDS Manager.",
     "worlds.allowlist-unknown": "Einstellung unbekannt.",
     "worlds.card-manage": "Instanz verwalten",

@@ -54,6 +54,8 @@ public sealed partial class MainForm
             Log(_appUpdateBox.Checked
                 ? "Automatic updates of BDS Manager turned on: GitHub is checked at start-up and every 24 hours."
                 : "Automatic updates of BDS Manager turned off. Use Check Now on the About page to check yourself.");
+            EnableAppAutoInstall();
+            RefreshAppUpdate();
             await AutoCheckAppUpdateAsync(); // check now if one is due
         };
         _appCheckButton.Click += async (_, _) => await CheckAppUpdateAsync();
@@ -84,7 +86,7 @@ public sealed partial class MainForm
         var (text, colour) =
             _appUpdateInstalling ? (T($"Updating to version {_appUpdate?.Text}…"), (Color?)null) :
             _appUpdateChecking ? (T("Checking GitHub…"), Ore.Muted) :
-            _appUpdate is { } update ? (T($"Version {update.Text} is available"), Ore.Orange) :
+            _appUpdate is { } update ? (T($"Version {update.Text} is available") + (AppAutoInstallComing ? T($", installed automatically after {_main.AppUpdateQuietTime} with no players") : ""), Ore.Orange) :
             _appUpdateFailed ? (T("Couldn't check GitHub (no internet connection?)"), Ore.Orange) :
             _appUpdateChecked ? (T("Up to date"), Ore.Green) :
             (T("Not checked yet"), (Color?)null);
@@ -152,6 +154,8 @@ public sealed partial class MainForm
             SaveSettings();
             if (_appUpdate == null) Log("BDS Manager is up to date.");
             else if (latest.Version != known) Log($"BDS Manager {latest.Text} is available (this is {AppUpdate.Current}). Update it on the About page.");
+            if (_appUpdate != null && _main.AppUpdateTried == latest.Text && latest.Version != known && AppAutoInstallOn)
+                Log($"BDS Manager {latest.Text} couldn't be installed automatically before, so that isn't tried again. Update it on the About page.");
             if (_appUpdate != null)
             {
                 DiscordAppUpdateFound(_appUpdate);
@@ -177,61 +181,57 @@ public sealed partial class MainForm
 
     /// <summary>
     /// After asking: downloads the new version, stops the server safely if BDS Manager runs it, then closes so the new
-    /// version can take this one's place. The new version starts the server again.
+    /// version can take this one's place. The new version starts the servers again that ran.
     /// </summary>
-    private async Task InstallAppUpdateAsync()
+    /// <param name="automatic">Without any question or window: see <see cref="TryAppAutoInstallAsync"/>.</param>
+    private async Task InstallAppUpdateAsync(bool automatic = false)
     {
         if (_appUpdate is not { } release || _appUpdateChecking || Environment.ProcessPath is not { } exe) return;
         if (AnyBusy)
         {
-            Info(T("Please wait for the current download, install or backup to finish first."));
+            if (!automatic) Info(T("Please wait for the current download, install or backup to finish first."));
             return;
         }
-
-        var update = new TaskDialogButton(T("Update Now"));
-        var page = new TaskDialogPage
-        {
-            Heading = T($"Update BDS Manager to version {release.Text}?"),
-            Text = T($"You have version {AppUpdate.Current}. BDS Manager downloads the new version from GitHub " +
-                     $"({SystemSummary.FormatBytes(release.Size)}), replaces {Path.GetFileName(exe)} and restarts.\n\n") +
-                   (RunningRuns.Count > 0 ? T("The Bedrock server is stopped safely first and started again afterwards. ") : "") +
-                   T("Your settings, worlds and backups are kept."),
-            Icon = TaskDialogIcon.Information,
-            Buttons = { update, new TaskDialogButton(T("Not Now")) },
-            DefaultButton = update,
-        };
-        if (Prompt.Show(this, page, general: true) != update || AnyBusy) return;
+        if (!automatic && !ConfirmAppUpdate(release, exe)) return;
 
         _appUpdateInstalling = true;
         SetBusy(true, "Update BDS Manager");
+        var here = Here;
         RefreshAppUpdate();
         List<InstanceRun> stopped = [];
         string? problem = null;
         try
         {
             Log($"Downloading BDS Manager {release.Text}…");
-            using (var cancel = new CancellationTokenSource())
-            using (var window = new BackupProgressForm(T($"Updating BDS Manager to {release.Text}"), T("Downloading the new version…"),
-                       T("Nothing is changed until the download is complete and has been checked."), _appIcon, cancel.Cancel, picture: OreIcons.Updater))
-            {
-                window.Show(this);
-                try { await AppUpdate.DownloadAsync(Http, release, exe, new DownloadSteps(window), cancel.Token); }
-                finally { window.Finish(); }
-            }
+            if (automatic) await AppUpdate.DownloadAsync(Http, release, exe);
+            else await DownloadAppUpdateAsync(release, exe);
             Log("Downloaded and checked.");
 
+            // Someone may have joined, or something else started, while it downloaded.
+            if (automatic && (!await NobodyOnlineAnywhereAsync() || RestartWouldDisturb(except: here)))
+            {
+                Log("The update of BDS Manager was postponed.");
+                return;
+            }
             if (RunningRuns is { Count: > 0 } running)
             {
                 stopped = running;
-                if (!await StopAllAsync(T("Updating BDS Manager")))
+                _main.StartAfterUpdate = [.. running.Select(r => r.Instance!.Name)]; // before they stop: also right if this is cut off
+                SaveSettings();
+                if (automatic) await StopForAppUpdateAsync(running);
+                else if (!await StopAllAsync(T("Updating BDS Manager")))
                 {
                     Log("The update of BDS Manager was postponed.");
                     return;
                 }
-                _main.StartAfterUpdate = [.. running.Select(r => r.Instance!.Name)];
-                SaveSettings();
             }
 
+            await SendLastDiscordAsync(); // that the servers are offline, while the window can still move
+            if (automatic)
+            {
+                _main.AppUpdateTried = release.Text;
+                SaveSettings();
+            }
             List<string> arguments = [AppUpdate.UpdatedArgument];
             if (stopped.Count > 0) arguments.Add(AppUpdate.StartServerArgument);
             if (!Visible) arguments.Add("--minimized");
@@ -242,11 +242,18 @@ public sealed partial class MainForm
         catch (OperationCanceledException)
         {
             Log("The update of BDS Manager was cancelled.");
+            if (automatic) _appAutoInstallNotBefore = DateTime.Now + AutoInstallRetryDelay; // GitHub stopped answering
         }
         catch (Exception ex) when (ex is HttpRequestException or IOException or UnauthorizedAccessException or InvalidDataException or Win32Exception)
         {
             Log($"BDS Manager wasn't updated: {ex.Message}");
-            DiscordAppUpdateFailed(release);
+            if (!automatic || _appUpdateFailureTold != release.Text) DiscordAppUpdateFailed(release);
+            if (automatic)
+            {
+                _appUpdateFailureTold = release.Text;
+                _appAutoInstallNotBefore = DateTime.Now + AutoInstallRetryDelay;
+                if (AppAutoInstallComing) Log("BDS Manager tries again in 30 minutes.");
+            }
             problem = ex is UnauthorizedAccessException
                 ? T("BDS Manager can't write to the folder it runs from. Run it as administrator, or download the new version from GitHub yourself (What's New).")
                 : ex.Message;
@@ -259,11 +266,43 @@ public sealed partial class MainForm
                 SetBusy(false);
                 RefreshAppUpdate();
                 _ = AppUpdate.CleanUpAsync(exe);
+                if (_main.StartAfterUpdate.Count > 0)
+                {
+                    _main.StartAfterUpdate = []; // they are started again here
+                    SaveSettings();
+                }
                 foreach (var run in stopped.Where(r => !r.Server.IsRunning)) For(run, () => StartServer(interactive: false));
             }
         }
         if (_exiting) Close();
-        else if (problem != null) Error(T($"BDS Manager wasn't updated. You still have version {AppUpdate.Current}.\n\n{problem}"));
+        else if (problem != null && !automatic) Error(T($"BDS Manager wasn't updated. You still have version {AppUpdate.Current}.\n\n{problem}"));
+    }
+
+    private bool ConfirmAppUpdate(AppRelease release, string exe)
+    {
+        var update = new TaskDialogButton(T("Update Now"));
+        var page = new TaskDialogPage
+        {
+            Heading = T($"Update BDS Manager to version {release.Text}?"),
+            Text = T($"You have version {AppUpdate.Current}. BDS Manager downloads the new version from GitHub " +
+                     $"({SystemSummary.FormatBytes(release.Size)}), replaces {Path.GetFileName(exe)} and restarts.\n\n") +
+                   (RunningRuns.Count > 0 ? T("The Bedrock server is stopped safely first and started again afterwards. ") : "") +
+                   T("Your settings, worlds and backups are kept."),
+            Icon = TaskDialogIcon.Information,
+            Buttons = { update, new TaskDialogButton(T("Not Now")) },
+            DefaultButton = update,
+        };
+        return Prompt.Show(this, page, general: true) == update && !AnyBusy;
+    }
+
+    private async Task DownloadAppUpdateAsync(AppRelease release, string exe)
+    {
+        using var cancel = new CancellationTokenSource();
+        using var window = new BackupProgressForm(T($"Updating BDS Manager to {release.Text}"), T("Downloading the new version…"),
+            T("Nothing is changed until the download is complete and has been checked."), _appIcon, cancel.Cancel, picture: OreIcons.Updater);
+        window.Show(this);
+        try { await AppUpdate.DownloadAsync(Http, release, exe, new DownloadSteps(window), cancel.Token); }
+        finally { window.Finish(); }
     }
 
     /// <summary>Shows download progress in the progress window.</summary>
