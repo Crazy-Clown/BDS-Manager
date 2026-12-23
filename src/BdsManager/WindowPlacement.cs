@@ -6,6 +6,13 @@ namespace BdsManager;
 /// </summary>
 internal static class WindowPlacement
 {
+    /// <summary>A window made small enough for a screen, and moved so that all of it is on it.</summary>
+    public static Rectangle Within(Rectangle window, Rectangle work)
+    {
+        var (wide, high) = (Math.Min(window.Width, work.Width), Math.Min(window.Height, work.Height));
+        return new Rectangle(Math.Clamp(window.X, work.Left, work.Right - wide), Math.Clamp(window.Y, work.Top, work.Bottom - high), wide, high);
+    }
+
     /// <summary>Call from the pop-up's OnLoad, when its final (DPI-scaled) size is known.</summary>
     public static void Center(Form popup)
     {

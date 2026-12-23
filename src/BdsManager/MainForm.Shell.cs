@@ -281,37 +281,31 @@ public sealed partial class MainForm
         var state = BuildServerState();
         state.Margin = new Padding(12, 6, 12, 4);
 
-        var pages = new TableLayoutPanel
-        {
-            ColumnCount = 1, Dock = DockStyle.Fill, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Margin = Padding.Empty,
-            AccessibleName = T("Pages"),
-        };
-        pages.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        var pages = new OreNavList { Dock = DockStyle.Fill, Margin = Padding.Empty, AccessibleName = T("Pages") };
         foreach (var page in _tabs.Pages)
         {
             var button = new OreNavButton(page);
             button.CheckedChanged += (_, _) => { if (button.Checked) _tabs.SelectedTab = page; };
             _navigation.Add(button);
-            pages.Controls.Add(button);
+            pages.Add(button);
         }
 
         _stopAndQuitButton.Margin = new Padding(14, 4, 14, 14);
-        var sidebar = new TableLayoutPanel { Dock = DockStyle.Left, Width = SidebarWidth, ColumnCount = 1, RowCount = 6, BackColor = Ore.Page };
+        var sidebar = new TableLayoutPanel { Dock = DockStyle.Left, Width = SidebarWidth, ColumnCount = 1, RowCount = 5, BackColor = Ore.Page };
         sidebar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         var picture = new RowStyle(SizeType.Absolute, PictureHeight);
         sidebar.RowStyles.Add(picture);
         sidebar.RowStyles.Add(new RowStyle(SizeType.Absolute, 70)); // the instance, its world and its state
         sidebar.RowStyles.Add(new RowStyle(SizeType.Absolute, 66)); // Server Actions
-        sidebar.RowStyles.Add(new RowStyle(SizeType.AutoSize));     // pages
-        sidebar.RowStyles.Add(new RowStyle(SizeType.Percent, 100)); // spare room
+        sidebar.RowStyles.Add(new RowStyle(SizeType.Percent, 100)); // pages
         sidebar.RowStyles.Add(new RowStyle(SizeType.Absolute, 58)); // Stop Servers and Quit
         sidebar.Controls.Add(_scene, 0, 0);
         sidebar.Controls.Add(state, 0, 1);
         sidebar.Controls.Add(hero, 0, 2);
         sidebar.Controls.Add(pages, 0, 3);
-        sidebar.Controls.Add(_stopAndQuitButton, 0, 5);
+        sidebar.Controls.Add(_stopAndQuitButton, 0, 4);
 
-        // In a short window the picture makes way for the pages, whose buttons get lower too.
+        // In a short window the picture makes way for the pages, whose buttons get lower too. If that isn't enough, the list of pages scrolls.
         var shown = true; // _scene.Visible is false for as long as the window itself isn't shown
         sidebar.SizeChanged += (_, _) =>
         {

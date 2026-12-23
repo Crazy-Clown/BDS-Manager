@@ -90,7 +90,7 @@ public sealed partial class MainForm : OreForm
         Icon = _appIcon;
         StartPosition = FormStartPosition.CenterScreen;
         ClientSize = new Size(1200, 840);
-        MinimumSize = new Size(1080, 660);
+        MinimumSize = SmallestSize; // less on a smaller screen: see FitToScreen
 
         _discord = new DiscordSender(problem => RunOnUi(() =>
         {
@@ -528,6 +528,38 @@ public sealed partial class MainForm : OreForm
             if (!IsHandleCreated) CreateHandle();
         }
         base.SetVisibleCore(value);
+    }
+
+    private static readonly Size SmallestSize = new(1080, 660);
+
+    protected override void OnLoad(EventArgs e)
+    {
+        base.OnLoad(e);
+        FitToScreen(resize: true);
+        // The resolution can change while it runs, such as when someone connects with Remote Desktop.
+        void Changed(object? sender, EventArgs args) => RunOnUi(() => FitToScreen(resize: true));
+        Microsoft.Win32.SystemEvents.DisplaySettingsChanged += Changed;
+        Disposed += (_, _) => Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= Changed;
+    }
+
+    protected override void OnResizeEnd(EventArgs e)
+    {
+        base.OnResizeEnd(e);
+        FitToScreen(resize: false); // perhaps moved to another screen
+    }
+
+    /// <summary>
+    /// The window may be smaller than its usual minimum on a screen that is too small for that. Otherwise its bottom, with the
+    /// button to stop the servers, would be off the screen.
+    /// </summary>
+    /// <param name="resize">Also make it fit now; not when the user has just placed it.</param>
+    private void FitToScreen(bool resize)
+    {
+        if (IsDisposed || WindowState == FormWindowState.Minimized) return;
+        var work = Screen.FromControl(this).WorkingArea;
+        var usual = LogicalToDeviceUnits(SmallestSize);
+        MinimumSize = new Size(Math.Min(usual.Width, work.Width), Math.Min(usual.Height, work.Height));
+        if (resize && WindowState == FormWindowState.Normal && (Width > work.Width || Height > work.Height)) Bounds = WindowPlacement.Within(Bounds, work);
     }
 
     protected override void OnShown(EventArgs e)
