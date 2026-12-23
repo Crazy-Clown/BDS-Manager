@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Net.Sockets;
 using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
 using MailKit;
 using MailKit.Net.Smtp;
 using MailKit.Security;
@@ -9,7 +10,7 @@ using MimeKit;
 namespace BdsManager;
 
 /// <summary>The mail server the email notifications are sent through, as typed in the SMTP Setup window.</summary>
-public sealed class SmtpSettings
+public sealed partial class SmtpSettings
 {
     public const int DefaultPort = 587;
 
@@ -30,9 +31,12 @@ public sealed class SmtpSettings
     [JsonIgnore]
     public bool Ready => Server.Length > 0 && IsAddress(SenderEmail) && (!Authenticate || Username.Length > 0);
 
-    /// <summary>Whether this is one plain email address: "name@example.com".</summary>
+    /// <summary>Whether this is one plain email address, with a name, an @ and a domain with a dot in it: "name@example.com".</summary>
     public static bool IsAddress(string text) =>
-        MailboxAddress.TryParse(text, out var address) && address.Address == text && address.Domain.Length > 0;
+        MailboxAddress.TryParse(text, out var address) && address.Address == text && Shape().IsMatch(text);
+
+    [GeneratedRegex(@"^[^\s@]+@[^\s@.]+(\.[^\s@.]+)+$")]
+    private static partial Regex Shape();
 }
 
 /// <summary>Sends the email notifications: one email to all recipients, or to the sender's own address if there are none.</summary>

@@ -273,6 +273,11 @@ internal sealed class OreListView : ListView
     /// <summary>The last column takes the width that is left even when its texts are longer: they end in "…", and the whole text shows as a tip under the mouse. So the list never needs a scroll bar sideways for it.</summary>
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
     public bool ShortenLast { get; set; }
+
+    /// <summary>A column that gives way when all of them together are too wide, as <see cref="ShortenLast"/> does; -1 for none.</summary>
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public int ShortenColumn { get; set; } = -1;
+    private int _shortenedFor;
     private ImageList? _rowHeight; // an empty picture as tall as a row: how Windows is told the height of rows
 
     public OreListView()
@@ -312,7 +317,7 @@ internal sealed class OreListView : ListView
     protected override void OnMouseMove(MouseEventArgs e)
     {
         base.OnMouseMove(e);
-        if (ShortenLast) TipAt(e.Location);
+        if (ShortenLast || ShortenColumn >= 0) TipAt(e.Location);
         if (ColourClicked != null) Cursor = SquareAt(e.Location) != null ? Cursors.Hand : Cursors.Default;
     }
 
@@ -336,6 +341,14 @@ internal sealed class OreListView : ListView
             if (column.Index == 0 && CheckBoxes) widest += U(18);
             if (column.Index == 0 && ColourOf != null) widest += U(24);
             column.Width = Math.Max(widest, heading) + U(16);
+        }
+        if (ShortenColumn >= 0 && ShortenColumn < Columns.Count)
+        {
+            _shortenedFor = ClientSize.Width;
+            var gives = Columns[ShortenColumn];
+            var over = Columns.Cast<ColumnHeader>().Sum(c => c.Width) - ClientSize.Width;
+            var least = TextRenderer.MeasureText(gives.Text, Ore.Label).Width + U(16);
+            if (over > 0) gives.Width = Math.Max(least, gives.Width - over);
         }
         FillWidth();
     }
@@ -408,6 +421,11 @@ internal sealed class OreListView : ListView
     {
         base.OnClientSizeChanged(e);
         if (!_fitted || !IsHandleCreated || Columns.Count == 0 || _lastWidth == 0) return;
+        if (ShortenColumn >= 0)
+        {
+            if (ClientSize.Width != _shortenedFor) FitColumns();
+            return;
+        }
         var rest = ClientSize.Width - Columns.Cast<ColumnHeader>().Sum(c => c.Width) + Columns[^1].Width;
         var width = Math.Max(_lastWidth, rest);
         if (Columns[^1].Width != width) Columns[^1].Width = width;

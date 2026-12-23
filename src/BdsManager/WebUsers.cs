@@ -9,15 +9,17 @@ namespace BdsManager;
 // it in), so it uses nothing of Windows or Windows Forms, and no translated text.
 //
 // Two files in Data\webui, each written by one program only:
-//   users.json  — the accounts: BDS Manager writes it (add, delete, new password); the web server only reads it.
+//   users.json  — the accounts: BDS Manager writes it (add, rename, delete, new password); the web server only reads it.
 //   logons.json — sign-ins and lockouts: the web server writes it; BDS Manager only reads it, to show them.
 // A new password ends the account's sessions and lockout: both belong to the password they were made with.
 
 /// <summary>One account. The password is kept only as a salted hash.</summary>
 /// <param name="Stamp">Changes with every new password: a session made before it is no longer valid.</param>
+/// <param name="Email">The email address of whoever uses it, if given. Nothing is sent there so far.</param>
+/// <param name="EarlierLogonUtc">The last sign-in under an earlier name, because logons.json goes by name.</param>
 /// <param name="Permission">What the account may do. Not used yet: every account may do everything.</param>
 public sealed record WebUser(string Name, string PasswordHash, string Stamp, DateTime CreatedUtc, DateTime PasswordSetUtc, string? Permission = null,
-    DateTime? UnlockedUtc = null)
+    DateTime? UnlockedUtc = null, DateTime? EarlierLogonUtc = null, string? Email = null)
 {
     /// <summary>Failed sign-ins and lockouts from before this no longer count: a new password, or an unlock in BDS Manager.</summary>
     [JsonIgnore] public DateTime FreshSinceUtc => UnlockedUtc is { } unlocked && unlocked > PasswordSetUtc ? unlocked : PasswordSetUtc;
@@ -140,11 +142,11 @@ public sealed class WebUserStore(string folder)
         return null;
     }
 
-    public WebUser Add(string name, string password, DateTime now, string? permission = null)
+    public WebUser Add(string name, string password, DateTime now, string? permission = null, string? email = null)
     {
         var users = Users().ToList();
         if (NameProblem(name, users) is { } problem) throw new ArgumentException($"The name can't be used: {problem}.", nameof(name));
-        var user = new WebUser(name.Trim(), WebPasswords.Hash(password), NewStamp(), now, now, permission);
+        var user = new WebUser(name.Trim(), WebPasswords.Hash(password), NewStamp(), now, now, permission, Email: email);
         users.Add(user);
         Write(UsersPath, users);
         return user;
@@ -157,6 +159,38 @@ public sealed class WebUserStore(string folder)
         var index = users.FindIndex(u => SameName(u.Name, name));
         if (index < 0) throw new KeyNotFoundException(name);
         users[index] = users[index] with { PasswordHash = WebPasswords.Hash(password), Stamp = NewStamp(), PasswordSetUtc = now };
+        Write(UsersPath, users);
+    }
+
+    /// <summary>
+    /// Another name for an account. Its sessions end, because they are for the old name; failed sign-ins and lockouts
+    /// start afresh. Only other capitals change nothing else.
+    /// </summary>
+    public WebUser Rename(string name, string newName, DateTime now)
+    {
+        var users = Users().ToList();
+        var index = users.FindIndex(u => SameName(u.Name, name));
+        if (index < 0) throw new KeyNotFoundException(name);
+        var user = users[index];
+        if (NameProblem(newName, users.Where(u => u != user)) is { } problem) throw new ArgumentException($"The name can't be used: {problem}.", nameof(newName));
+        users[index] = SameName(user.Name, newName)
+            ? user with { Name = newName.Trim() }
+            : user with
+            {
+                Name = newName.Trim(), Stamp = NewStamp(), UnlockedUtc = now,
+                EarlierLogonUtc = Logons().FirstOrDefault(l => SameName(l.Name, user.Name))?.LastLogonUtc ?? user.EarlierLogonUtc,
+            };
+        Write(UsersPath, users);
+        return users[index];
+    }
+
+    /// <summary>The email address of an account; null for none. Devices stay signed in.</summary>
+    public void SetEmail(string name, string? email)
+    {
+        var users = Users().ToList();
+        var index = users.FindIndex(u => SameName(u.Name, name));
+        if (index < 0) throw new KeyNotFoundException(name);
+        users[index] = users[index] with { Email = email };
         Write(UsersPath, users);
     }
 

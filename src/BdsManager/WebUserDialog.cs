@@ -7,6 +7,7 @@ namespace BdsManager;
 internal sealed class WebUserDialog : OreForm
 {
     private readonly OreTextBox _name = new() { Width = 260, MaxLength = WebUserStore.MaxNameLength, AccessibleName = T("Account name") };
+    private readonly OreTextBox _email = new() { Width = 260, MaxLength = 254, AccessibleName = T("Email") };
     private readonly OreTextBox _password = new() { Width = 260, UseSystemPasswordChar = true, AccessibleName = T("Password") };
     private readonly OreTextBox _again = new() { Width = 260, UseSystemPasswordChar = true, AccessibleName = T("Password again") };
     private readonly Label _problem = new() { AutoSize = true, MaximumSize = new Size(420, 0), UseMnemonic = false, ForeColor = Ore.Orange, Margin = new Padding(6, 8, 3, 0) };
@@ -16,6 +17,9 @@ internal sealed class WebUserDialog : OreForm
 
     /// <summary>The name typed, when adding.</summary>
     public string AccountName => _name.Text.Trim();
+
+    /// <summary>The email address typed, when adding; null for none.</summary>
+    public string? Email => _email.Text.Trim() is { Length: > 0 } typed ? typed : null;
 
     /// <summary>The password typed.</summary>
     public string Password => _password.Text;
@@ -52,13 +56,18 @@ internal sealed class WebUserDialog : OreForm
             grid.Controls.Add(new Label { Text = label, Font = Ore.Label, AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(6, 3, 10, 3) });
             grid.Controls.Add(box);
         }
-        if (_adding) Field(T("Name:"), _name);
+        if (_adding)
+        {
+            _email.PlaceholderText = T("Optional");
+            Field(T("Name:"), _name);
+            Field(T("Email:"), _email);
+        }
         Field(T("Password:"), _password);
         Field(T("Password again:"), _again);
         stack.Controls.Add(grid);
         stack.Controls.Add(_problem);
 
-        _ok.Text = _adding ? T("Add Account") : T("Set Password");
+        _ok.Text = _adding ? T("Add Account") : T("Apply");
         var cancel = new OreButton { Text = T("Cancel"), AutoSize = true, DialogResult = DialogResult.Cancel };
         var buttons = new FlowLayoutPanel
         {
@@ -71,7 +80,8 @@ internal sealed class WebUserDialog : OreForm
         CancelButton = cancel;
 
         _ok.Click += (_, _) => { if (Check()) DialogResult = DialogResult.OK; };
-        foreach (var box in new[] { _name, _password, _again }) box.TextChanged += (_, _) => _problem.Text = "";
+        foreach (var box in new[] { _name, _email, _password, _again }) box.TextChanged += (_, _) => _problem.Text = "";
+        _email.Leave += (_, _) => { if (EmailProblem(Email) is { } problem) _problem.Text = problem; };
         ActiveControl = _adding ? _name : _password;
         ResumeLayout();
     }
@@ -79,14 +89,20 @@ internal sealed class WebUserDialog : OreForm
     /// <summary>Whether what is typed can be used; if not, says why.</summary>
     private bool Check()
     {
-        var problem = (_adding ? NameProblem(AccountName) : null)
+        var problem = (_adding ? NameProblem(AccountName, _existing) : null)
+            ?? (_adding ? EmailProblem(Email) : null)
             ?? (Password.Length == 0 ? T("Type a password.") : null)
             ?? (Password != _again.Text ? T("The two passwords are not the same.") : null);
         _problem.Text = problem ?? "";
         return problem == null;
     }
 
-    private string? NameProblem(string name) => WebUserStore.NameProblem(name, _existing) switch
+    /// <summary>What is wrong with an email address, for the user, or null. None at all is fine.</summary>
+    internal static string? EmailProblem(string? email) =>
+        email == null || SmtpSettings.IsAddress(email) ? null : T("That isn't a valid email address. It looks like name@example.com.");
+
+    /// <summary>What is wrong with the name of an account, for the user, or null.</summary>
+    internal static string? NameProblem(string name, IReadOnlyList<WebUser> existing) => WebUserStore.NameProblem(name, existing) switch
     {
         null => null,
         "empty" => T("Type a name."),

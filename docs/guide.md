@@ -174,7 +174,7 @@ Manage your servers from a browser on a phone or another PC.
 
 The browser warns about the certificate the first time, because BDS Manager made it itself. Continue to the page, or set up a trusted certificate as below. BDS Manager must be running for the web pages to work.
 
-**Web UI User Accounts** adds and deletes accounts, resets passwords and removes lockouts after failed sign-ins.
+**Web UI User Accounts** adds, renames and deletes accounts, resets passwords and removes lockouts after failed sign-ins.
 
 <img src="screenshots/web-management.png" alt="The Web Management page" width="800">
 

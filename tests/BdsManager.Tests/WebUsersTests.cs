@@ -135,6 +135,42 @@ public sealed class WebUsersTests : IDisposable
     }
 
     [Fact]
+    public void A_renamed_account_keeps_its_password_and_last_sign_in_but_not_its_sessions()
+    {
+        var store = new WebUserStore(_folder);
+        var admin = store.Add("Admin", "pw", Now, email: "admin@example.com");
+        store.Add("Second", "pw", Now);
+        store.UpdateLogon("Admin", l => l with { LastLogonUtc = Now.AddHours(1) });
+        Assert.Throws<ArgumentException>(() => store.Rename("Admin", "second", Now));
+        Assert.Throws<ArgumentException>(() => store.Rename("Admin", " ", Now));
+
+        Assert.Equal(admin.Stamp, store.Rename("Admin", "ADMIN", Now).Stamp); // only other capitals: devices stay signed in
+        var owner = store.Rename("admin", " Owner ", Now.AddHours(2));
+        Assert.Equal(("Owner", admin.PasswordHash, "admin@example.com", Now), (owner.Name, owner.PasswordHash, owner.Email, owner.CreatedUtc));
+        Assert.NotEqual(admin.Stamp, owner.Stamp);
+        Assert.Equal(Now.AddHours(1), store.Find("Owner")!.EarlierLogonUtc);
+        Assert.Null(store.Find("Admin"));
+        Assert.Equal(["Owner", "Second"], store.Users().Select(u => u.Name));
+
+        store.SetEmail("Owner", null);
+        Assert.Null(store.Find("Owner")!.Email);
+        Assert.Equal(owner.Stamp, store.Find("Owner")!.Stamp);
+    }
+
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData("name@example.com", true)]
+    [InlineData("first.last@mail.example.co.uk", true)]
+    [InlineData("name", false)]
+    [InlineData("name@example", false)]
+    [InlineData("name@example.", false)]
+    [InlineData("name@.com", false)]
+    [InlineData("@example.com", false)]
+    [InlineData("a b@example.com", false)]
+    [InlineData("a@b@example.com", false)]
+    public void Email_addresses_are_checked(string? email, bool good) => Assert.Equal(good, WebUserDialog.EmailProblem(email) == null);
+
+    [Fact]
     public void Sign_in_records_of_deleted_accounts_are_dropped()
     {
         var store = new WebUserStore(_folder);
