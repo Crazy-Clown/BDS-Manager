@@ -7,7 +7,7 @@ namespace BdsManager;
 // Text boxes, number boxes, drop-downs and the progress bar in the Ore UI look (see Ore).
 
 /// <summary>
-/// A one-line text box in a sunken box. The box is the control's own border (drawn outside its text area), so it is
+/// A text box, usually of one line, in a sunken box. The box is the control's own border (drawn outside its text area), so it is
 /// still an ordinary text box.
 /// </summary>
 internal sealed class OreTextBox : TextBox
@@ -49,7 +49,7 @@ internal sealed class OreTextBox : TextBox
                 base.WndProc(ref m);
                 var rect = Marshal.PtrToStructure<Rect>(m.LParam);
                 var side = LogicalToDeviceUnits(10);
-                var spare = Math.Max(0, rect.Bottom - rect.Top - FontHeight - LogicalToDeviceUnits(3));
+                var spare = Multiline ? LogicalToDeviceUnits(12) : Math.Max(0, rect.Bottom - rect.Top - FontHeight - LogicalToDeviceUnits(3));
                 rect.Left += side;
                 rect.Right = Math.Max(rect.Left, rect.Right - side);
                 rect.Top += (spare + 1) / 2;

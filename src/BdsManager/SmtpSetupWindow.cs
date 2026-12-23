@@ -1,0 +1,196 @@
+namespace BdsManager;
+
+/// <summary>"SMTP Setup": the mail server and sender of the email notifications. Test Settings sends an email with what is typed, saved or not.</summary>
+internal sealed class SmtpSetupWindow : OreForm
+{
+    private const int BoxWidth = 330;
+
+    private readonly OreTextBox _server = new() { Width = BoxWidth, MaxLength = 255 };
+    private readonly OreNumberBox _port = new() { Minimum = 1, Maximum = 65535, Width = 150 };
+    private readonly OreCheckBox _verify = Switch(T("Verify the SSL/TLS certificate of SMTP server"));
+    private readonly OreCheckBox _authenticate = Switch(T("Authentication required"));
+    private readonly OreTextBox _username = new() { Width = BoxWidth, MaxLength = 320 };
+    private readonly OreTextBox _password = new() { Width = BoxWidth, MaxLength = 1000, UseSystemPasswordChar = true };
+    private readonly OreCheckBox _secure = Switch(T("Secure connection (SSL/TLS) required"));
+    private readonly OreTextBox _senderName = new() { Width = BoxWidth, MaxLength = 100 };
+    private readonly OreTextBox _senderEmail = new() { Width = BoxWidth, MaxLength = 320 };
+    private readonly Label _result = new() { AutoSize = true, MaximumSize = new Size(540, 0), UseMnemonic = false, Margin = new Padding(6, 8, 3, 0) };
+    private readonly OreButton _test = new() { Text = T("Test Settings"), AutoSize = true, Kind = ButtonKind.Caution, Anchor = AnchorStyles.Left };
+    private readonly CancellationTokenSource _closed = new();
+    private readonly Func<SmtpSettings, CancellationToken, Task> _send;
+    private readonly IReadOnlyList<string> _recipients;
+    private bool _testing;
+    private bool _passed;
+
+    /// <summary>What is typed; to be kept when the window closes with OK.</summary>
+    public SmtpSettings Settings => new()
+    {
+        Server = _server.Text.Trim(), Port = (int)_port.Value, VerifyCertificate = _verify.Checked,
+        Authenticate = _authenticate.Checked, Username = _username.Text.Trim(),
+        ProtectedPassword = _password.Text.Length > 0 ? WebUiSecret.Protect(_password.Text) : "",
+        Secure = _secure.Checked, SenderName = _senderName.Text.Trim(), SenderEmail = _senderEmail.Text.Trim(),
+    };
+
+    internal static string TestSubject => T("Test message from BDS-Manager Notification System");
+    internal static string TestBody => T("You've successfully configured your BDS-Manager Email Notification System.\n\nEnsure to select the options you'd like to enable for notification, under Server, Email Notification Configuration within the BDS-Manager app.\n\nHappy Mining!");
+
+    /// <param name="recipients">Who the emails go to, as chosen on the Server page.</param>
+    /// <param name="send">Sends the test email.</param>
+    public SmtpSetupWindow(SmtpSettings settings, IReadOnlyList<string> recipients, Icon icon, Func<SmtpSettings, CancellationToken, Task> send)
+    {
+        _send = send;
+        _recipients = recipients;
+        SuspendLayout();
+        AutoScaleDimensions = new SizeF(96F, 96F);
+        AutoScaleMode = AutoScaleMode.Dpi;
+        Text = T("SMTP Setup");
+        Icon = icon;
+        FormBorderStyle = FormBorderStyle.FixedDialog;
+        MaximizeBox = MinimizeBox = ShowInTaskbar = false;
+        StartPosition = FormStartPosition.Manual; // see OnLoad
+        AutoSize = true;
+        AutoSizeMode = AutoSizeMode.GrowAndShrink;
+
+        _server.Text = settings.Server;
+        _port.Value = Math.Clamp(settings.Port, 1, 65535);
+        _verify.Checked = settings.VerifyCertificate;
+        _authenticate.Checked = settings.Authenticate;
+        _username.Text = settings.Username;
+        _password.Text = WebUiSecret.Unprotect(settings.ProtectedPassword) ?? "";
+        _secure.Checked = settings.Secure;
+        _senderName.Text = settings.SenderName;
+        _senderEmail.Text = settings.SenderEmail;
+
+        var grid = new TableLayoutPanel { ColumnCount = 2, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Margin = Padding.Empty };
+        grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        void Field(string label, Control box, int indent = 0)
+        {
+            box.AccessibleName = label.TrimEnd(':', '：', ' ');
+            grid.Controls.Add(new Label { Text = label, Font = Ore.Label, AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(6 + indent, 3, 10, 3) });
+            grid.Controls.Add(box);
+        }
+        void Line(Control control)
+        {
+            grid.Controls.Add(control);
+            grid.SetColumnSpan(control, 2);
+        }
+        Field(T("SMTP server:"), _server);
+        Field(T("SMTP port:"), _port);
+        Line(_verify);
+        Line(_authenticate);
+        Field(T("Username:"), _username, indent: 30);
+        Field(T("Password:"), _password, indent: 30);
+        Line(_secure);
+        Field(T("Sender name:"), _senderName);
+        Field(T("Sender email:"), _senderEmail);
+        Line(new Label { Text = T("The test email goes to the addresses under Deliver to, or to the sender email if there are none."), AutoSize = true, MaximumSize = new Size(540, 0), UseMnemonic = false, ForeColor = Ore.Muted, Margin = new Padding(6, 6, 3, 0) });
+
+        var save = new OreButton { Text = T("Save"), AutoSize = true, Kind = ButtonKind.Primary, MinimumSize = new Size(100, 0) };
+        var cancel = new OreButton { Text = T("Cancel"), AutoSize = true, DialogResult = DialogResult.Cancel, MinimumSize = new Size(100, 0) };
+        var right = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = false, Anchor = AnchorStyles.Right, Margin = Padding.Empty };
+        right.Controls.AddRange([cancel, save]);
+        var buttons = new TableLayoutPanel { ColumnCount = 2, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Anchor = AnchorStyles.Left | AnchorStyles.Right, Margin = new Padding(0, 14, 0, 0) };
+        buttons.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        buttons.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        buttons.Controls.Add(_test);
+        buttons.Controls.Add(right);
+
+        var stack = new TableLayoutPanel { ColumnCount = 1, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(14) };
+        stack.Controls.Add(grid);
+        stack.Controls.Add(_result);
+        stack.Controls.Add(buttons);
+        Controls.Add(stack);
+        AcceptButton = save;
+        CancelButton = cancel;
+
+        EnableAccount();
+        _authenticate.CheckedChanged += (_, _) => EnableAccount();
+        foreach (var box in new[] { _server, _username, _password, _senderName, _senderEmail }) box.TextChanged += (_, _) => Changed();
+        foreach (var box in new[] { _verify, _authenticate, _secure }) box.CheckedChanged += (_, _) => Changed();
+        _port.ValueChanged += (_, _) => Changed();
+        _test.Click += async (_, _) => await TestAsync();
+        save.Click += (_, _) => { if (Check()) DialogResult = DialogResult.OK; };
+        ActiveControl = _server;
+        TitleStrip.OnTopOf(this, OreIcons.Email);
+        ResumeLayout();
+    }
+
+    private static OreCheckBox Switch(string text) => new() { Text = text, AutoSize = true, Switch = true, Margin = new Padding(6, 8, 3, 8) };
+
+    private void EnableAccount() => _username.Enabled = _password.Enabled = _authenticate.Checked;
+
+    /// <summary>Other settings than those tested: they can be tested again.</summary>
+    private void Changed()
+    {
+        if (_testing) return; // the boxes are greyed out then
+        _passed = false;
+        _test.Enabled = true;
+        _result.Text = "";
+    }
+
+    private void Say(string text, Color colour)
+    {
+        _result.ForeColor = colour;
+        _result.Text = text;
+    }
+
+    /// <summary>Whether what is typed can be used; if not, says why.</summary>
+    private bool Check()
+    {
+        var typed = Settings;
+        var problem = typed.Server.Length == 0 ? T("Type the name of the SMTP server.")
+            : typed.Authenticate && typed.Username.Length == 0 ? T("Type the username, or turn off Authentication required.")
+            : !SmtpSettings.IsAddress(typed.SenderEmail) ? T("Type a sender email such as name@example.com.")
+            : null;
+        if (problem != null) Say(problem, Ore.Orange);
+        return problem == null;
+    }
+
+    private async Task TestAsync()
+    {
+        if (_testing || _passed || !Check()) return;
+        var typed = Settings;
+        _testing = true;
+        Freeze(true);
+        Say(T("Sending a test email…"), Ore.Muted);
+        try
+        {
+            await _send(typed, _closed.Token);
+            if (IsDisposed || _closed.IsCancellationRequested) return;
+            _passed = true;
+            Say(T($"The test email was sent to {string.Join(", ", EmailSender.To(typed, _recipients))}."), Ore.Green);
+        }
+        catch (OperationCanceledException) { } // the window was closed
+        catch (Exception ex) when (EmailSender.IsFailure(ex))
+        {
+            if (!IsDisposed) Say(EmailSender.Explain(ex), Ore.Orange);
+        }
+        finally
+        {
+            _testing = false;
+            if (!IsDisposed) Freeze(false);
+        }
+    }
+
+    /// <summary>Nothing can be changed while a test runs, so its result is about what is shown.</summary>
+    private void Freeze(bool on)
+    {
+        foreach (var control in new Control[] { _server, _port, _verify, _authenticate, _secure, _senderName, _senderEmail }) control.Enabled = !on;
+        if (on) _username.Enabled = _password.Enabled = false;
+        else EnableAccount();
+        _test.Enabled = !on && !_passed;
+    }
+
+    protected override void OnLoad(EventArgs e)
+    {
+        base.OnLoad(e);
+        WindowPlacement.Center(this);
+    }
+
+    protected override void OnFormClosed(FormClosedEventArgs e)
+    {
+        _closed.Cancel();
+        base.OnFormClosed(e);
+    }
+}

@@ -152,7 +152,12 @@ public sealed partial class MainForm
             SaveSettings();
             if (_appUpdate == null) Log("BDS Manager is up to date.");
             else if (latest.Version != known) Log($"BDS Manager {latest.Text} is available (this is {AppUpdate.Current}). Update it on the About page.");
-            if (_appUpdate != null) DiscordAppUpdateFound(_appUpdate);
+            if (_appUpdate != null)
+            {
+                DiscordAppUpdateFound(_appUpdate);
+                var found = _appUpdate;
+                _ = ForAsync(null, () => EmailAppUpdateFoundAsync(found));
+            }
         }
         catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or InvalidDataException or IOException)
         {

@@ -567,6 +567,27 @@ internal static class OreIcons
         "                ",
     ];
 
+    /// <summary>An envelope.</summary>
+    public static readonly string[] Email =
+    [
+        "                ",
+        "                ",
+        " kkkkkkkkkkkkkk ",
+        " kgwwwwwwwwwwgk ",
+        " kwgwwwwwwwwgwk ",
+        " kwwgwwwwwwgwwk ",
+        " kwwwgwwwwgwwwk ",
+        " kwwwwgrrgwwwwk ",
+        " kwwwwwrrwwwwwk ",
+        " kwwwwwwwwwwwwk ",
+        " kwwwwwwwwwwwwk ",
+        " kllllllllllllk ",
+        " kkkkkkkkkkkkkk ",
+        "                ",
+        "                ",
+        "                ",
+    ];
+
     /// <summary>A bell.</summary>
     public static readonly string[] Notifications =
     [

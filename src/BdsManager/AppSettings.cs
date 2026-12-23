@@ -47,6 +47,12 @@ public sealed class AppSettings
         public BdsMode? Mode;
         public bool DiscordModule;
         public string? DiscordAppUpdatePosted;
+        public bool EmailModule;
+        public bool EmailAppUpdates;
+        public string? EmailAppUpdateSent;
+        public SmtpSettings? Smtp;
+        public List<string> EmailRecipients = [];
+        public string EmailSubjectPrefix = EmailSender.DefaultSubjectPrefix;
     }
 
     private AppWideValues _wide = new();
@@ -357,6 +363,30 @@ public sealed class AppSettings
     /// <summary>The version of BDS Manager last posted about as available, so each is mentioned once.</summary>
     [AppWide]
     public string? DiscordAppUpdatePosted { get => _wide.DiscordAppUpdatePosted; set => _wide.DiscordAppUpdatePosted = value; }
+
+    /// <summary>The main switch of the Email Notification Configuration: off, no emails are sent.</summary>
+    [AppWide]
+    public bool EmailModule { get => _wide.EmailModule; set => _wide.EmailModule = value; }
+
+    /// <summary>"Email notification for BDS Manager Updates".</summary>
+    [AppWide]
+    public bool EmailAppUpdates { get => _wide.EmailAppUpdates; set => _wide.EmailAppUpdates = value; }
+
+    /// <summary>The version of BDS Manager last emailed about as available, so each is mentioned once.</summary>
+    [AppWide]
+    public string? EmailAppUpdateSent { get => _wide.EmailAppUpdateSent; set => _wide.EmailAppUpdateSent = value; }
+
+    /// <summary>The mail server emails are sent through.</summary>
+    [AppWide]
+    public SmtpSettings Smtp { get => _wide.Smtp ??= new(); set => _wide.Smtp = value; }
+
+    /// <summary>The addresses the emails go to; empty for the sender's own.</summary>
+    [AppWide]
+    public List<string> EmailRecipients { get => _wide.EmailRecipients; set => _wide.EmailRecipients = value ?? []; }
+
+    /// <summary>What the subject of each email begins with, before the event it is about.</summary>
+    [AppWide]
+    public string EmailSubjectPrefix { get => _wide.EmailSubjectPrefix; set => _wide.EmailSubjectPrefix = value ?? ""; }
 
     /// <summary>The firewall rules BDS Manager last made for this instance.</summary>
     public FirewallSet? Firewall { get; set; }

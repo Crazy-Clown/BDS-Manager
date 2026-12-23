@@ -23,6 +23,7 @@ Where to find things in the source. Most files start with a comment that says wh
 | Instances | `Instances.cs`, `InstanceRun.cs`, `InstancePorts.cs`, `NewInstanceWindow.cs`, `DeleteInstanceWindow.cs`, `MainForm.Instances.cs`, `MainForm.InstanceMonitor.cs` |
 | Running a server | `ServerController.cs`, `CrashRestarts.cs`, `RestartSchedule.cs`, `MainForm.KeepRunning.cs` |
 | Server updates | `UpdateChecker.cs`, `Downloader.cs`, `ServerInstaller.cs`, `MainForm.AutoInstall.cs` |
+| Email notifications | `EmailSender.cs`, `SmtpSetupWindow.cs`, `MainForm.Email.cs` |
 | Updates of BDS Manager | `AppUpdate.cs`, `MainForm.AppUpdate.cs` |
 | Server settings | `ServerProperties.cs`, `ServerOptions.cs`, `SettingsReset.cs`, `SettingsBackups.cs`, `WorldSettings.cs` |
 | Console | `ConsoleInput.cs`, `ConsoleBox.cs`, `MainForm.ConsoleBox.cs` |

@@ -65,4 +65,6 @@ dotnet publish src/BdsManager -c Release -r win-x64 --self-contained false -p:Pu
 
 The fonts [Pixelify Sans](https://github.com/eifetx/Pixelify-Sans), [Jersey 10](https://github.com/scfried/soft-type-jersey) and [Monocraft](https://github.com/IdreesInc/Monocraft) are used under the SIL Open Font License 1.1 (licence texts in `src/BdsManager/Fonts`). The icons and scenery are BDS Manager's own; no Minecraft artwork is included.
 
+Emails are sent with [MailKit](https://github.com/jstedfast/MailKit) and [MimeKit](https://github.com/jstedfast/MimeKit) (MIT License, copyright .NET Foundation and Contributors).
+
 BDS Manager is not an official Minecraft product, and is not approved by or associated with Mojang or Microsoft.

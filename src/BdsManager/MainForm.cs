@@ -301,20 +301,26 @@ public sealed partial class MainForm : OreForm
         updateGrid.Controls.Add(_progressLabel, 2, 0);
         _autoUpdateBox.Checked = _settings.CheckForUpdatesOnStartup;
         _checkAtStartupBox.Checked = _settings.CheckAtStartup;
-        var checkRow = Row(_autoUpdateBox, _checkEveryValue, _checkEveryUnit, _checkAtStartupBox);
+        var checkRow = Row(_autoUpdateBox, _checkEveryValue, _checkEveryUnit, _checkAtStartupBox, _emailAppUpdatesBox);
         checkRow.Margin = new Padding(0, 5, 0, 0);
-        checkRow.WrapContents = true; // in a narrow window, Check on startup goes on a line of its own
+        checkRow.WrapContents = true; // in a narrow window, the switches after the first go on lines of their own
         checkRow.Anchor = AnchorStyles.Left | AnchorStyles.Right;
-        // Beside the unit with a gap, if there is room for it; else on its own line, under the switch above it.
-        void PlaceCheckAtStartup()
+        // Each beside what is before it with a gap, if there is room for it; else on a line of its own, under the switch above it.
+        void PlaceCheckSwitches()
         {
-            var before = new Control[] { _autoUpdateBox, _checkEveryValue, _checkEveryUnit }.Sum(c => c.Width + c.Margin.Horizontal);
-            var fits = before + LogicalToDeviceUnits(16) + _checkAtStartupBox.PreferredSize.Width + _checkAtStartupBox.Margin.Right <= checkRow.ClientSize.Width;
-            var left = LogicalToDeviceUnits(fits ? 16 : 3);
-            if (_checkAtStartupBox.Margin.Left != left) _checkAtStartupBox.Margin = _checkAtStartupBox.Margin with { Left = left };
+            var used = new Control[] { _autoUpdateBox, _checkEveryValue, _checkEveryUnit }.Sum(c => c.Width + c.Margin.Horizontal);
+            foreach (var box in new[] { _checkAtStartupBox, _emailAppUpdatesBox })
+            {
+                var width = box.PreferredSize.Width + box.Margin.Right;
+                var fits = used + LogicalToDeviceUnits(16) + width <= checkRow.ClientSize.Width;
+                var left = LogicalToDeviceUnits(fits ? 16 : 3);
+                used = fits ? used + left + width : left + width;
+                if (box.Margin.Left != left) box.Margin = box.Margin with { Left = left };
+            }
         }
-        checkRow.SizeChanged += (_, _) => PlaceCheckAtStartup();
-        _checkAtStartupBox.SizeChanged += (_, _) => PlaceCheckAtStartup(); // another language
+        checkRow.SizeChanged += (_, _) => PlaceCheckSwitches();
+        _checkAtStartupBox.SizeChanged += (_, _) => PlaceCheckSwitches(); // another language
+        _emailAppUpdatesBox.SizeChanged += (_, _) => PlaceCheckSwitches();
         updateGrid.Controls.Add(checkRow, 0, 1);
         updateGrid.SetColumnSpan(checkRow, 3);
         var installRow = Row(_autoInstallBox, _quietTimeValue, _quietTimeUnit);
@@ -328,7 +334,7 @@ public sealed partial class MainForm : OreForm
         _tabs.Add(_serverTab = TabWith(T("Server"), OreIcons.Server, folderGroup, Foldable("status", statusGroup, OreIcons.Status, openAtFirst: true),
             Foldable("updater", updateGroup, OreIcons.Updater), Foldable("instance-monitor", BuildInstanceMonitor(), OreIcons.Instances, openAtFirst: true),
             Foldable("keep-running", BuildKeepRunningGroup(), OreIcons.KeepRunning),
-            Foldable("discord", BuildDiscordGroup(), OreIcons.Notifications), BuildAdvancedGroup(), Foldable("core-settings", BuildSettingsGroup(), OreIcons.Settings)));
+            Foldable("discord", BuildDiscordGroup(), OreIcons.Notifications), Foldable("email", BuildEmailGroup(), OreIcons.Email), BuildAdvancedGroup(), Foldable("core-settings", BuildSettingsGroup(), OreIcons.Settings)));
         StartupStepDone("the Server page");
         _tabs.Add(_consoleTab = new OrePage(T("Console"), OreIcons.Console));
         _tabs.Add(_worldsTab = BuildWorldsTab());
