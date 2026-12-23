@@ -1292,6 +1292,8 @@
     "worlds.em-to-name": "Envoyer à",
     "worlds.em-to-hint": "Séparez les adresses par la touche Entrée ou une virgule. Si ce champ est vide, les e-mails vont à l’e-mail de l’expéditeur dans « Configuration SMTP ».",
     "worlds.em-to-bad": "Adresse e-mail non valide, donc ignorée : {addresses}",
+    "worlds.em-web-users": "Envoyer aussi aux utilisateurs de l’interface web",
+    "worlds.em-web-users-about": "Les utilisateurs de l’interface web dont le compte a une adresse e-mail reçoivent aussi chaque notification. Si la liste des destinataires est vide, eux seuls les reçoivent.",
     "worlds.em-prefix": "Préfixe de l’objet :",
     "worlds.em-prefix-name": "Préfixe de l’objet",
     "worlds.em-example": "Exemple d’objet : {subject}",

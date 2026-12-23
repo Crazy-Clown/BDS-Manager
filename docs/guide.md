@@ -82,7 +82,7 @@ BDS Manager can send an email when something happens, through your own mail serv
 
 1. On the Server page, open **Email Notification Configuration** and switch on **Enable Email Notifications**.
 2. Click **SMTP Setup**, fill in your mail server and click **Test Settings**. Turn off **Apply to all instances** to give an instance its own mail server.
-3. Under **Deliver to**, type the addresses, separated by commas or Enter. The **Subject prefix** starts every subject.
+3. Under **Deliver to**, type the addresses, separated by commas or Enter. Switch on **Also send to Web UI users** to include the Web Management accounts that have an email address. The **Subject prefix** starts every subject.
 4. Click **Send Triggers** and switch on what you want to hear about. Everything is off at first.
 
 The password is kept encrypted. Every email, and every error, is noted in `Data\logs\BDS-Manager logs`.

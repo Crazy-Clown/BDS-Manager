@@ -1292,6 +1292,8 @@
     "worlds.em-to-name": "收件者",
     "worlds.em-to-hint": "按 Enter 鍵或用逗號分隔多個地址。留空時，郵件會寄到「SMTP 設定」中的寄件者電子郵件。",
     "worlds.em-to-bad": "不是電子郵件地址，已略過：{addresses}",
+    "worlds.em-web-users": "同時傳送給 Web UI 使用者",
+    "worlds.em-web-users-about": "帳戶中有電子郵件地址的 Web UI 使用者也會收到每則通知。如果收件者清單為空，則只有他們會收到。",
     "worlds.em-prefix": "主旨前綴：",
     "worlds.em-prefix-name": "主旨前綴",
     "worlds.em-example": "主旨範例：{subject}",

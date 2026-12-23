@@ -1292,6 +1292,8 @@
     "worlds.em-to-name": "Deliver to",
     "worlds.em-to-hint": "Press Enter or type a comma between addresses. Left empty, emails go to the sender email in SMTP Setup.",
     "worlds.em-to-bad": "Not an email address, so left out: {addresses}",
+    "worlds.em-web-users": "Also send to Web UI users",
+    "worlds.em-web-users-about": "Web UI users with an email address in their account get every notification too. If Deliver to is empty, only they get them.",
     "worlds.em-prefix": "Subject prefix:",
     "worlds.em-prefix-name": "Subject prefix",
     "worlds.em-example": "Example subject: {subject}",

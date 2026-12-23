@@ -53,6 +53,7 @@ public sealed class AppSettings
         public SmtpSettings? Smtp;
         public bool SmtpPerInstance;
         public List<string> EmailRecipients = [];
+        public bool EmailWebUsers;
         public string EmailSubjectPrefix = EmailSender.DefaultSubjectPrefix;
     }
 
@@ -394,6 +395,10 @@ public sealed class AppSettings
     /// <summary>The addresses the emails go to; empty for the sender's own.</summary>
     [AppWide]
     public List<string> EmailRecipients { get => _wide.EmailRecipients; set => _wide.EmailRecipients = value ?? []; }
+
+    /// <summary>The emails also go to the accounts of the Web Management UI that have an email address. Off by default.</summary>
+    [AppWide]
+    public bool EmailWebUsers { get => _wide.EmailWebUsers; set => _wide.EmailWebUsers = value; }
 
     /// <summary>What the subject of each email begins with, before the event it is about.</summary>
     [AppWide]

@@ -19,6 +19,7 @@ public sealed partial class MainForm
         PlaceholderText = "name@example.com, admin@example.com",
     };
     private readonly Label _emailToProblem = new() { AutoSize = true, MaximumSize = new Size(700, 0), UseMnemonic = false, ForeColor = Ore.Orange, Margin = new Padding(4, 2, 3, 2), Visible = false };
+    private readonly OreCheckBox _emailWebUsersBox = KeepRunningSwitch(T("Also send to Web UI users"));
     private readonly OreTextBox _emailPrefixBox = new() { Width = 460, MinimumSize = new Size(460, 34), /* laid out while hidden, it would shrink */ MaxLength = 60, AccessibleName = T("Subject prefix") };
     private readonly Label _emailSubjectExample = new() { AutoSize = true, UseMnemonic = false, ForeColor = Ore.Muted, Margin = new Padding(4, 2, 3, 6) };
     private readonly System.Windows.Forms.Timer _emailTyped = new() { Interval = 1000 };
@@ -48,11 +49,14 @@ public sealed partial class MainForm
         fields.Controls.Add(_emailToBox, 1, 0);
         fields.Controls.Add(new Label { Text = T("Press Enter or type a comma between addresses. Left empty, emails go to the sender email in SMTP Setup."), AutoSize = true, MaximumSize = new Size(700, 0), UseMnemonic = false, ForeColor = Ore.Muted, Margin = new Padding(4, 2, 3, 2) }, 1, 1);
         fields.Controls.Add(_emailToProblem, 1, 2);
-        fields.Controls.Add(prefixLabel, 0, 3);
-        fields.Controls.Add(_emailPrefixBox, 1, 3);
-        fields.Controls.Add(_emailSubjectExample, 1, 4);
+        fields.Controls.Add(_emailWebUsersBox, 1, 3);
+        fields.Controls.Add(new Label { Text = T("Web UI users with an email address in their account get every notification too. If Deliver to is empty, only they get them."), AutoSize = true, MaximumSize = new Size(700, 0), UseMnemonic = false, ForeColor = Ore.Muted, Margin = new Padding(4, 2, 3, 8) }, 1, 4);
+        fields.Controls.Add(prefixLabel, 0, 5);
+        fields.Controls.Add(_emailPrefixBox, 1, 5);
+        fields.Controls.Add(_emailSubjectExample, 1, 6);
         body.Controls.Add(fields);
         _emailToBox.Text = string.Join(Environment.NewLine, _main.EmailRecipients);
+        _emailWebUsersBox.Checked = _main.EmailWebUsers;
         _emailPrefixBox.Text = _main.EmailSubjectPrefix;
         ShowEmailSubject();
 
@@ -61,6 +65,7 @@ public sealed partial class MainForm
         _emailSection = Group(T("Email Notification Configuration"), all);
         ShowEmail();
         _emailOnBox.CheckedChanged += (_, _) => For(null, () => SwitchEmail(_emailOnBox.Checked));
+        _emailWebUsersBox.CheckedChanged += (_, _) => For(null, () => SwitchEmailWebUsers(_emailWebUsersBox.Checked));
         _emailAppUpdatesBox.CheckedChanged += (_, _) => For(null, () => SwitchEmailAppUpdates(_emailAppUpdatesBox.Checked));
         // Saved when typing pauses, and when the box is left; only then is what isn't an address pointed out.
         _emailTyped.Tick += (_, _) => For(null, () => SaveEmailTexts(left: false));
@@ -107,6 +112,14 @@ public sealed partial class MainForm
         SaveSettings();
         _appLog.Info(on ? "SMTP: email notifications were turned on" : "SMTP: email notifications were turned off; the SMTP settings are kept");
         ShowEmail();
+    }
+
+    private void SwitchEmailWebUsers(bool on)
+    {
+        if (_main.EmailWebUsers == on) return;
+        _main.EmailWebUsers = on;
+        SaveSettings();
+        _appLog.Info($"SMTP: sending to the web UI users with an email address was turned {(on ? "on" : "off")}");
     }
 
     /// <summary>"Email notification for BDS Manager Updates". It needs the module and a mail server, so says so if they aren't there yet.</summary>
@@ -198,7 +211,7 @@ public sealed partial class MainForm
         }
         subject ??= DiscordEventName(what) + (instance != null ? $": {instance.Name}" : "");
         var body = text + "\n\n" + (instance != null ? $"{T("Instance:")} {instance.Name}\n" : "") + DateTime.Now.ToString("g", CultureInfo.CurrentCulture);
-        _emails.Add($"the {what} email", smtp, [.. _main.EmailRecipients], EmailSender.Subject(_main.EmailSubjectPrefix, subject), body,
+        _emails.Add($"the {what} email", smtp, EmailSender.WithUsers(_main.EmailRecipients, _main.EmailWebUsers ? _webUsers.Users() : []), EmailSender.Subject(_main.EmailSubjectPrefix, subject), body,
             done == null ? null : sent => RunOnUi(() => done(sent)));
         return true;
     }

@@ -1292,6 +1292,8 @@
     "worlds.em-to-name": "收件人",
     "worlds.em-to-hint": "按 Enter 键或用逗号分隔多个地址。留空时，邮件会发送到“SMTP 设置”中的发件人邮箱。",
     "worlds.em-to-bad": "不是电子邮件地址，已忽略：{addresses}",
+    "worlds.em-web-users": "同时发送给 Web UI 用户",
+    "worlds.em-web-users-about": "账户中有电子邮件地址的 Web UI 用户也会收到每条通知。如果收件人列表为空，则只有他们会收到。",
     "worlds.em-prefix": "主题前缀：",
     "worlds.em-prefix-name": "主题前缀",
     "worlds.em-example": "主题示例：{subject}",

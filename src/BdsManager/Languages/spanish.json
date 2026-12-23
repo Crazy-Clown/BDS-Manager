@@ -1292,6 +1292,8 @@
     "worlds.em-to-name": "Entregar a",
     "worlds.em-to-hint": "Separa las direcciones con Intro o una coma. Si se deja vacío, los correos van al correo del remitente de «Configurar SMTP».",
     "worlds.em-to-bad": "No es una dirección de correo, así que se omite: {addresses}",
+    "worlds.em-web-users": "Enviar también a los usuarios de la interfaz web",
+    "worlds.em-web-users-about": "Los usuarios de la interfaz web con una dirección de correo en su cuenta también reciben cada notificación. Si la lista de destinatarios está vacía, solo ellos las reciben.",
     "worlds.em-prefix": "Prefijo del asunto:",
     "worlds.em-prefix-name": "Prefijo del asunto",
     "worlds.em-example": "Ejemplo de asunto: {subject}",

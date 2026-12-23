@@ -51,6 +51,10 @@ public static class EmailSender
         return ([.. typed.Where(SmtpSettings.IsAddress)], [.. typed.Where(t => !SmtpSettings.IsAddress(t))]);
     }
 
+    /// <summary>The recipients with the email addresses of web UI accounts added: each address once, those without one left out.</summary>
+    public static List<string> WithUsers(IEnumerable<string> recipients, IEnumerable<WebUser> users) =>
+        [.. recipients.Concat(users.Select(u => u.Email?.Trim() ?? "").Where(SmtpSettings.IsAddress)).Distinct(StringComparer.OrdinalIgnoreCase)];
+
     /// <summary>Who gets an email: those chosen, or the sender's own address.</summary>
     public static IReadOnlyList<string> To(SmtpSettings settings, IReadOnlyList<string> recipients) => recipients.Count > 0 ? recipients : [settings.SenderEmail];
 

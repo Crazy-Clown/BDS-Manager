@@ -1292,6 +1292,8 @@
     "worlds.em-to-name": "Senden an",
     "worlds.em-to-hint": "Trenne Adressen mit der Eingabetaste oder einem Komma. Bleibt das Feld leer, gehen E-Mails an die Absenderadresse unter „SMTP einrichten“.",
     "worlds.em-to-bad": "Keine E-Mail-Adresse, daher ausgelassen: {addresses}",
+    "worlds.em-web-users": "Auch an Web-UI-Benutzer senden",
+    "worlds.em-web-users-about": "Web-UI-Benutzer mit einer E-Mail-Adresse in ihrem Konto erhalten ebenfalls jede Benachrichtigung. Ist die Empfängerliste leer, erhalten nur sie die E-Mails.",
     "worlds.em-prefix": "Betreff-Präfix:",
     "worlds.em-prefix-name": "Betreff-Präfix",
     "worlds.em-example": "Beispiel für den Betreff: {subject}",

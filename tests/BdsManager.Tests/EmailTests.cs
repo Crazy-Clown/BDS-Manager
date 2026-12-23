@@ -206,7 +206,7 @@ public sealed class EmailTests : IDisposable
         Assert.True(read.EmailModule && read.Smtp.Ready);
         Assert.Equal(Password, WebUiSecret.Unprotect(read.Smtp.ProtectedPassword));
         Assert.False(new AppSettings().EmailModule || new AppSettings().EmailTriggers.Count > 0 || new AppSettings().Smtp.Ready);
-        foreach (var name in new[] { nameof(AppSettings.EmailModule), nameof(AppSettings.EmailTriggers), nameof(AppSettings.EmailAppUpdateSent), nameof(AppSettings.Smtp), nameof(AppSettings.SmtpPerInstance), nameof(AppSettings.EmailRecipients), nameof(AppSettings.EmailSubjectPrefix) })
+        foreach (var name in new[] { nameof(AppSettings.EmailModule), nameof(AppSettings.EmailTriggers), nameof(AppSettings.EmailAppUpdateSent), nameof(AppSettings.Smtp), nameof(AppSettings.SmtpPerInstance), nameof(AppSettings.EmailRecipients), nameof(AppSettings.EmailWebUsers), nameof(AppSettings.EmailSubjectPrefix) })
             Assert.True(typeof(AppSettings).GetProperty(name)!.IsDefined(typeof(AppWideAttribute), false));
     }
 
@@ -315,6 +315,17 @@ public sealed class EmailTests : IDisposable
         });
         Assert.Equal(["12", "Server crashes"], texts);
         Assert.Equal(["Crash False", "BackupFailed True"], changed);
+    }
+
+    [Fact]
+    public void Web_users_with_an_email_address_are_added_once()
+    {
+        static WebUser User(string name, string? email) => new(name, "", "", default, default, Email: email);
+        WebUser[] users = [User("A", "a@example.com"), User("B", null), User("C", "C@example.org"), User("D", "c@example.org"), User("E", "nobody")];
+        Assert.Equal(["A@example.com", "x@example.com", "C@example.org"], EmailSender.WithUsers(["A@example.com", "x@example.com"], users));
+        Assert.Equal(["a@example.com", "C@example.org"], EmailSender.WithUsers([], users));
+        Assert.Empty(EmailSender.WithUsers([], []));
+        Assert.False(new AppSettings().EmailWebUsers);
     }
 
     [Fact]
