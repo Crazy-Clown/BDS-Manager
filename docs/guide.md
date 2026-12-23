@@ -55,7 +55,7 @@ If you move a server folder on the same drive, BDS Manager finds it again. Other
 
 ### Server updates
 
-**Bedrock Server Updater** looks for new server versions on minecraft.net. It asks before it installs one, unless you switch on **Install updates after no player activity for**. It then installs updates by itself once nobody has been online for that long. **Check on startup** also looks for a new server version each time BDS Manager starts. BDS Manager's own updates are always checked at start-up, whether it is on or off.
+**Bedrock Server Updater** looks for new server versions on minecraft.net. It asks before it installs one, unless you switch on **Install updates after no player activity for**. It then installs updates by itself once nobody has been online for that long.
 
 An update stops the server safely, replaces only the files that changed, and keeps your worlds, settings, allowlist and permissions. If it fails, the old files are put back.
 
@@ -230,7 +230,7 @@ Processor, memory, players and storage for each server, with graphs of the last 
 
 **About** sums up BDS Manager, the server, the world, the network and this PC.
 
-BDS Manager looks for its own updates on GitHub each time it starts and once a day, and shows a notice when there is one. It installs an update only after you confirm. If servers are running, it stops them safely and starts them again afterwards. You can turn the daily check off here; the one at start-up is always made.
+BDS Manager looks for its own updates on GitHub once a day and shows a notice when there is one. It installs an update only after you confirm. If servers are running, it stops them safely and starts them again afterwards. You can turn the checks off here.
 
 **Language:** click the globe at the top right. The texts are in `Data\languages`, where you can change them. To add a language, copy `english.json` and translate it. The translations weren't made by native speakers, so corrections are welcome.
 

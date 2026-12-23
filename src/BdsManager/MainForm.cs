@@ -479,7 +479,6 @@ public sealed partial class MainForm : OreForm
         _manageInstancesButton.Click += async (_, _) => await ManageInstancesAsync();
         _refreshInstancesButton.Click += (_, _) => For(null, ForgetMissingInstances);
         _autoUpdateBox.CheckedChanged += async (_, _) => await SetAutoUpdateAsync(_autoUpdateBox.Checked);
-        _appUpdateTip.SetToolTip(_checkAtStartupBox, T("Checks minecraft.net for a new Bedrock server each time BDS Manager starts. Updates of BDS Manager itself are always checked at start-up, also with this off."));
         _checkAtStartupBox.CheckedChanged += (_, _) => SetCheckAtStartup(_checkAtStartupBox.Checked);
         _actionsButton.Click += async (_, _) => await ActionsClickedAsync();
         _modeButton.Click += async (_, _) => await ForAsync(null, () => ChooseModeAsync(atStart: false));
