@@ -49,6 +49,17 @@ internal sealed class Bridge(TextWriter toBdsManager, ILogger<Bridge> log)
         lock (_lock) return [.. _instances.Select(i => (i.Name, _players.TryGetValue(i.Name, out var p) ? p : (IReadOnlyList<WebPlayer>)[]))];
     }
 
+    private readonly Dictionary<string, WebPlayerLog> _playerLogs = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Today's visits to an instance changed: its name.</summary>
+    public event Action<string>? PlayerLogsChanged;
+
+    /// <summary>Today's visits to every instance BDS Manager has sent them for, in the order of the instances.</summary>
+    public IReadOnlyList<(string Instance, WebPlayerLog Log)> PlayerLogs()
+    {
+        lock (_lock) return [.. _instances.Where(i => _playerLogs.ContainsKey(i.Name)).Select(i => (i.Name, _playerLogs[i.Name]))];
+    }
+
     /// <summary>The worlds of an instance changed: its name.</summary>
     public event Action<string>? WorldsChanged;
 
@@ -101,6 +112,8 @@ internal sealed class Bridge(TextWriter toBdsManager, ILogger<Bridge> log)
                         _worlds.Remove(gone);
                     foreach (var gone in _players.Keys.Where(k => _instances.All(i => !string.Equals(i.Name, k, StringComparison.OrdinalIgnoreCase))).ToList())
                         _players.Remove(gone);
+                    foreach (var gone in _playerLogs.Keys.Where(k => _instances.All(i => !string.Equals(i.Name, k, StringComparison.OrdinalIgnoreCase))).ToList())
+                        _playerLogs.Remove(gone);
                 }
                 InstancesChanged?.Invoke();
                 break;
@@ -124,6 +137,10 @@ internal sealed class Bridge(TextWriter toBdsManager, ILogger<Bridge> log)
             case WebMessage.Players when message.Instance is { } of2:
                 lock (_lock) _players[of2] = message.PlayerList ?? [];
                 PlayersChanged?.Invoke(of2);
+                break;
+            case WebMessage.PlayerLogs when message is { Instance: { } of3, PlayerLog: { } playerLog }:
+                lock (_lock) _playerLogs[of3] = playerLog;
+                PlayerLogsChanged?.Invoke(of3);
                 break;
             case WebMessage.Settings:
                 lock (_lock) Settings = message;

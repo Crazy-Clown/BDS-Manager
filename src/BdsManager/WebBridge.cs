@@ -16,6 +16,7 @@ namespace BdsManager;
 //                              page       the sections of a page of an instance (its Server page), whenever they change
 //                              worlds     the worlds of an instance, whenever they change
 //                              players    the players of an instance (online, and offline on the allowlist), whenever that changes
+//                              playerlog  today's visits of players to an instance, whenever that changes
 //                              reply      the answer to a request
 //   web server → BDS Manager   request    start, stop, restart or a console command, for an instance, by a signed-in account
 //
@@ -52,6 +53,15 @@ public sealed record WebWorld(string Name, string Status, bool Active, bool Runn
 /// is on). Status ("Online", "Offline") and Rows (permission, world, last online, total time) are in BDS Manager's language.
 /// </summary>
 public sealed record WebPlayer(string Name, bool Online, string Status, IReadOnlyList<WebRow> Rows);
+
+/// <summary>
+/// One visit of a player, as the Player Logs page lists it. At is when they joined (milliseconds since 1970), to put the
+/// visits of several instances in order; Status and Rows (world, joined, left, time online) are in BDS Manager's language.
+/// </summary>
+public sealed record WebVisit(string Name, bool Online, long At, string Status, IReadOnlyList<WebRow> Rows);
+
+/// <summary>Today's visits to an instance, the newest first. Day is the date as BDS Manager writes it; Kept is false while its player history is turned off.</summary>
+public sealed record WebPlayerLog(string Day, bool Kept, IReadOnlyList<WebVisit> Visits);
 
 /// <summary>A kind of console input (WebBridge.Kinds): its name, what it does, the box's hint, and whether it has a "To:" and a colour.</summary>
 public sealed record WebCommandKind(string Key, string Name, string About, string Placeholder, bool HasTo, bool HasColour);
@@ -97,7 +107,10 @@ public sealed record WebSection(string Key, string Title, string? Summary, IRead
 public sealed record WebMessage(string Type)
 {
     public const string Instances = "instances", Console = "console", Reply = "reply", Request = "request", Settings = "settings", Page = "page", Worlds = "worlds",
-        Players = "players";
+        Players = "players", PlayerLogs = "playerlog";
+
+    /// <summary>playerlog: today's visits to the instance (in <see cref="Instance"/>).</summary>
+    public WebPlayerLog? PlayerLog { get; init; }
 
     /// <summary>players: the players of the instance (in <see cref="Instance"/>) to list, online ones first.</summary>
     public IReadOnlyList<WebPlayer>? PlayerList { get; init; }

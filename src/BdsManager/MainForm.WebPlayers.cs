@@ -3,12 +3,16 @@ using System.Globalization;
 namespace BdsManager;
 
 // The web pages' Players page: for each instance, the players who are online, then (while its allowlist is on) those on
-// the allowlist who aren't. Only read here: nothing about the players is changed from the web.
+// the allowlist who aren't; and their Player Logs page: today's visits, from the player history of each instance. Only read
+// here: nothing about the players is changed from the web.
 public sealed partial class MainForm
 {
     private readonly Dictionary<string, string> _webPlayersSeen = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>The players of every instance, each sent when something about them changed since the last time.</summary>
+    /// <summary>The most visits of a day that are sent for an instance.</summary>
+    private const int MaxWebVisits = 500;
+
+    /// <summary>The players of every instance, and today's visits, each sent when something about them changed since the last time.</summary>
     private void SendWebPlayers()
     {
         var minute = DateTime.Now.ToString("yyyyMMddHHmm", CultureInfo.InvariantCulture); // the time online grows
@@ -24,12 +28,31 @@ public sealed partial class MainForm
                     Written(dir == null ? null : Path.Combine(dir, PlayerLists.AllowlistFile)).Ticks.ToString(CultureInfo.InvariantCulture),
                     Written(dir == null ? null : Path.Combine(dir, PlayerLists.PermissionsFile)).Ticks.ToString(CultureInfo.InvariantCulture),
                     Written(Path.Combine(Store.FolderOf(instance), PlayerHistory.FileName)).Ticks.ToString(CultureInfo.InvariantCulture),
-                    RunningWorldName() ?? "", minute, Lang.Current]);
+                    RunningWorldName() ?? "", _settings.KeepPlayerHistory ? "kept" : "", minute, Lang.Current]);
             });
             if (_webPlayersSeen.TryGetValue(instance.Name, out var seen) && seen == stamp) continue;
             var message = new WebMessage(WebMessage.Players) { Instance = instance.Name, PlayerList = WebPlayersOf(run) };
-            if (_webUi.Send(message)) _webPlayersSeen[instance.Name] = stamp;
+            var log = new WebMessage(WebMessage.PlayerLogs) { Instance = instance.Name, PlayerLog = WebPlayerLogOf(run) };
+            if (_webUi.Send(message) && _webUi.Send(log)) _webPlayersSeen[instance.Name] = stamp;
         }
+    }
+
+    /// <summary>What the Player Logs page lists for an instance: today's visits, as the player history on the Logs page has them.</summary>
+    private WebPlayerLog WebPlayerLogOf(InstanceRun run) => For(run, () =>
+        WebPlayerLogOf(run.History?.Visits ?? PlayerHistory.ReadVisits(Store.FolderOf(run.Instance!)), DateTime.Now, _settings.KeepPlayerHistory));
+
+    internal static WebPlayerLog WebPlayerLogOf(IEnumerable<Visit> visits, DateTime now, bool kept)
+    {
+        // The time only, or the date too for a visit that began before today.
+        string When(DateTime utc) => utc.ToLocalTime() is var at && at.Date == now.Date ? at.ToString("t", CultureInfo.CurrentCulture) : at.ToString("g", CultureInfo.CurrentCulture);
+        var list = PlayerHistory.OfDay(visits, now).Take(MaxWebVisits).Select(v =>
+        {
+            List<WebRow> rows = [new(T("World"), v.World.Length > 0 ? v.World : "—"), new(T("Joined"), When(v.Joined))];
+            if (v.Left is { } left) rows.Add(new(T("Left"), When(left)));
+            rows.Add(new(T("Time online"), SystemSummary.FormatDuration(v.Length(now.ToUniversalTime()))));
+            return new WebVisit(v.Name, v.Left == null, new DateTimeOffset(v.Joined).ToUnixTimeMilliseconds(), v.Left == null ? T("Online now") : T("Left"), rows);
+        });
+        return new WebPlayerLog(now.ToString("d", CultureInfo.CurrentCulture), kept, [.. list]);
     }
 
     /// <summary>

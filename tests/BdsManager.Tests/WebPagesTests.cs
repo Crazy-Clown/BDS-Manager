@@ -99,6 +99,32 @@ public sealed class WebPagesTests
     }
 
     [Fact]
+    public void The_player_logs_page_lists_today_s_visits_newest_first()
+    {
+        var now = DateTime.Today.AddHours(15);
+        DateTime At(double hours) => DateTime.Today.AddHours(hours).ToUniversalTime();
+        Visit[] visits =
+        [
+            new("1", "Yesterday", "W", At(-5), At(-4)),
+            new("2", "Overnight", "W", At(-1), At(1)),
+            new("3", "Alex", "W", At(9), At(10.5)),
+            new("4", "Steve", "", At(14), null),
+        ];
+        var log = MainForm.WebPlayerLogOf(visits, now, kept: true);
+        Assert.Equal(["Steve", "Alex", "Overnight"], log.Visits.Select(v => v.Name));
+        Assert.True(log.Visits[0].Online);
+        Assert.DoesNotContain(log.Visits[0].Rows, r => r.Label == "Left"); // still on
+        Assert.False(log.Visits[1].Online);
+        Assert.Contains(log.Visits[1].Rows, r => r.Label == "Left");
+        Assert.True(log.Visits[0].At > log.Visits[1].At);
+
+        var back = WebBridge.Decode(WebBridge.Encode(new WebMessage(WebMessage.PlayerLogs) { Instance = "A", PlayerLog = log }))!;
+        Assert.Equal(3, back.PlayerLog!.Visits.Count);
+        Assert.True(back.PlayerLog.Kept);
+        Assert.Equal(log.Day, back.PlayerLog.Day);
+    }
+
+    [Fact]
     public void The_players_page_reads_a_history_without_changing_it()
     {
         var folder = Directory.CreateTempSubdirectory("bdsm-history-").FullName;

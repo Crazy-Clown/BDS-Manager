@@ -159,7 +159,7 @@ Manage your servers from a browser on a phone or another PC.
 | --- | --- |
 | Start, stop and restart servers | Create, import, rename and delete instances |
 | Check for and install server updates | Create, edit, import, export, back up and restore worlds |
-| See who is online | Change the allowlist and permissions |
+| See who is online, and who played today | Change the allowlist and permissions |
 | See the worlds, and start or stop one | Change server, network and firewall settings |
 | Watch and use the console | Set up Discord, themes and language |
 | Change the restart and recovery settings | Manage web accounts and the HTTPS certificate |

@@ -30,6 +30,7 @@ internal static class Api
         // with ?instance=name&page=summary, updates or recovery that instance's Server page ("page") whenever it changes, and with page=console its
         // console: all of it first, then each new line; with page=worlds, summary or instances the worlds of every instance ("worlds"),
         // with page=players or page=summary the players of every instance ("players"),
+        // with page=player-logs today's visits to every instance ("playerlogs"),
         // whenever they change. The browser reconnects by itself if it breaks.
         api.MapGet("/events", Events);
 
@@ -77,6 +78,7 @@ internal static class Api
         var pageOf = page is "summary" or "updates" or "recovery" ? instance : null;
         var worlds = page is "worlds" or "summary" or "instances"; // the worlds of every instance (on Instances, for the cards' Worlds pop-up)
         var players = page is "players" or "summary"; // the players of every instance
+        var playerLogs = page == "player-logs"; // today's visits to every instance
         context.Response.ContentType = "text/event-stream";
         context.Response.Headers.CacheControl = "no-cache";
         // What is to be sent, in its order; a browser that can't keep up loses the oldest lines, not the page.
@@ -97,12 +99,14 @@ internal static class Api
         void Settings() => queue.Writer.TryWrite(Event("settings", new { palette = bridge.Settings?.Palette ?? [], consoleHelp = bridge.Settings?.ConsoleHelp }));
         void Worlds(string _) => queue.Writer.TryWrite(Event("worlds", new { instances = bridge.Worlds().Select(w => new { name = w.Instance, worlds = w.Worlds }) }));
         void Players(string _) => queue.Writer.TryWrite(Event("players", new { instances = bridge.Players().Select(p => new { name = p.Instance, players = p.Players }) }));
+        void PlayerLogs(string _) => queue.Writer.TryWrite(Event("playerlogs", new { instances = bridge.PlayerLogs().Select(l => new { name = l.Instance, log = l.Log }) }));
         bridge.InstancesChanged += Instances;
         bridge.ConsoleLine += Line;
         bridge.PageChanged += Page;
         bridge.SettingsChanged += Settings;
         if (worlds) bridge.WorldsChanged += Worlds;
         if (players) bridge.PlayersChanged += Players;
+        if (playerLogs) bridge.PlayerLogsChanged += PlayerLogs;
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted, lifetime.ApplicationStopping);
         try
         {
@@ -111,6 +115,7 @@ internal static class Api
             if (pageOf != null) Page(pageOf, "server");
             if (worlds) Worlds("");
             if (players) Players("");
+            if (playerLogs) PlayerLogs("");
             if (console != null) queue.Writer.TryWrite(Event("console", new { lines = bridge.Console(console), reset = true }));
             while (!stop.IsCancellationRequested)
             {
@@ -130,6 +135,7 @@ internal static class Api
             bridge.SettingsChanged -= Settings;
             bridge.WorldsChanged -= Worlds;
             bridge.PlayersChanged -= Players;
+            bridge.PlayerLogsChanged -= PlayerLogs;
         }
     }
 

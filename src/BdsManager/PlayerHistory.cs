@@ -138,6 +138,13 @@ public sealed class PlayerHistory
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return []; }
     }
 
+    /// <summary>The visits of a day (local time), the newest first: also one that began before it and wasn't over yet.</summary>
+    public static IReadOnlyList<Visit> OfDay(IEnumerable<Visit> visits, DateTime day)
+    {
+        var (from, until) = (day.Date.ToUniversalTime(), day.Date.AddDays(1).ToUniversalTime());
+        return [.. visits.Where(v => v.Joined < until && (v.Left == null || v.Left >= from)).OrderByDescending(v => v.Joined)];
+    }
+
     /// <summary>When each player was last on and for how long in all, by XUID, from visits such as <see cref="ReadVisits"/>'.</summary>
     public static IReadOnlyDictionary<string, PlayerTimes> TimesOf(IEnumerable<Visit> visits, DateTime now) =>
         visits.GroupBy(v => v.Xuid).ToDictionary(g => g.Key, g => new PlayerTimes(

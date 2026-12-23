@@ -1,5 +1,5 @@
 // The pages of the Web Management UI. The frame (bar, menu) comes from the web server; this fills in the page it says it is
-// (body data-page): "instances", "updates", "players", "worlds", "console", "recovery" or "summary". The parts of the Server
+// (body data-page): "instances", "updates", "players", "player-logs", "worlds", "console", "recovery" or "summary". The parts of the Server
 // page BDS Manager sends are shown apart: its status on Summary, its updater on Updates, its restart settings on Recovery. The instance a page is about is chosen in its instance bar, kept in
 // the address (?i=name) and remembered in this browser; it never changes what is open in BDS Manager on the PC.
 // What BDS Manager says comes as a stream of events (/api/events): the instances, the palette, the sections of the Server
@@ -19,6 +19,7 @@ let palette = [];
 let sections = []; // the Server page of the chosen instance, as BDS Manager sends it (shown in parts: see sectionsOf)
 let worldsOf = [];  // the worlds of every instance: [{ name, worlds }], on the Worlds, Summary and Instances pages
 let playersOf = []; // the players of every instance: [{ name, players }], on the Players and Summary pages
+let playerLogs = []; // today's visits to every instance: [{ name, log }], on the Player Logs page
 let consoleHelp = null; // the console box's kinds, colours, suggestions and words, in BDS Manager's language
 let connected = false;
 const working = new Set(); // "name/what" while a request is on its way
@@ -391,6 +392,27 @@ function playersPage() {
       offline.length ? el("ul", { class: "players" }, rows(offline)) : el("p", { class: "muted" }, t("webui.no-offline-players"))))];
 }
 
+// ─── The Player Logs page: today's visits to every instance (or the one chosen), the newest first ───
+let logsOf = ""; // the instance whose visits are shown; "" for all
+function playerLogsPage() {
+  if (playerLogs.length === 0) return [el("p", { class: "notice" }, t("webui.waiting"))];
+  if (!instances.some((i) => i.name === logsOf)) logsOf = ""; // it is gone
+  const shown = playerLogs.map(({ name, log }) => ({ instance: instances.find((i) => same(i.name, name)), log }))
+    .filter(({ instance }) => instance && (!logsOf || instance.name === logsOf));
+  const visits = shown.flatMap(({ instance, log }) => log.visits.map((v) => ({ instance, v }))).sort((a, b) => b.v.at - a.v.at);
+  const off = shown.filter(({ log }) => !log.kept);
+  return [el("div", { class: "log-head" },
+    el("span", { class: "log-day" }, t("webui.logs-today", { date: playerLogs[0].log.day })),
+    el("span", { class: "muted" }, t("webui.logs-count", { visits: visits.length, players: new Set(visits.map(({ v }) => v.name)).size })),
+    instances.length > 1 ? el("select", { class: "field log-picker", "aria-label": t("webui.instance"),
+      onchange: (e) => { logsOf = e.target.value; e.target.blur(); render(); } },
+      el("option", { value: "", selected: !logsOf }, t("webui.all-instances")),
+      instances.map((i) => el("option", { value: i.name, selected: i.name === logsOf }, i.name))) : null),
+  off.length ? el("p", { class: "muted" }, t("webui.logs-off", { names: off.map(({ instance }) => instance.name).join(", ") })) : null,
+  visits.length ? el("ul", { class: "players log-list" }, visits.map(({ instance, v }) => playerRow(instance, v)))
+    : el("p", { class: "notice" }, t("webui.logs-none"))];
+}
+
 // ─── The Worlds page: a tile for each world of each instance, in the instance's colour, in an Online and an Offline panel ───
 /** Starts the instance with this world: another world is loaded first, and a running server is stopped for that. */
 async function startWorld(instance, world) {
@@ -621,8 +643,8 @@ function render() {
   if (instances.length === 0) { bar.replaceChildren(); content.replaceChildren(el("p", { class: "notice" }, t("webui.no-instances"))); return; }
   if (!current()) choose(instances[0].name, true); // the remembered one is gone (deleted, renamed): the first one
   showChosenColour(current().colour);
-  // The Instances, Players, Worlds and Summary pages are about all of them: no instance bar there (Summary has its picker in a tile).
-  bar.replaceChildren(page === "instances" || page === "worlds" || page === "players" ? el("p", { class: "running-of" }, t("webui.running-of",
+  // The Instances, Players, Player Logs, Worlds and Summary pages are about all of them: no instance bar there (Summary has its picker in a tile).
+  bar.replaceChildren(page === "instances" || page === "worlds" || page === "players" || page === "player-logs" ? el("p", { class: "running-of" }, t("webui.running-of",
     { running: instances.filter((i) => i.running).length, total: instances.length })) : page === "summary" ? "" : instanceBar());
   const instance = current();
   if (page === "summary") {
@@ -636,6 +658,8 @@ function render() {
       shown.length ? shown.map((s) => section(instance, s)) : el("p", { class: "notice" }, t("webui.waiting"))));
   } else if (page === "players") {
     content.replaceChildren(...playersPage());
+  } else if (page === "player-logs") {
+    content.replaceChildren(...playerLogsPage().filter(Boolean));
   } else if (page === "console") {
     content.replaceChildren(consoleBar(instance));
     commandBox.disabled = !instance.running;
@@ -734,7 +758,7 @@ function listen() {
   events?.close();
   listeningFor = want;
   events = new EventSource("/api/events" + (want ? "?instance=" + encodeURIComponent(want) + "&page=" + page
-    : page === "worlds" || page === "summary" || page === "players" || page === "instances" ? "?page=" + page : ""));
+    : page === "worlds" || page === "summary" || page === "players" || page === "player-logs" || page === "instances" ? "?page=" + page : ""));
   events.addEventListener("settings", (e) => {
     const data = JSON.parse(e.data);
     palette = data.palette ?? [];
@@ -751,6 +775,7 @@ function listen() {
   events.addEventListener("page", (e) => { sections = JSON.parse(e.data).sections ?? []; render(); });
   events.addEventListener("worlds", (e) => { worldsOf = JSON.parse(e.data).instances ?? []; render(); });
   events.addEventListener("players", (e) => { playersOf = JSON.parse(e.data).instances ?? []; render(); });
+  events.addEventListener("playerlogs", (e) => { playerLogs = JSON.parse(e.data).instances ?? []; render(); });
   events.addEventListener("console", (e) => {
     const data = JSON.parse(e.data);
     addLines(data.lines, data.reset);

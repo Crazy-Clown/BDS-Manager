@@ -9,7 +9,7 @@ namespace BdsManager.Web;
 /// phone) and the page itself, which app.js fills in from the stream of events. The frame is centred and at most 1920
 /// pixels of the screen wide (whatever its scaling), so a very wide screen shows background on both sides instead of a stretched page.
 ///   /instances  every instance as a card (the first page)   /updates  the Bedrock server updater of one
-///   /players  the players of every instance   /worlds  the worlds of every instance, as tiles   /console  its console
+///   /players  the players of every instance   /player-logs  who was on today, on every instance   /worlds  the worlds of every instance, as tiles   /console  its console
 ///   /recovery  its restart and recovery settings   /summary  its status, and a tile for each page
 /// The instance a page is about is chosen in the page (?i=name) and remembered in the browser: it never changes the
 /// instance that is open in BDS Manager on the PC.
@@ -22,7 +22,8 @@ internal static class Pages
     /// <summary>The pages of the menu, in its order: the path, the text's key.</summary>
     private static readonly (string Page, string Key)[] Menu =
     [
-        ("instances", "webui.menu-instances"), ("updates", "webui.menu-updates"), ("players", "webui.menu-players"), ("worlds", "webui.menu-worlds"),
+        ("instances", "webui.menu-instances"), ("updates", "webui.menu-updates"), ("players", "webui.menu-players"),
+        ("player-logs", "webui.menu-player-logs"), ("worlds", "webui.menu-worlds"),
         ("console", "webui.menu-console"), ("recovery", "webui.menu-recovery"), ("summary", "webui.menu-summary"),
     ];
 

@@ -401,6 +401,16 @@ body.flat .player { box-shadow: inset 2px 2px 0 var(--panel-light), inset -2px -
   .player-instance, .player-facts { grid-column: 1 / -1; }
 }
 
+/* ─── The Player Logs page: the day, how many visits, and which instance ─── */
+.log-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; margin: 0 0 12px; }
+.log-list { max-width: none; }
+.log-list .player.offline .player-name, .log-list .player.offline .player-facts { opacity: 1; } /* a visit that is over is what this page is for */
+.log-day { font: 18px/1.2 "BDS Pixel", sans-serif; }
+.log-picker { margin-left: auto; }
+@media (max-width: 760px) {
+  .log-picker { margin-left: 0; width: 100%; }
+}
+
 /* ─── The Worlds pop-up of an instance card: a box in the middle, a sheet from the bottom on a phone ─── */
 .worlds-dialog {
   padding: 0; border: 2px solid var(--outline); border-top: 6px solid var(--accent); background: var(--panel); color: var(--text);
