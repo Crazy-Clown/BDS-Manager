@@ -61,6 +61,8 @@ internal sealed class InstanceRun(Instance? instance) : IDisposable
     public (Version Version, DateTime At)? LastOffer { get; set; }
     public DateTime? LastAutoCheckAttempt { get; set; }
     public bool AutoCheckRunning { get; set; }
+    public bool StartupCheckOwed { get; set; }     // the check at start-up hasn't had an answer yet
+    public int StartupCheckFailures { get; set; }
 
     public PlayerHistory? History { get; set; }
     public bool HistoryProblemLogged { get; set; }

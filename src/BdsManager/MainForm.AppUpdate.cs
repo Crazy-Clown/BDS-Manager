@@ -37,6 +37,8 @@ public sealed partial class MainForm
     private bool _appUpdateChecking;
     private bool _appUpdateInstalling;
     private DateTime _nextAppUpdateCheck; // the first automatic check is due straight away
+    private int _appUpdateFailures;       // before the first check that succeeded
+    private bool _appUpdateLookedTwice;   // see CheckAppUpdateAsync
 
     /// <summary>The buttons and the Automatic updates box, under "Software updates" on the About page.</summary>
     private Control BuildAppUpdateControls()
@@ -100,6 +102,13 @@ public sealed partial class MainForm
         _appCheckButton.Enabled = _trayAppUpdate.Enabled = !_appUpdateChecking && !_appUpdateInstalling;
     }
 
+    /// <summary>The check at start-up, once BDS Manager has settled.</summary>
+    private async Task CheckAppUpdateOnceAsync(Task settled)
+    {
+        await settled;
+        if (!_exiting && !IsDisposed) await ForAsync(null, AutoCheckAppUpdateAsync);
+    }
+
     /// <summary>At start-up and every minute after: checks GitHub if automatic updates are on and 24 hours have passed.</summary>
     private async Task AutoCheckAppUpdateAsync()
     {
@@ -135,7 +144,10 @@ public sealed partial class MainForm
             _appUpdate = latest.Version > AppUpdate.Current ? latest : null;
             _appUpdateChecked = true;
             _appUpdateFailed = false;
-            _nextAppUpdateCheck = DateTime.Now + AppUpdateInterval;
+            // GitHub's answer can be a minute old, so one that says "no update" at start-up is asked for a second time.
+            var second = _appUpdateLookedTwice;
+            _appUpdateLookedTwice = true;
+            _nextAppUpdateCheck = DateTime.Now + (second || _appUpdate != null ? AppUpdateInterval : TimeSpan.FromMinutes(2));
             _settings.LastAppUpdateCheck = DateTime.Now;
             SaveSettings();
             if (_appUpdate == null) Log("BDS Manager is up to date.");
@@ -145,7 +157,12 @@ public sealed partial class MainForm
         catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or InvalidDataException or IOException)
         {
             _appUpdateFailed = true;
-            Log($"Couldn't check for a new version of BDS Manager: {ex.Message}");
+            if (!_appUpdateChecked) // at start-up, perhaps before the network is there: again soon
+            {
+                _nextAppUpdateCheck = DateTime.Now + StartupRetryAfter(_appUpdateFailures) / 2; // looked at every minute, so at the next one
+                if (_appUpdateFailures++ == 0) Log($"Couldn't check for a new version of BDS Manager, trying again every minute: {ex.Message}");
+            }
+            else Log($"Couldn't check for a new version of BDS Manager: {ex.Message}");
         }
         finally
         {

@@ -11,6 +11,8 @@ public sealed partial class MainForm : OreForm
     private static readonly TimeSpan AutoCheckTimerTick = TimeSpan.FromMinutes(1); // checks whether the chosen time has passed, so sleep doesn't delay it long
     private static readonly TimeSpan AutoCheckRetryDelay = TimeSpan.FromHours(1);  // after a check that failed (or sooner, if checks are more frequent)
     private static readonly TimeSpan SameUpdateOfferDelay = TimeSpan.FromHours(24); // frequent checks don't keep asking about the same version
+    /// <summary>How long the update checks wait after the start: until the servers and the web UI are started, and the network is there after signing in to Windows.</summary>
+    private static readonly TimeSpan StartupCheckDelay = TimeSpan.FromSeconds(12);
     private const int MaxLogChars = 200_000;
 
     private readonly NotifyIcon _tray;
@@ -152,7 +154,8 @@ public sealed partial class MainForm : OreForm
             startupCheck.Dispose();
             WatchStartup(); // in the tray, the window is never shown: watched from here
             _ = TimeStartupAsync("reading the backups", ReadBackupsAfterStartAsync);
-            _ = HeldAtStartup("the BDS Manager update check", AutoCheckAppUpdateAsync); // in the background: it never opens a window
+            var settled = Task.Delay(StartupCheckDelay);
+            _ = CheckAppUpdateOnceAsync(settled); // in the background: it never opens a window
             if (startServer) HeldAtStartup("starting the servers", StartAfterLaunch);
             else if (!modeFirst) HeldAtStartup("starting the servers", StartOnLaunch);
             _runningNoted = true; // the servers that ran last time have been looked at: from now on, what runs is noted
@@ -165,12 +168,16 @@ public sealed partial class MainForm : OreForm
                 await ForAsync(null, () => ChooseModeAsync(atStart: true));
                 if (_exiting || IsDisposed) return; // closed without a choice: nothing more is asked
             }
+            // From here on, also when the question below stays open or the instance that was open is gone: the others are checked all the same (AutoCheckServers).
+            foreach (var run in AllInstances.Select(RunOf)) run.StartupCheckOwed = true;
             // No server yet (first launch, or the folder was deleted while BDS Manager was closed): offer to set one up.
             if (ServerNeedsSetup)
             {
                 await OfferSetupAtStartupAsync();
                 return; // just set up or opened, so its updates are checked already
             }
+            await settled;
+            if (_exiting || IsDisposed) return;
             await TimeStartupAsync("the checks of the instances", CheckAllAtStartupAsync);
             await TimeStartupAsync("looking up releases", () => ForAsync(null, LookUpReleasesAsync));
             NoteStartup("the checks at start-up are done");
@@ -826,6 +833,7 @@ public sealed partial class MainForm : OreForm
             if (latest.Preview != ServerIsPreview) return; // another server folder was chosen meanwhile
             _latest = latest;
             _settings.LastUpdateCheck = DateTime.Now;
+            Here.StartupCheckOwed = false; // whoever asked: there is an answer
             SaveSettings();
             RefreshVersions();
             if (IsUpdateAvailable())
@@ -853,10 +861,12 @@ public sealed partial class MainForm : OreForm
                 SetStatus(T("Idle"));
                 reinstall = OfferReinstall(_latest);
             }
+            else Log($"The Bedrock server is up to date: {InstalledText} is installed, {_latest.DisplayText} is the latest on minecraft.net.");
         }
         catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException or TaskCanceledException)
         {
-            Log($"Update check failed: {ex.Message}");
+            if (!atStartup) Log($"Update check failed: {ex.Message}");
+            else if (Here.StartupCheckFailures++ == 0) Log($"The update check at start-up failed, and is tried again every minute: {ex.Message}");
             if (userInitiated) Error(T($"Could not check for updates.\n\n" + $"{ex.Message}"));
         }
         finally
@@ -901,6 +911,9 @@ public sealed partial class MainForm : OreForm
     /// </summary>
     private void AutoCheckServers()
     {
+        // Those whose check at start-up had no answer yet (no network, or the instance was busy).
+        foreach (var run in _runs.Values.Where(r => r.StartupCheckOwed && (r.LastAutoCheckAttempt is not { } at || DateTime.Now - at >= StartupRetryAfter(r.StartupCheckFailures) / 2)).ToList())
+            _ = ForAsync(run, CheckAtStartupAsync);
         foreach (var kind in ActiveRuns.GroupBy(r => For(r, () => ServerIsPreview)).ToList())
         {
             if (!kind.Any(r => For(r, () => AutoCheckDue(1)))) continue;
@@ -948,21 +961,24 @@ public sealed partial class MainForm : OreForm
 
     /// <summary>
     /// At start-up, every instance with a server and "Check on startup" on is checked, each for its own kind (official or
-    /// Preview). The open one first: the others then share its look at minecraft.net. They don't wait for each other, so an
-    /// automatic install of one doesn't hold up the rest. Another instance with an update is mentioned in a notification.
+    /// Preview). Those of a kind share one look at minecraft.net. They don't wait for each other, so a question about one, or
+    /// its automatic install, doesn't hold up the rest. Another instance with an update is mentioned in a notification.
+    /// One that gets no answer, or is busy, is checked again by <see cref="AutoCheckServers"/>.
     /// </summary>
-    private async Task CheckAllAtStartupAsync()
-    {
-        await ForAsync(Open, CheckAtStartupAsync);
-        foreach (var run in AllInstances.Where(i => Instances.HasServer(i.Folder)).Select(RunOf).Where(r => r != Open).ToList())
-            _ = ForAsync(run, CheckAtStartupAsync);
-    }
+    private Task CheckAllAtStartupAsync() => Task.WhenAll(AllInstances.Where(i => Instances.HasServer(i.Folder)).Select(RunOf)
+        .OrderByDescending(r => r == Open).ToList().Select(run => ForAsync(run, CheckAtStartupAsync)));
+
+    /// <summary>How long after a check at start-up that failed it is tried again at most: a minute, and an hour once it failed ten times.</summary>
+    internal static TimeSpan StartupRetryAfter(int failures) => failures < 10 ? TimeSpan.FromMinutes(1) : TimeSpan.FromHours(1);
 
     /// <summary>The start-up check of the instance at hand, if it wants one.</summary>
     private async Task CheckAtStartupAsync()
     {
-        if (!_settings.CheckForUpdatesOnStartup || !_settings.CheckAtStartup || _busy || ServerNeedsSetup) return;
-        await CheckForUpdatesAsync(userInitiated: false, atStartup: true);
+        if (!Here.StartupCheckOwed || !_settings.CheckForUpdatesOnStartup || !_settings.CheckAtStartup || _busy || _autoCheckRunning || ServerNeedsSetup) return;
+        _lastAutoCheckAttempt = DateTime.Now;
+        _autoCheckRunning = true;
+        try { await CheckForUpdatesAsync(userInitiated: false, atStartup: true); }
+        finally { _autoCheckRunning = false; }
     }
 
     /// <summary>"Check on startup": whether the automatic checks also check each time BDS Manager starts.</summary>
