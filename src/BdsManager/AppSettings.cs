@@ -105,7 +105,7 @@ public sealed class AppSettings
     /// </summary>
     public bool CheckForUpdatesOnStartup { get; set; } = true;
 
-    /// <summary>With automatic checks on: also check each time BDS Manager starts. When off, only the time between checks counts.</summary>
+    /// <summary>With automatic checks on: also check each time BDS Manager starts. When off, only the time between checks counts. BDS Manager's own updates don't follow it.</summary>
     public bool CheckAtStartup { get; set; } = true;
 
     /// <summary>
@@ -189,7 +189,7 @@ public sealed class AppSettings
     /// <summary>When minecraft.net was last checked successfully (automatically or by Check for Updates).</summary>
     public DateTime? LastUpdateCheck { get; set; }
 
-    /// <summary>"Automatic updates" on the About page: look for a new BDS Manager on GitHub at start-up and every 24 hours. On by default.</summary>
+    /// <summary>"Automatic updates" on the About page: look for a new BDS Manager on GitHub every 24 hours. On by default. At start-up it is always looked for.</summary>
     [AppWide]
     public bool CheckForAppUpdates { get => _wide.CheckForAppUpdates; set => _wide.CheckForAppUpdates = value; }
 

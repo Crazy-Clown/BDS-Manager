@@ -3,7 +3,7 @@ using System.Diagnostics;
 
 namespace BdsManager;
 
-// Updates of BDS Manager itself, from GitHub: the check at start-up and every 24 hours, the notice at the top of the
+// Updates of BDS Manager itself, from GitHub: the check at every start and, if switched on, every 24 hours, the notice at the top of the
 // window, and the Software updates rows on the About page.
 public sealed partial class MainForm
 {
@@ -33,6 +33,7 @@ public sealed partial class MainForm
 
     private AppRelease? _appUpdate;       // a version newer than this one
     private bool _appUpdateChecked;       // a check has succeeded since BDS Manager started
+    private bool _appStartCheckOwed = true; // the check at start-up, made whatever the switches say, is not finished yet
     private bool _appUpdateFailed;        // the last check didn't succeed
     private bool _appUpdateChecking;
     private bool _appUpdateInstalling;
@@ -44,7 +45,7 @@ public sealed partial class MainForm
     private Control BuildAppUpdateControls()
     {
         var stack = Row(_appUpdateButton, _appNotesButton, _appCheckButton); // Automatic Updates is beside them, under the name
-        _appUpdateTip.SetToolTip(_appUpdateBox, T("Checks GitHub for a new BDS Manager at start-up and every 24 hours."));
+        _appUpdateTip.SetToolTip(_appUpdateBox, T("Checks GitHub for a new BDS Manager every 24 hours. It is always checked when BDS Manager starts, also with this off."));
 
         _appUpdateBox.Checked = _settings.CheckForAppUpdates;
         _appUpdateBox.CheckedChanged += async (_, _) =>
@@ -53,7 +54,7 @@ public sealed partial class MainForm
             SaveSettings();
             Log(_appUpdateBox.Checked
                 ? "Automatic updates of BDS Manager turned on: GitHub is checked at start-up and every 24 hours."
-                : "Automatic updates of BDS Manager turned off. Use Check Now on the About page to check yourself.");
+                : "Automatic updates of BDS Manager turned off: GitHub is only checked at start-up. Use Check Now on the About page to check yourself.");
             await AutoCheckAppUpdateAsync(); // check now if one is due
         };
         _appCheckButton.Click += async (_, _) => await CheckAppUpdateAsync();
@@ -109,10 +110,13 @@ public sealed partial class MainForm
         if (!_exiting && !IsDisposed) await ForAsync(null, AutoCheckAppUpdateAsync);
     }
 
-    /// <summary>At start-up and every minute after: checks GitHub if automatic updates are on and 24 hours have passed.</summary>
+    /// <summary>
+    /// At start-up and every minute after: checks GitHub when a check is due. The one at start-up is always made, whatever
+    /// "Check on startup" (Bedrock servers) and "Automatic Updates" say; the one every 24 hours only with "Automatic Updates" on.
+    /// </summary>
     private async Task AutoCheckAppUpdateAsync()
     {
-        if (_settings.CheckForAppUpdates && DateTime.Now >= _nextAppUpdateCheck) await CheckAppUpdateAsync();
+        if ((_appStartCheckOwed || _settings.CheckForAppUpdates) && DateTime.Now >= _nextAppUpdateCheck) await CheckAppUpdateAsync();
     }
 
     /// <summary>The tray menu's check: opens the window and says what was found, or offers the update.</summary>
@@ -147,6 +151,7 @@ public sealed partial class MainForm
             // GitHub's answer can be a minute old, so one that says "no update" at start-up is asked for a second time.
             var second = _appUpdateLookedTwice;
             _appUpdateLookedTwice = true;
+            if (second || _appUpdate != null) _appStartCheckOwed = false;
             _nextAppUpdateCheck = DateTime.Now + (second || _appUpdate != null ? AppUpdateInterval : TimeSpan.FromMinutes(2));
             _settings.LastAppUpdateCheck = DateTime.Now;
             SaveSettings();
