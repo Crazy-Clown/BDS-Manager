@@ -279,76 +279,27 @@ function field(instance, f) {
 
 /** The sections of the Server page that each page shows. */
 const sectionsOf = { summary: ["status"], updates: ["updater"], recovery: ["keep-running"] };
+/** What a section holds: its facts, its buttons and its settings. */
+function sectionBody(instance, s) {
+  const buttons = s.fields.filter((f) => f.kind === "button");
+  const controls = s.fields.filter((f) => f.kind !== "button");
+  return el("div", { class: "section-body" },
+    s.rows.length ? el("dl", { class: "rows" }, s.rows.map((r) => el("div", { class: "row" }, el("dt", {}, r.label), el("dd", { class: r.tone ? "tone-" + r.tone : null }, r.value)))) : null,
+    buttons.length ? el("div", { class: "actions" }, buttons.map((f) => field(instance, f))) : null,
+    controls.length ? el("div", { class: "controls" }, controls.map((f) => field(instance, f))) : null);
+}
 /** A section of the Server page: folds open and shut like BDS Manager's; only the updater is open when the page opens. Edged in the instance's colour. */
 const openSections = new Set(["updater"]);
 function section(instance, s) {
-  const buttons = s.fields.filter((f) => f.kind === "button");
-  const controls = s.fields.filter((f) => f.kind !== "button");
-  const box = el("details", { class: "section", open: openSections.has(s.key), style: "--accent:" + instance.colour,
+  return el("details", { class: "section", open: openSections.has(s.key), style: "--accent:" + instance.colour,
     ontoggle: (e) => { if (e.target.open) openSections.add(s.key); else openSections.delete(s.key); } },
     el("summary", {}, el("span", { class: "section-name" }, s.title), s.summary ? el("span", { class: "section-summary" }, s.summary) : null),
-    el("div", { class: "section-body" },
-      s.rows.length ? el("dl", { class: "rows" }, s.rows.map((r) => [el("dt", {}, r.label), el("dd", { class: r.tone ? "tone-" + r.tone : null }, r.value)])) : null,
-      buttons.length ? el("div", { class: "actions" }, buttons.map((f) => field(instance, f))) : null,
-      controls.length ? el("div", { class: "controls" }, controls.map((f) => field(instance, f))) : null));
-  return box;
+    sectionBody(instance, s));
 }
-
-
-// ─── The Summary page: a tile for each page, with what is going on there ───
-const glyphs = { instances: "▦", updates: "⇩", players: "☺", worlds: "◈", console: ">_", recovery: "⟳" };
-/** A tile: all of it opens the page, except a control in it (the instance picker). */
-function summaryTile(name, lines, control) {
-  const href = "/" + name + (chosen ? "?i=" + encodeURIComponent(chosen) : "");
-  return el("div", { class: "tile", onclick: (e) => { if (!e.target.closest("select, a")) location.href = href; } },
-    el("span", { class: "tile-glyph", "aria-hidden": "true" }, glyphs[name]),
-    el("span", { class: "tile-text" },
-      el("span", { class: "tile-head" }, el("a", { class: "tile-title", href }, t("webui.menu-" + name)), control),
-      el("span", { class: "tile-about" }, t("webui.summary-" + name)),
-      lines.filter(Boolean).map((l) => (typeof l === "string" ? el("span", { class: "tile-line" }, l) : l))));
-}
-/** The instance the status, and the Updates, Console and Recovery tiles (and pages), are about. */
-function summaryPicker() {
-  return el("select", { class: "field tile-picker", "aria-label": t("webui.instance"), title: t("webui.instance"),
-    onchange: (e) => { choose(e.target.value); e.target.blur(); } },
-    instances.map((i) => el("option", { value: i.name, selected: same(i.name, chosen) }, i.name)));
-}
-function summary() {
-  const instance = current();
-  const running = instances.filter((i) => i.running);
-  const worldCount = worldsOf.reduce((n, i) => n + i.worlds.length, 0);
-  const runningWorlds = worldsOf.flatMap((i) => i.worlds.filter((w) => w.running).map((w) => ({ w, i: instances.find((x) => same(x.name, i.name)) })));
-  const dots = el("span", { class: "tile-dots" }, instances.map((i) =>
-    el("span", { class: "swatch" + (i.running ? "" : " dim"), style: "--accent:" + i.colour, title: i.name + ": " + i.state })));
-  // Restart and Recovery Settings, as the Recovery tile tells them: the daily restart, if it is on.
-  const recovery = sections.find((s) => s.key === "keep-running")?.fields ?? [];
-  const daily = recovery.find((f) => f.key === "dailyRestart");
-  const time = recovery.find((f) => f.key === "restartTime");
-  const status = sections.filter((s) => s.key === "status");
-  return [status.length ? el("div", { class: "server-page summary-status" }, status.map((s) => section(instance, s))) : null,
-    el("div", { class: "tiles" },
-    summaryTile("instances", [t("webui.running-of", { running: running.length, total: instances.length }), dots], summaryPicker()),
-    summaryTile("updates", [
-      el("span", { class: "tile-line" }, el("span", { class: "swatch", style: "--accent:" + instance.colour }), " ", instance.name),
-      instance.version ? t("webui.version") + ": " + instance.version : null,
-      instance.update ? el("span", { class: "tile-line tone-green" }, t("webui.update-to", { version: instance.update }))
-        : instance.upToDate ? t("webui.up-to-date") : null]),
-    summaryTile("players", [
-      t("webui.online-count", { count: playersOf.reduce((n, i) => n + i.players.filter((p) => p.online).length, 0) }),
-      playersOf.flatMap((i) => i.players.filter((p) => p.online).slice(0, 6).map((p) => el("span", { class: "tile-line" },
-        el("span", { class: "swatch", style: "--accent:" + (instances.find((x) => same(x.name, i.name))?.colour ?? "") }), " ", p.name)))]),
-    summaryTile("worlds", [
-      t("webui.worlds-count", { count: worldCount }),
-      runningWorlds.map(({ w, i }) => el("span", { class: "tile-line" },
-        el("span", { class: "swatch", style: "--accent:" + (i?.colour ?? "") }), " ", w.name)),
-    ]),
-    summaryTile("console", [
-      el("span", { class: "tile-line" }, el("span", { class: "swatch", style: "--accent:" + instance.colour }), " ", instance.name + ": ",
-        el("span", { class: instance.canRestart ? "tone-green" : "" }, instance.state)),
-      instance.players ? t("webui.players") + ": " + instance.players : null]),
-    summaryTile("recovery", [
-      el("span", { class: "tile-line" }, el("span", { class: "swatch", style: "--accent:" + instance.colour }), " ", instance.name),
-      daily?.value === "true" ? daily.label + " " + (time?.options?.find((o) => o.value === time.value)?.label ?? "") : null]))];
+/** The Summary page: the status of the chosen instance, on the whole page and always open. */
+function statusSection(instance, s) {
+  return el("section", { class: "section status", style: "--accent:" + instance.colour },
+    el("h2", { class: "section-name" }, s.title), sectionBody(instance, s));
 }
 
 
@@ -643,19 +594,17 @@ function render() {
   if (instances.length === 0) { bar.replaceChildren(); content.replaceChildren(el("p", { class: "notice" }, t("webui.no-instances"))); return; }
   if (!current()) choose(instances[0].name, true); // the remembered one is gone (deleted, renamed): the first one
   showChosenColour(current().colour);
-  // The Instances, Players, Player Logs, Worlds and Summary pages are about all of them: no instance bar there (Summary has its picker in a tile).
+  // The Instances, Players, Player Logs and Worlds pages are about all of them: no instance bar there.
   bar.replaceChildren(page === "instances" || page === "worlds" || page === "players" || page === "player-logs" ? el("p", { class: "running-of" }, t("webui.running-of",
-    { running: instances.filter((i) => i.running).length, total: instances.length })) : page === "summary" ? "" : instanceBar());
+    { running: instances.filter((i) => i.running).length, total: instances.length })) : instanceBar());
   const instance = current();
-  if (page === "summary") {
-    content.replaceChildren(...summary().filter(Boolean));
-  } else if (page === "instances") {
+  if (page === "instances") {
     content.replaceChildren(el("div", { class: "cards" }, instances.map((i) => card(i, true))));
     showWorldsDialog();
-  } else if (page === "updates" || page === "recovery") {
+  } else if (page in sectionsOf) {
     const shown = sections.filter((s) => sectionsOf[page].includes(s.key));
     content.replaceChildren(el("div", { class: "server-page" },
-      shown.length ? shown.map((s) => section(instance, s)) : el("p", { class: "notice" }, t("webui.waiting"))));
+      shown.length ? shown.map((s) => (page === "summary" ? statusSection : section)(instance, s)) : el("p", { class: "notice" }, t("webui.waiting"))));
   } else if (page === "players") {
     content.replaceChildren(...playersPage());
   } else if (page === "player-logs") {
@@ -758,7 +707,7 @@ function listen() {
   events?.close();
   listeningFor = want;
   events = new EventSource("/api/events" + (want ? "?instance=" + encodeURIComponent(want) + "&page=" + page
-    : page === "worlds" || page === "summary" || page === "players" || page === "player-logs" || page === "instances" ? "?page=" + page : ""));
+    : page === "worlds" || page === "players" || page === "player-logs" || page === "instances" ? "?page=" + page : ""));
   events.addEventListener("settings", (e) => {
     const data = JSON.parse(e.data);
     palette = data.palette ?? [];

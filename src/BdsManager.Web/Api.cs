@@ -76,8 +76,8 @@ internal static class Api
         var console = page == "console" ? instance : null;
         // The Server page BDS Manager sends is shown in parts: its status on Summary, its updater on Updates, its restart settings on Recovery.
         var pageOf = page is "summary" or "updates" or "recovery" ? instance : null;
-        var worlds = page is "worlds" or "summary" or "instances"; // the worlds of every instance (on Instances, for the cards' Worlds pop-up)
-        var players = page is "players" or "summary"; // the players of every instance
+        var worlds = page is "worlds" or "instances"; // the worlds of every instance (on Instances, for the cards' Worlds pop-up)
+        var players = page == "players"; // the players of every instance
         var playerLogs = page == "player-logs"; // today's visits to every instance
         context.Response.ContentType = "text/event-stream";
         context.Response.Headers.CacheControl = "no-cache";

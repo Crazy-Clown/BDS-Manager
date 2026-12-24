@@ -160,7 +160,6 @@ body.alone { display: grid; place-items: center; padding: 16px; background: var(
 
 /* ─── The Server page: foldable sections like BDS Manager's ─── */
 .server-page { display: flex; flex-direction: column; gap: 14px; }
-.summary-status { margin-bottom: 14px; } /* the status of the chosen instance, over the tiles */
 .section { background: var(--panel); border: 2px solid var(--outline); box-shadow: inset 0 -4px 0 var(--panel-dark); }
 body.flat .section { box-shadow: inset 2px 2px 0 var(--panel-light), inset -2px -2px 0 var(--panel-dark); }
 .section > summary {
@@ -175,6 +174,7 @@ body.flat .section { box-shadow: inset 2px 2px 0 var(--panel-light), inset -2px 
 .section-summary { margin-left: auto; color: var(--orange); font-family: "BDS Pixel", sans-serif; font-size: 14px; text-align: right; }
 .section-body { padding: 4px 16px 18px; display: flex; flex-direction: column; gap: 14px; }
 .rows { grid-template-columns: max-content 1fr; gap: 6px 24px; font-size: 15px; }
+.rows .row { display: contents; }
 .rows dt { font-size: 14px; }
 .tone-green { color: var(--green); }
 .tone-orange { color: var(--orange); }
@@ -234,30 +234,17 @@ input.switch:focus-visible { outline: 2px solid var(--focus); outline-offset: 2p
   .console-bar-buttons { width: 100%; margin-left: 0; }
 }
 
-/* ─── The Summary page: a tile for each page ─── */
-.tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; max-width: 1200px; }
-.tile {
-  display: flex; gap: 18px; align-items: flex-start; padding: 18px 20px 22px; text-decoration: none; color: var(--text); min-height: 170px;
-  background: var(--panel); border: 2px solid var(--outline); box-shadow: inset 0 -4px 0 var(--panel-dark);
+/* ─── The Summary page: the status of one instance, over the whole page ─── */
+.status { padding: 10px 14px 14px; }
+.status > .section-name { margin: 0; padding: 14px 16px 12px; font-size: 26px; overflow-wrap: anywhere; }
+.status .section-body { gap: 24px; }
+.status .rows { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 48px; font-size: 18px; }
+.status .row {
+  display: grid; grid-template-columns: minmax(150px, 2fr) 3fr; gap: 4px 20px; align-items: baseline;
+  padding: 16px 0; border-top: 2px solid var(--panel-dark);
 }
-body.flat .tile { box-shadow: inset 2px 2px 0 var(--panel-light), inset -2px -2px 0 var(--panel-dark); }
-.tile { cursor: pointer; }
-.tile:hover { background: var(--panel-hover); }
-.tile-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-.tile-title { text-decoration: none; }
-.tile-title:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-.tile-picker { margin-left: auto; min-width: 160px; max-width: 100%; cursor: pointer; }
-.tile:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-.tile-glyph {
-  flex: none; width: 64px; height: 64px; display: grid; place-items: center; font: 30px/1 "BDS Pixel", sans-serif;
-  color: var(--btn-green-ink); background: var(--btn-green-face); border: 2px solid var(--outline);
-  box-shadow: inset 0 2px 0 var(--btn-green-light), inset 0 -4px 0 var(--btn-green-lip);
-}
-.tile-text { display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 1; }
-.tile-title { font: 22px/1.2 "BDS Pixel", sans-serif; color: var(--text); }
-.tile-about { color: var(--muted); margin-bottom: 6px; }
-.tile-line { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.tile-dots { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 2px; }
+.status .rows dt { font-size: 16px; }
+.status .rows dd { min-width: 0; overflow-wrap: anywhere; }
 .swatch.dim, .legend-item.dim .swatch { opacity: .4; }
 
 /* ─── The Worlds page: tiles in their instance's colour; one that isn't running is dimmed, with a play button ─── */
@@ -315,11 +302,15 @@ body.flat .world { box-shadow: inset 2px 2px 0 var(--panel-light), inset -2px -2
 .mc-bg-c { background: #ff5555; } .mc-bg-d { background: #ff55ff; } .mc-bg-e { background: #ffff55; } .mc-bg-f { background: #ffffff; }
 
 @media (max-width: 1100px) {
-  .tiles { grid-template-columns: 1fr; }
+  .status .rows { grid-template-columns: 1fr; }
 }
 @media (max-width: 760px) {
-  .tile { min-height: 0; padding: 14px; gap: 14px; }
-  .tile-glyph { width: 48px; height: 48px; font-size: 22px; }
+  .status { padding: 4px 0 8px; }
+  .status > .section-name { font-size: 21px; }
+  .status .rows { font-size: 16px; }
+  .status .row { grid-template-columns: 1fr; padding: 10px 0; }
+  .status .rows dt { font-size: 14px; }
+  .status .rows dd { margin-bottom: 0; }
   .worlds { grid-template-columns: 1fr; }
   .command .tools > * { flex: 1 1 auto; }
   .colour-pick .btn { width: 100%; }
@@ -351,7 +342,6 @@ body.flat .world { box-shadow: inset 2px 2px 0 var(--panel-light), inset -2px -2
   .colour-pick { position: static; }
   .colours { left: 0; right: 0; grid-template-columns: repeat(8, minmax(0, 1fr)); }
   .colours .colour { width: auto; height: auto; aspect-ratio: 1; }
-  .tile-picker { margin-left: 0; width: 100%; }
 }
 
 /* ─── Instance cards fold shut to their head ─── */
