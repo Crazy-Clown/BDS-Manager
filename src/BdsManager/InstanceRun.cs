@@ -80,6 +80,7 @@ internal sealed class InstanceRun(Instance? instance) : IDisposable
     public bool Active => Server.IsRunning || CrashRestartAt != null || Busy;
 
     public string Console => _console.ToString();
+    public BannerFilter Banner { get; } = new(); // finds the server's banner among its lines
 
     public void AddToConsole(string line)
     {

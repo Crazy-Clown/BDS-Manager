@@ -24,6 +24,12 @@ internal static partial class ConsoleInput
     /// <summary>The section sign, which starts a colour or style code in Minecraft's texts.</summary>
     public const char Sign = '§';
 
+    /// <summary>A text without Minecraft's colour and style codes, as the log files keep it.</summary>
+    public static string Plain(string text) => text.Contains(Sign) ? ColourCode().Replace(text, "") : text;
+
+    [GeneratedRegex("§[0-9A-Za-z]")]
+    private static partial Regex ColourCode();
+
     /// <summary>A text in the parts that have one colour each, without the codes. Null is the usual colour.</summary>
     public static List<(string Text, Color? Colour)> Runs(string text)
     {

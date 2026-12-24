@@ -451,6 +451,16 @@ public sealed class AppSettings
     /// <summary>Permissions for players who haven't joined yet. See <see cref="BdsManager.WaitingPermissions"/>.</summary>
     public Dictionary<string, Dictionary<string, string>> WaitingPermissions { get; set; } = [];
 
+    /// <summary>What the console shows in place of the server's own banner when a world loads. See <see cref="BdsManager.ConsoleBanner"/>.</summary>
+    public ConsoleBannerKind ConsoleBanner { get => _consoleBanner; set => _consoleBanner = Enum.IsDefined(value) ? value : ConsoleBannerKind.Original; }
+    private ConsoleBannerKind _consoleBanner;
+
+    /// <summary>The banner typed for <see cref="ConsoleBannerKind.Custom"/>, kept while another one is chosen.</summary>
+    public string? ConsoleBannerText { get; set; }
+
+    /// <summary>The banner has the colour of the instance.</summary>
+    public bool ConsoleBannerColoured { get; set; } = true;
+
     /// <summary>Each world has its own allowlist and permissions, instead of one set for all worlds.</summary>
     public bool PlayersPerWorld { get; set; }
 

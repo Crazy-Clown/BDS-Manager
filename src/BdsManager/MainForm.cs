@@ -387,14 +387,21 @@ public sealed partial class MainForm : OreForm
         _darkConsoleBox.CheckedChanged += (_, _) => SetDarkConsole(_darkConsoleBox.Checked);
         var logGroup = WithPicture(Group(T("Activity and server console"), logGrid), OreIcons.Console);
         logGroup.AutoSize = false; // fills the page
-        // The switch for the dark console sits in the title bar, at its right end.
+        // The switch for the dark console sits in the title bar, at its right end, with the button for the banner before it.
         logGroup.Controls.Add(_darkConsoleBox);
+        logGroup.Controls.Add(_consoleBannerButton);
+        _consoleBannerButton.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+        _consoleBannerButton.BringToFront();
+        _consoleBannerButton.Click += (_, _) => ChooseConsoleBanner();
         _darkConsoleBox.Font = Ore.Label;
         _darkConsoleBox.Anchor = AnchorStyles.Top | AnchorStyles.Right;
         _darkConsoleBox.BringToFront();
-        void PlaceDarkBox() => _darkConsoleBox.Location = new Point(
-            logGroup.Width - _darkConsoleBox.Width - logGroup.Padding.Right,
-            Math.Max(LogicalToDeviceUnits(3), (logGroup.Padding.Top + logGroup.Font.Height - _darkConsoleBox.Height) / 2 + LogicalToDeviceUnits(4)));
+        int MiddleOfTitle(Control control) => Math.Max(LogicalToDeviceUnits(3), (logGroup.Padding.Top + logGroup.Font.Height - control.Height) / 2 + LogicalToDeviceUnits(4));
+        void PlaceDarkBox()
+        {
+            _darkConsoleBox.Location = new Point(logGroup.Width - _darkConsoleBox.Width - logGroup.Padding.Right, MiddleOfTitle(_darkConsoleBox));
+            _consoleBannerButton.Location = new Point(_darkConsoleBox.Left - _consoleBannerButton.Width - LogicalToDeviceUnits(12), MiddleOfTitle(_consoleBannerButton));
+        }
         logGroup.Layout += (_, _) => PlaceDarkBox();
         _darkConsoleBox.SizeChanged += (_, _) => PlaceDarkBox();
         _consoleTab.Controls.Add(logGroup);
@@ -1634,7 +1641,7 @@ public sealed partial class MainForm : OreForm
     {
         var (refusedRule, quiet) = NoteGameRules(line);
         if (quiet) return; // only for the Game Rules page
-        AppendLog(line);
+        AppendServerLine(line);
         if (!refusedRule && ServerProblems.Parse(line, DateTime.Now) is { } problem) ReportServerProblem(problem);
         var firstTime = IsFirstTime(line);
         NoteVisit(line); // before the list of players is shown again
@@ -1786,10 +1793,17 @@ public sealed partial class MainForm : OreForm
 
     private void AppendLog(string line)
     {
+        WriteActivity(line);
+        ShowConsoleLine(line);
+    }
+
+    /// <summary>To the log file. It has the lines of every instance, so each says whose it is.</summary>
+    private void WriteActivity(string line) => _activityLog.Write(AllInstances.Count > 1 && Here.Instance is { } instance ? $"[{instance.Name}] {line}" : line);
+
+    private void ShowConsoleLine(string line)
+    {
         Here.AddToConsole(line);
         SendWebConsoleLine(line); // to the web pages too, while the web server runs
-        // The log files have the lines of every instance, so each says whose it is.
-        _activityLog.Write(AllInstances.Count > 1 && Here.Instance is { } instance ? $"[{instance.Name}] {line}" : line);
         if (Elsewhere) return;
         if (_logBox.TextLength > MaxLogChars)
         {

@@ -36,10 +36,11 @@ public sealed class ActivityLog : IDisposable
 
     /// <summary>
     /// Appends a line to today's file, starting a new file when the date changes. Never throws: if the folder can't be
-    /// written, logging to disk stops quietly (the on-screen log is unaffected).
+    /// written, logging to disk stops quietly (the on-screen log is unaffected). Minecraft's colour codes are left out.
     /// </summary>
     public void Write(string line)
     {
+        line = ConsoleInput.Plain(line);
         lock (_lock)
         {
             if (_failed) return;

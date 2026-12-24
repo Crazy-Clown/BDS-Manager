@@ -26,7 +26,7 @@ Where to find things in the source. Most files start with a comment that says wh
 | Email notifications | `EmailSender.cs`, `EmailQueue.cs`, `SendTriggersWindow.cs`, `SmtpSetupWindow.cs`, `TestEmailDialog.cs`, `MainForm.Email.cs` |
 | Updates of BDS Manager | `AppUpdate.cs`, `MainForm.AppUpdate.cs`, `MainForm.AppAutoInstall.cs` |
 | Server settings | `ServerProperties.cs`, `ServerOptions.cs`, `SettingsReset.cs`, `SettingsBackups.cs`, `WorldSettings.cs` |
-| Console | `ConsoleInput.cs`, `ConsoleBox.cs`, `MainForm.ConsoleBox.cs` |
+| Console | `ConsoleInput.cs`, `ConsoleBox.cs`, `ConsoleBanner.cs`, `ConsoleBannerDialog.cs`, `MainForm.ConsoleBox.cs`, `MainForm.ConsoleBanner.cs` |
 | Worlds | `LevelDat.cs`, `NewWorldWindow.cs`, `WorldImport.cs`, `WorldExport.cs`, `WorldCopies.cs`, `MainForm.Worlds.cs` |
 | Game rules | `GameRules.cs`, `MainForm.GameRules.cs` |
 | Players | `PlayerLists.cs`, `PlayerActivity.cs`, `PlayerHistory.cs`, `PlayersPanel.cs`, `MainForm.Players.cs` |

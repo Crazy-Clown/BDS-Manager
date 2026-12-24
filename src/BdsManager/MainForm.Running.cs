@@ -132,6 +132,7 @@ public sealed partial class MainForm
 
     private void ServerExited(int code)
     {
+        foreach (var line in Here.Banner.Rest()) ShowConsoleLine(line);
         Log($"Server stopped (exit code {code}).");
         DiscordServerStopped();
         _players.ServerStopped(DateTime.Now);

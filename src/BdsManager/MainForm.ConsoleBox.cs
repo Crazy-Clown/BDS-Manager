@@ -150,7 +150,7 @@ public sealed partial class MainForm
         _ => T("Console"),
     };
 
-    private static string CommandColourName(char? code) => code switch
+    internal static string CommandColourName(char? code) => code switch
     {
         '0' => T("Black"), '1' => T("Dark blue"), '2' => T("Dark green"), '3' => T("Dark aqua"),
         '4' => T("Dark red"), '5' => T("Dark purple"), '6' => T("Gold"), '7' => T("Gray"),
