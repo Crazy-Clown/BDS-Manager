@@ -18,7 +18,10 @@ internal sealed class ConsoleBannerDialog : OreForm
     private readonly BannerFacts _facts;
     private readonly char _colour;
 
-    public ConsoleBannerKind Kind => (ConsoleBannerKind)Math.Max(0, _kind.SelectedIndex);
+    /// <summary>The kinds in the order of the list.</summary>
+    private static readonly ConsoleBannerKind[] Kinds = [ConsoleBannerKind.Original, ConsoleBannerKind.World, ConsoleBannerKind.Cat, ConsoleBannerKind.Custom, ConsoleBannerKind.Hidden];
+
+    public ConsoleBannerKind Kind => Kinds[Math.Max(0, _kind.SelectedIndex)];
     public string? Custom => _custom.Text.Trim().Length == 0 ? null : _custom.Text.TrimEnd();
     public bool Coloured => _coloured.Checked;
 
@@ -37,9 +40,9 @@ internal sealed class ConsoleBannerDialog : OreForm
         AutoSize = true;
         AutoSizeMode = AutoSizeMode.GrowAndShrink;
 
-        // In the order of ConsoleBannerKind.
-        _kind.Items.AddRange([T("The server's own banner"), T("A banner with the world's name"), T("Your own banner"), T("No banner")]);
-        _kind.SelectedIndex = (int)kind;
+        // In the order of Kinds.
+        _kind.Items.AddRange([T("The server's own banner"), T("A banner with the world's name"), T("A cat with the world's name"), T("Your own banner"), T("No banner")]);
+        _kind.SelectedIndex = Array.IndexOf(Kinds, kind);
         _custom.Text = (custom ?? "=== {world} ===\n{instance}  ·  {mode}  ·  {difficulty}").Replace("\r", "").Replace("\n", "\r\n");
         _coloured.Checked = coloured;
         _preview.BackColor = dark ? Color.Black : Color.White;
@@ -105,7 +108,7 @@ internal sealed class ConsoleBannerDialog : OreForm
     private void ShowKind()
     {
         _customRow.Visible = Kind == ConsoleBannerKind.Custom;
-        _coloured.Visible = Kind is ConsoleBannerKind.Custom or ConsoleBannerKind.World;
+        _coloured.Visible = Kind is not (ConsoleBannerKind.Original or ConsoleBannerKind.Hidden);
         ShowPreview();
     }
 

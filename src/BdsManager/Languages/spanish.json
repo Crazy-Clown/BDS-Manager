@@ -2937,6 +2937,7 @@
     "consolebanner.which": "Al cargar un mundo, mostrar",
     "consolebanner.own": "El cartel propio del servidor",
     "consolebanner.world": "Un cartel con el nombre del mundo",
+    "consolebanner.cat": "Un gato con el nombre del mundo",
     "consolebanner.yours": "Tu propio cartel",
     "consolebanner.none": "Ningún cartel",
     "consolebanner.your": "Tu cartel",

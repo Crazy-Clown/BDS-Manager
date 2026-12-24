@@ -3,8 +3,8 @@ using System.Text.RegularExpressions;
 
 namespace BdsManager;
 
-/// <summary>What the console shows in place of the server's own "LOADING VANILLA WORLD" banner. Kept by name in the settings of the instance.</summary>
-public enum ConsoleBannerKind { Original, World, Custom, Hidden }
+/// <summary>What the console shows in place of the server's own "LOADING VANILLA WORLD" banner. Kept by number in the settings of the instance, so a new one goes at the end.</summary>
+public enum ConsoleBannerKind { Original, World, Custom, Hidden, Cat }
 
 /// <summary>What a banner can tell of the server that starts.</summary>
 internal sealed record BannerFacts(string World, string Instance, string Mode, string Difficulty, string Version);
@@ -26,6 +26,7 @@ internal static partial class ConsoleBanner
     public static IReadOnlyList<string> Lines(ConsoleBannerKind kind, string? custom, BannerFacts facts, char? colour) => kind switch
     {
         ConsoleBannerKind.World => [.. Box(facts).Select(l => Coloured(l, colour))],
+        ConsoleBannerKind.Cat => [.. Cat(facts, colour != null).Select(l => Coloured(l, colour))],
         ConsoleBannerKind.Custom => [.. Fill(custom ?? "", facts).Select(l => Coloured(l, colour))],
         _ => [],
     };
@@ -48,6 +49,17 @@ internal static partial class ConsoleBanner
         yield return Middle(title);
         if (about.Length > 0) yield return Middle(about);
         yield return "+" + new string('=', inside) + "+";
+    }
+
+    /// <summary>A cat, with the world's name beside it, and the instance, game mode, difficulty and version under that.</summary>
+    private static IEnumerable<string> Cat(BannerFacts facts, bool coloured)
+    {
+        var settings = string.Join(", ", new[] { facts.Mode, facts.Difficulty }.Select(Clean).Where(t => t.Length > 0));
+        var about = string.Join(" - ", new[] { Clean(facts.Instance), settings }.Where(t => t.Length > 0));
+        if (Clean(facts.Version) is { Length: > 0 } version) about += $" ({version})";
+        yield return @"  /\_/\";
+        yield return " ( o.o )   " + Shorten(Clean(facts.World));
+        yield return "  > ^ <    " + (coloured ? ConsoleInput.Sign + "b" : "") + Shorten(about.Trim());
     }
 
     private static IEnumerable<string> Fill(string custom, BannerFacts facts)

@@ -67,6 +67,14 @@ public sealed class ConsoleBannerTests
     }
 
     [Fact]
+    public void The_cat_has_the_world_and_its_settings_beside_it()
+    {
+        Assert.Equal([@"  /\_/\", " ( o.o )   My World", "  > ^ <    Main - Survival, Hard (1.26.71.1)"], ConsoleBanner.Lines(ConsoleBannerKind.Cat, null, Facts, null));
+        Assert.Equal([@"§c  /\_/\", "§c ( o.o )   My World", "§c  > ^ <    §bMain - Survival, Hard (1.26.71.1)"], ConsoleBanner.Lines(ConsoleBannerKind.Cat, null, Facts, 'c'));
+        Assert.Equal("  > ^ <    Main", ConsoleBanner.Lines(ConsoleBannerKind.Cat, null, new("My World", "Main", "", "", ""), null)[2]);
+    }
+
+    [Fact]
     public void A_banner_of_ones_own_is_filled_in_once_and_keeps_its_colours()
     {
         var lines = ConsoleBanner.Lines(ConsoleBannerKind.Custom, "** {World} **\r\n\r\n§a{instance} {mode} {difficulty} {version} {other}", Facts with { World = "{version}" }, 'c');

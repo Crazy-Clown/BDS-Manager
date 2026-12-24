@@ -2937,6 +2937,7 @@
     "consolebanner.which": "When a world loads, show",
     "consolebanner.own": "The server's own banner",
     "consolebanner.world": "A banner with the world's name",
+    "consolebanner.cat": "A cat with the world's name",
     "consolebanner.yours": "Your own banner",
     "consolebanner.none": "No banner",
     "consolebanner.your": "Your banner",

@@ -2937,6 +2937,7 @@
     "consolebanner.which": "Au chargement d'un monde, afficher",
     "consolebanner.own": "La bannière du serveur",
     "consolebanner.world": "Une bannière avec le nom du monde",
+    "consolebanner.cat": "Un chat avec le nom du monde",
     "consolebanner.yours": "Votre propre bannière",
     "consolebanner.none": "Aucune bannière",
     "consolebanner.your": "Votre bannière",

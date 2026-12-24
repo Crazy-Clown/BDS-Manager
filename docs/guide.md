@@ -98,7 +98,7 @@ The password is kept encrypted. Every email, and every error, is noted in `Data\
 
 Type a command at the bottom and click **Send**. Suggestions appear as you type, and **Up** brings back earlier commands. The button left of the box switches from commands to messages: **Say**, **Whisper**, **Tellraw** or **Title**, with a colour if you like.
 
-**Banner…** chooses what the console shows when a world loads: the server's own banner, one with the world's name, your own, or none. It is chosen for each instance, and changes only the console. The log files keep the original, as plain text without colours.
+**Banner…** chooses what the console shows when a world loads: the server's own banner, one with the world's name (in a frame or beside a cat), your own, or none. It is chosen for each instance, and changes only the console. The log files keep the original, as plain text without colours.
 
 ## Worlds
 
