@@ -180,7 +180,7 @@ Manage your servers from a browser on a phone or another PC.
 ### Turning it on
 
 1. Install Microsoft's [ASP.NET Core Runtime 10](https://dotnet.microsoft.com/download/dotnet/10.0) (the Windows x64 installer).
-2. On the **Web Management** page, turn on **Web Management UI**. Choose an account name, a password and a port (8080 unless you change it). Windows asks for permission to add a firewall rule.
+2. On the **Web Management** page, turn on **Web Management UI**. Choose an account name, a password and a port (8080 unless you change it). Windows asks for permission to add a firewall rule. **Open**, beside the port, opens the page in your browser.
 3. Open the address it shows in a browser and sign in.
 
 The browser warns about the certificate the first time, because BDS Manager made it itself. Continue to the page, or set up a trusted certificate as below. BDS Manager must be running for the web pages to work.

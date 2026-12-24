@@ -14,6 +14,7 @@ public sealed partial class MainForm
     private readonly Label _webStatus = new() { AutoSize = true, Margin = new Padding(23, 2, 3, 6), UseMnemonic = false };
     private readonly OreTextBox _webPortBox = new() { Width = 90, AccessibleName = T("Port of the Web Management UI") };
     private readonly OreButton _webPortApply = new() { Text = T("Apply"), AutoSize = true };
+    private readonly OreButton _webOpen = new() { Text = T("Open"), AutoSize = true };
     private FlowLayoutPanel _webPortRow = null!;
     private readonly WebUiHost _webUi = new();
     private readonly CrashRestarts _webCrashes = new();
@@ -27,7 +28,7 @@ public sealed partial class MainForm
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         grid.Controls.Add(Row(_webUiOnBox));
         grid.Controls.Add(_webStatus);
-        _webPortRow = Row(new Label { Text = T("Port:"), AutoSize = true, Margin = new Padding(23, 3, 8, 3) }, _webPortBox, _webPortApply);
+        _webPortRow = Row(new Label { Text = T("Port:"), AutoSize = true, Margin = new Padding(23, 3, 8, 3) }, _webPortBox, _webPortApply, _webOpen);
         grid.Controls.Add(_webPortRow);
         AddWebUiAbout(grid);
         var section = Foldable("web-ui", Group(T("Web Management UI"), grid), OreIcons.Web, openAtFirst: true);
@@ -50,6 +51,7 @@ public sealed partial class MainForm
             else await StartWebUiAsync(askFirewall: true);
         };
         _webPortApply.Click += async (_, _) => await ApplyWebPortAsync();
+        _webOpen.Click += async (_, _) => await OpenWebUiAsync();
         _webPortBox.KeyDown += async (_, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; await ApplyWebPortAsync(); } };
         _webUi.Logged += line => _appLog.Write(line.Level, "Web UI: " + line.Message);
         _webUi.Crashed += code => RunOnUi(() => WebUiCrashed(code));
@@ -203,7 +205,21 @@ public sealed partial class MainForm
         _webStatus.Text = text;
         _webStatus.ForeColor = colour;
         _webPortRow.Visible = _webStatus.Visible = _main.WebUiOn;
+        EnableWebPort();
+    }
+
+    /// <summary>The page can only be opened while the web server runs.</summary>
+    private void EnableWebPort()
+    {
         _webPortBox.Enabled = _webPortApply.Enabled = !_webBusy;
+        _webOpen.Enabled = !_webBusy && _webUi.Running;
+    }
+
+    /// <summary>Open: the web pages in the browser of this PC, at the port in the box. One that was typed but not applied yet is applied first.</summary>
+    private async Task OpenWebUiAsync()
+    {
+        await ApplyWebPortAsync();
+        if (_webPortBox.Text.Trim() == _main.WebUiPort.ToString(CultureInfo.InvariantCulture) && !_webBusy && _webUi.Running) OpenWebPage(WebUiUrl());
     }
 
     /// <summary>Starts the web server: what it needs, its certificate, its firewall rule (one UAC prompt when asked), then the process.</summary>
@@ -282,7 +298,7 @@ public sealed partial class MainForm
         finally
         {
             _webBusy = false;
-            _webPortBox.Enabled = _webPortApply.Enabled = true;
+            EnableWebPort();
         }
     }
 
