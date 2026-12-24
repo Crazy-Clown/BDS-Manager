@@ -13,7 +13,7 @@ public sealed partial class MainForm
 {
     private readonly Label _httpsStatus = new() { AutoSize = true, MaximumSize = new Size(760, 0), Margin = new Padding(3, 2, 3, 6), UseMnemonic = false };
     // Off: the self-signed certificate, on this PC's address (browsers warn once). On: a trusted one for a name on the user's own domain.
-    private readonly OreCheckBox _httpsSwitch = new() { Text = T("Use my own domain with a trusted certificate (Let's Encrypt, needs a Cloudflare account)"), AutoSize = true, Switch = true };
+    private readonly OreCheckBox _httpsSwitch = new() { Text = T("Enable Cloudflare hosted domain support via API and LetsEncrypt Certificate"), AutoSize = true, Switch = true };
     private bool _httpsShowing; // the switch is being set to match the settings, not clicked
     private readonly OreButton _httpsRenew = new() { Text = T("Renew Now"), AutoSize = true };
     private readonly OreButton _httpsChange = new() { Text = T("Change Setup…"), AutoSize = true };

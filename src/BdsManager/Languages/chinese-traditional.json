@@ -974,7 +974,7 @@
     "web.port-range": "請輸入 1 到 65535 之間的連接埠。",
     "web.discord-problems": "網頁管理介面問題",
     "web.https-section": "HTTPS 憑證",
-    "web.https-switch": "使用我自己的網域和受信任的憑證（Let's Encrypt，需要 Cloudflare 帳戶）",
+    "web.https-switch": "啟用 Cloudflare 託管網域支援（透過 API 和 LetsEncrypt 憑證）",
     "web.https-renew-now": "立即續約",
     "web.https-getting": "正在從 Let's Encrypt 取得憑證…",
     "web.https-self-signed": "要簽發受信任的 HTTPS 憑證並使用此功能，您需要一個免費的 Cloudflare 帳戶，並在其中管理某個網域的 DNS。BDS Manager 將引導您設定自訂網域，並為您在 Cloudflare 上的網域設定 Let's Encrypt，使您的 Web Management 介面受信任。",

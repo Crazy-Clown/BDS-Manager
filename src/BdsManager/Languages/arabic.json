@@ -974,7 +974,7 @@
     "web.port-range": "أدخل منفذًا من 1 إلى 65535.",
     "web.discord-problems": "مشكلات واجهة إدارة الويب",
     "web.https-section": "شهادة HTTPS",
-    "web.https-switch": "استخدام نطاقي الخاص بشهادة موثوقة (Let's Encrypt، يتطلب حساب Cloudflare)",
+    "web.https-switch": "تفعيل دعم النطاقات المستضافة على Cloudflare عبر API وشهادة LetsEncrypt",
     "web.https-renew-now": "التجديد الآن",
     "web.https-getting": "جارٍ الحصول على شهادة من Let's Encrypt…",
     "web.https-self-signed": "لإصدار شهادة HTTPS موثوقة واستخدام هذه الميزة، ستحتاج إلى حساب Cloudflare مجاني تُدار فيه خدمة DNS لنطاق ما. سيرشدك BDS Manager خلال إعداد نطاقك المخصص وتطبيق Let's Encrypt بما يطابق نطاقك على Cloudflare، حتى تكون واجهة Web Management موثوقة.",

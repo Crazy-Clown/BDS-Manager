@@ -974,7 +974,7 @@
     "web.port-range": "Enter a port from 1 to 65535.",
     "web.discord-problems": "Web Management UI problems",
     "web.https-section": "HTTPS Certificate",
-    "web.https-switch": "Use my own domain with a trusted certificate (Let's Encrypt, needs a Cloudflare account)",
+    "web.https-switch": "Enable Cloudflare hosted domain support via API and LetsEncrypt Certificate",
     "web.https-renew-now": "Renew Now",
     "web.https-getting": "Getting a certificate from Let's Encrypt…",
     "web.https-self-signed": "To issue a trusted HTTPS certificate and utilize this feature, you will need a free Cloudflare account with a domain's DNS managed on it. BDS Manager will walk you through setting up your custom domain and implementing Let's Encrypt to match your domain on Cloudflare so your Web Management UI is trusted.",

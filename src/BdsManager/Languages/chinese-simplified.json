@@ -974,7 +974,7 @@
     "web.port-range": "请输入 1 到 65535 之间的端口。",
     "web.discord-problems": "网页管理界面问题",
     "web.https-section": "HTTPS 证书",
-    "web.https-switch": "使用我自己的域名和受信任的证书（Let's Encrypt，需要 Cloudflare 账户）",
+    "web.https-switch": "启用 Cloudflare 托管域名支持（通过 API 和 LetsEncrypt 证书）",
     "web.https-renew-now": "立即续期",
     "web.https-getting": "正在从 Let's Encrypt 获取证书…",
     "web.https-self-signed": "要签发受信任的 HTTPS 证书并使用此功能，您需要一个免费的 Cloudflare 账户，并在其中管理某个域名的 DNS。BDS Manager 将引导您设置自定义域名，并为您在 Cloudflare 上的域名配置 Let's Encrypt，使您的 Web Management 界面受信任。",

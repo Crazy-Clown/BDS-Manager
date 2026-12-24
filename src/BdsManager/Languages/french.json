@@ -974,7 +974,7 @@
     "web.port-range": "Saisissez un port de 1 à 65535.",
     "web.discord-problems": "Problèmes de l'interface de gestion Web",
     "web.https-section": "Certificat HTTPS",
-    "web.https-switch": "Utiliser mon propre domaine avec un certificat de confiance (Let's Encrypt, nécessite un compte Cloudflare)",
+    "web.https-switch": "Activer la prise en charge des domaines hébergés chez Cloudflare via l'API et un certificat LetsEncrypt",
     "web.https-renew-now": "Renouveler maintenant",
     "web.https-getting": "Obtention d'un certificat auprès de Let's Encrypt…",
     "web.https-self-signed": "Pour émettre un certificat HTTPS de confiance et utiliser cette fonction, vous aurez besoin d'un compte Cloudflare gratuit qui gère le DNS d'un domaine. BDS Manager vous guidera pour configurer votre domaine personnalisé et mettre en place Let's Encrypt pour votre domaine sur Cloudflare, afin que votre interface Web Management soit reconnue comme fiable.",
