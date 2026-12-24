@@ -25,7 +25,7 @@ public sealed partial class MainForm : OreForm
         Anchor = AnchorStyles.Left,
         Margin = new Padding(3, 3, 3, 3),
     };
-    private readonly OreCheckBox _checkAtStartupBox = new() { Text = T("Check on startup"), Switch = true, AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(24, 3, 3, 3) };
+    private readonly OreCheckBox _checkAtStartupBox = new() { Text = T("Check on startup"), Switch = true, AutoSize = true, Anchor = AnchorStyles.Left };
     private readonly OreNumberBox _checkEveryValue = DurationValueBox(T("Time between update checks"));
     private readonly OreComboBox _checkEveryUnit = DurationUnitBox(T("Unit for the time between update checks"));
     private readonly Icon _appIcon = LoadAppIcon();
@@ -303,24 +303,15 @@ public sealed partial class MainForm : OreForm
         updateGrid.Controls.Add(_progressLabel, 2, 0);
         _autoUpdateBox.Checked = _settings.CheckForUpdatesOnStartup;
         _checkAtStartupBox.Checked = _settings.CheckAtStartup;
-        var checkRow = Row(_autoUpdateBox, _checkEveryValue, _checkEveryUnit, _checkAtStartupBox);
-        checkRow.Margin = new Padding(0, 5, 0, 0);
-        checkRow.WrapContents = true; // in a narrow window, the switch after the first goes on a line of its own
-        checkRow.Anchor = AnchorStyles.Left | AnchorStyles.Right;
-        // Beside what is before it with a gap, if there is room for it; else on a line of its own, under the switch above it.
-        void PlaceCheckSwitch()
-        {
-            var used = new Control[] { _autoUpdateBox, _checkEveryValue, _checkEveryUnit }.Sum(c => c.Width + c.Margin.Horizontal);
-            var width = _checkAtStartupBox.PreferredSize.Width + _checkAtStartupBox.Margin.Right;
-            var left = LogicalToDeviceUnits(used + LogicalToDeviceUnits(16) + width <= checkRow.ClientSize.Width ? 16 : 3);
-            if (_checkAtStartupBox.Margin.Left != left) _checkAtStartupBox.Margin = _checkAtStartupBox.Margin with { Left = left };
-        }
-        checkRow.SizeChanged += (_, _) => PlaceCheckSwitch();
-        _checkAtStartupBox.SizeChanged += (_, _) => PlaceCheckSwitch(); // another language
-        updateGrid.Controls.Add(checkRow, 0, 1);
+        var startupRow = Row(_checkAtStartupBox);
+        startupRow.Margin = new Padding(0, 5, 0, 0);
+        updateGrid.Controls.Add(startupRow, 0, 1);
+        updateGrid.SetColumnSpan(startupRow, 3);
+        var checkRow = Row(_autoUpdateBox, _checkEveryValue, _checkEveryUnit);
+        updateGrid.Controls.Add(checkRow, 0, 2);
         updateGrid.SetColumnSpan(checkRow, 3);
         var installRow = Row(_autoInstallBox, _quietTimeValue, _quietTimeUnit);
-        updateGrid.Controls.Add(installRow, 0, 2);
+        updateGrid.Controls.Add(installRow, 0, 3);
         updateGrid.SetColumnSpan(installRow, 3);
         var updateGroup = _updateSection = Group(T("Bedrock Server Updater"), updateGrid);
 
