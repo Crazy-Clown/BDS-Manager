@@ -2,7 +2,7 @@ namespace BdsManager;
 
 /// <summary>
 /// A new account of the Web Management UI (name and password), or a new password for accounts that exist.
-/// No rule for how strong a password must be yet: only that it isn't empty and is typed the same twice.
+/// A new password has at least WebPasswords.MinLength characters and is typed the same twice.
 /// </summary>
 internal sealed class WebUserDialog : OreForm
 {
@@ -65,6 +65,7 @@ internal sealed class WebUserDialog : OreForm
             grid.Controls.Add(note);
             grid.SetColumnSpan(note, 2);
         }
+        _password.PlaceholderText = PasswordRule;
         Field(T("Password:"), _password);
         Field(T("Password again:"), _again);
         stack.Controls.Add(grid);
@@ -94,8 +95,7 @@ internal sealed class WebUserDialog : OreForm
     {
         var problem = (_adding ? NameProblem(AccountName, _existing) : null)
             ?? (_adding ? EmailProblem(Email) : null)
-            ?? (Password.Length == 0 ? T("Type a password.") : null)
-            ?? (Password != _again.Text ? T("The two passwords are not the same.") : null);
+            ?? (Password.Length == 0 ? T("Type a password.") : PasswordProblem(Password, _again.Text));
         _problem.Text = problem ?? "";
         return problem == null;
     }
@@ -106,6 +106,14 @@ internal sealed class WebUserDialog : OreForm
     /// <summary>What is wrong with an email address, for the user, or null. None at all is fine.</summary>
     internal static string? EmailProblem(string? email) =>
         email == null || SmtpSettings.IsAddress(email) ? null : T("That isn't a valid email address. It looks like name@example.com.");
+
+    /// <summary>What is wrong with a new password, for the user, or null.</summary>
+    internal static string? PasswordProblem(string password, string again) =>
+        password.Length < WebPasswords.MinLength ? T($"A password needs at least {WebPasswords.MinLength} characters.")
+        : password != again ? T("The two passwords are not the same.") : null;
+
+    /// <summary>The rule for a new password, shown in its empty box here and in the first setup.</summary>
+    internal static string PasswordRule => T($"At least {WebPasswords.MinLength} characters");
 
     /// <summary>What is wrong with the name of an account, for the user, or null.</summary>
     internal static string? NameProblem(string name, IReadOnlyList<WebUser> existing) => WebUserStore.NameProblem(name, existing) switch

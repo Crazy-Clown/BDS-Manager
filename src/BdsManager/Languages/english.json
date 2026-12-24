@@ -1230,6 +1230,8 @@
     "webusers.email-bad": "That isn't a valid email address. It looks like name@example.com.",
     "webusers.add-account": "Add Account",
     "webusers.type-password": "Type a password.",
+    "webusers.password-short": "A password needs at least {length} characters.",
+    "webusers.password-rule": "At least {length} characters",
     "webusers.unlock": "Remove Lockout",
     "webusers.unlock-failed": "The lockout could not be removed.",
     "worlds.cmd-kind": "Type of message",

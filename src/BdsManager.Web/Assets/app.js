@@ -729,7 +729,12 @@ function listen() {
     const data = JSON.parse(e.data);
     addLines(data.lines, data.reset);
   });
-  events.onerror = () => say(t("webui.lost"), "bad"); // the browser tries again by itself
+  events.onerror = async () => {
+    say(t("webui.lost"), "bad"); // the browser tries again by itself
+    if (events.readyState !== EventSource.CLOSED) return;
+    // It was refused: signed out (perhaps in another tab), or the account has a new password or is gone.
+    try { if ((await fetch("/api/session")).redirected) location.href = "/signin"; } catch { /* the web server is gone: the page says so */ }
+  };
 }
 
 build();

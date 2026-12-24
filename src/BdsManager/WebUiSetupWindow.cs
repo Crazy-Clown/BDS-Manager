@@ -44,6 +44,7 @@ internal sealed class WebUiSetupWindow : WizardWindow<WebUiSetupStage>
         _port.Text = port.ToString(CultureInfo.InvariantCulture);
         Add(_accountStep, T("Name"), _name, T("The account you sign in with from a phone or browser. More accounts can be added later, on the Web Management page."));
         Add(_accountStep, T("Email"), _email, WebUserDialog.EmailNote);
+        _password.PlaceholderText = WebUserDialog.PasswordRule;
         Add(_accountStep, T("Password"), _password);
         Add(_accountStep, T("Password again"), _again);
         Add(_portStep, T("Port"), _port, T("Phones and browsers reach BDS Manager at this port: https://this-pc:8080. 8080 suits most networks; change it only if another program uses it."));
@@ -74,7 +75,7 @@ internal sealed class WebUiSetupWindow : WizardWindow<WebUiSetupStage>
             "empty" => T("Type a name."),
             "taken" => T($"There is an account named \"{name}\" already."),
             "too long" => T($"A name can be at most {WebUserStore.MaxNameLength} characters long."),
-            null => WebUserDialog.EmailProblem(Email) is { } email ? email : _password.Text.Length == 0 ? T("Choose a password.") : _password.Text != _again.Text ? T("The two passwords are not the same.") : null,
+            null => WebUserDialog.EmailProblem(Email) is { } email ? email : _password.Text.Length == 0 ? T("Choose a password.") : WebUserDialog.PasswordProblem(_password.Text, _again.Text),
             _ => T("The name has characters that can't be used."),
         };
     }

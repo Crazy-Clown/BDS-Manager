@@ -18,6 +18,35 @@ public sealed class WebUiTests
         Assert.Equal(new WebUiLogLine(level, message), WebUiHost.ParseLogLine(line));
 
     [Fact]
+    public void Other_Windows_users_are_kept_out_of_the_web_folder()
+    {
+        var folder = Path.Combine(Path.GetTempPath(), "bdsm-webui-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.CreateDirectory(folder);
+            var file = Path.Combine(folder, "users.json");
+            File.WriteAllText(file, "there before");
+            var everyone = new System.Security.Principal.SecurityIdentifier(System.Security.Principal.WellKnownSidType.BuiltinUsersSid, null);
+            var open = new DirectoryInfo(folder).GetAccessControl();
+            open.AddAccessRule(new(everyone, System.Security.AccessControl.FileSystemRights.Modify, System.Security.AccessControl.InheritanceFlags.ObjectInherit,
+                System.Security.AccessControl.PropagationFlags.None, System.Security.AccessControl.AccessControlType.Allow));
+            new DirectoryInfo(folder).SetAccessControl(open);
+            bool UsersGetIn(System.Security.AccessControl.FileSystemSecurity of) => of.GetAccessRules(true, true, typeof(System.Security.Principal.SecurityIdentifier))
+                .Cast<System.Security.AccessControl.FileSystemAccessRule>().Any(r => r.IdentityReference == everyone);
+            Assert.True(UsersGetIn(new FileInfo(file).GetAccessControl()));
+
+            Assert.True(WebUiHost.ProtectFolder(folder));
+            Assert.False(UsersGetIn(new DirectoryInfo(folder).GetAccessControl()));
+            Assert.False(UsersGetIn(new FileInfo(file).GetAccessControl())); // a file that was there already
+            Assert.Equal("there before", File.ReadAllText(file)); // this user still gets in
+            File.WriteAllText(Path.Combine(folder, "new.json"), "");
+            Assert.False(UsersGetIn(new FileInfo(Path.Combine(folder, "new.json")).GetAccessControl()));
+            Assert.False(WebUiHost.ProtectFolder(folder)); // nothing left to change
+        }
+        finally { Directory.Delete(folder, recursive: true); }
+    }
+
+    [Fact]
     public void The_web_server_files_inside_the_exe_are_written_only_when_missing_or_different()
     {
         var folder = Path.Combine(Path.GetTempPath(), "bdsm-webui-" + Guid.NewGuid().ToString("N"));

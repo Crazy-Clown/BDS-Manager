@@ -1230,6 +1230,8 @@
     "webusers.email-bad": "这不是有效的电子邮件地址。格式应类似 name@example.com。",
     "webusers.add-account": "添加账户",
     "webusers.type-password": "请输入密码。",
+    "webusers.password-short": "密码至少需要 {length} 个字符。",
+    "webusers.password-rule": "至少 {length} 个字符",
     "webusers.unlock": "解除锁定",
     "webusers.unlock-failed": "无法解除锁定。",
     "worlds.cmd-kind": "消息类型",

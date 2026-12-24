@@ -1230,6 +1230,8 @@
     "webusers.email-bad": "這不是有效的電子郵件地址。格式應類似 name@example.com。",
     "webusers.add-account": "新增帳戶",
     "webusers.type-password": "請輸入密碼。",
+    "webusers.password-short": "密碼至少需要 {length} 個字元。",
+    "webusers.password-rule": "至少 {length} 個字元",
     "webusers.unlock": "解除鎖定",
     "webusers.unlock-failed": "無法解除鎖定。",
     "worlds.cmd-kind": "訊息類型",

@@ -1230,6 +1230,8 @@
     "webusers.email-bad": "Ce n’est pas une adresse e-mail valide. Elle ressemble à name@example.com.",
     "webusers.add-account": "Ajouter le compte",
     "webusers.type-password": "Saisissez un mot de passe.",
+    "webusers.password-short": "Un mot de passe doit comporter au moins {length} caractères.",
+    "webusers.password-rule": "Au moins {length} caractères",
     "webusers.unlock": "Lever le blocage",
     "webusers.unlock-failed": "Le blocage n'a pas pu être levé.",
     "worlds.cmd-kind": "Type de message",

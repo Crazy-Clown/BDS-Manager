@@ -36,10 +36,11 @@ internal sealed class ServerCertificate(string path)
 
     public const string Command = "certificate ";
 
-    /// <summary>The TLS settings for each connection: the certificate in use just then.</summary>
+    /// <summary>The TLS settings for each connection: the certificate in use just then, and no version older than 1.2, whatever Windows allows.</summary>
     public ValueTask<SslServerAuthenticationOptions> OptionsAsync() => ValueTask.FromResult(new SslServerAuthenticationOptions
     {
         ServerCertificateContext = Current,
+        EnabledSslProtocols = System.Security.Authentication.SslProtocols.Tls12 | System.Security.Authentication.SslProtocols.Tls13,
         ApplicationProtocols = [SslApplicationProtocol.Http2, SslApplicationProtocol.Http11],
     });
 }

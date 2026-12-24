@@ -2,8 +2,10 @@ using System.Diagnostics;
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
+using System.Security.AccessControl;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
+using System.Security.Principal;
 
 namespace BdsManager;
 
@@ -26,6 +28,35 @@ public sealed class WebUiHost : IDisposable
     public static string Folder => Path.Combine(AppSettings.AppDataDirectory, "webui");
     public static string ExePath => Path.Combine(Folder, ExeName);
     public static string CertificatePath => Path.Combine(Folder, CertificateName);
+
+    /// <summary>
+    /// Lets only this Windows user, administrators and Windows itself into the folder: it holds the password hashes, the
+    /// certificate and the program that runs as the web server. (Data next to the exe would otherwise let every user of the
+    /// PC read it and add files.) Returns whether anything had to change.
+    /// </summary>
+    /// <exception cref="UnauthorizedAccessException">This user may not change who gets in.</exception>
+    public static bool ProtectFolder() => ProtectFolder(Folder);
+
+    internal static bool ProtectFolder(string folder)
+    {
+        var directory = Directory.CreateDirectory(folder);
+        var allowed = new[]
+        {
+            WindowsIdentity.GetCurrent().User!,
+            new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null),
+            new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null),
+        };
+        var now = directory.GetAccessControl(AccessControlSections.Access);
+        var inIt = now.GetAccessRules(true, true, typeof(SecurityIdentifier)).Cast<FileSystemAccessRule>().Select(r => (SecurityIdentifier)r.IdentityReference).ToHashSet();
+        if (now.AreAccessRulesProtected && inIt.SetEquals(allowed)) return false;
+        var rules = new DirectorySecurity();
+        rules.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
+        foreach (var who in allowed)
+            rules.AddAccessRule(new FileSystemAccessRule(who, FileSystemRights.FullControl, InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit,
+                PropagationFlags.None, AccessControlType.Allow));
+        directory.SetAccessControl(rules);
+        return true;
+    }
 
     /// <summary>The web server's files inside a published BDS-Manager.exe: "BdsManager.webui.{file name}".</summary>
     private const string FilePrefix = "BdsManager.webui.";

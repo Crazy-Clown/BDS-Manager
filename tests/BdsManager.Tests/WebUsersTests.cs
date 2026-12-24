@@ -30,6 +30,53 @@ public sealed class WebUsersTests : IDisposable
     [InlineData("pbkdf2-sha256$x$y$z")]
     public void A_broken_hash_matches_nothing(string stored) => Assert.False(WebPasswords.Verify("anything", stored));
 
+    [Theory]
+    [InlineData("", "", false)]
+    [InlineData("123456789", "123456789", false)]
+    [InlineData("1234567890", "1234567890", true)]
+    [InlineData("1234567890", "1234567891", false)]
+    public void A_new_password_has_ten_characters_and_is_typed_twice(string password, string again, bool good) =>
+        Assert.Equal(good, WebUserDialog.PasswordProblem(password, again) == null);
+
+    [Fact]
+    public void A_name_without_an_account_is_locked_out_just_like_one_with()
+    {
+        var unknown = new WebUnknownNames();
+        var logon = new WebLogon("Admin");
+        for (var i = 1; i <= WebLockout.MaxFailures; i++)
+        {
+            Assert.Null(unknown.Left("nobody", Now));
+            logon = WebLockout.Failed(logon, User(Now.AddDays(-1)), Now);
+            Assert.Equal(logon.Failures, unknown.Failed(i % 2 == 0 ? "NOBODY " : "nobody", Now).Failures);
+        }
+        Assert.Equal(WebLockout.Left(logon, User(Now.AddDays(-1)), Now), unknown.Left("Nobody", Now));
+        Assert.Null(unknown.Left("someone else", Now));
+        Assert.Null(unknown.Left("nobody", Now + WebLockout.LockedFor));
+    }
+
+    [Fact]
+    public void Only_so_many_unknown_names_are_kept_and_the_newest_stays()
+    {
+        var unknown = new WebUnknownNames();
+        for (var i = 0; i < WebUnknownNames.Most + 50; i++) unknown.Failed("name" + i, Now.AddSeconds(i));
+        Assert.Equal(WebUnknownNames.Most, unknown.Count);
+        Assert.Equal(2, unknown.Failed("name" + (WebUnknownNames.Most + 49), Now.AddSeconds(WebUnknownNames.Most + 50)).Failures);
+    }
+
+    [Fact]
+    public void A_signed_out_session_stays_signed_out_after_a_restart_until_it_would_have_expired()
+    {
+        var signOuts = new WebSignOuts(_folder);
+        Assert.False(signOuts.Contains("a"));
+        signOuts.Add("a", Now.AddDays(30), Now);
+        Assert.True(signOuts.Contains("a"));
+        signOuts = new WebSignOuts(_folder); // the web server was started again
+        Assert.True(signOuts.Contains("a"));
+        signOuts.Add("b", Now.AddDays(60), Now.AddDays(30));
+        Assert.False(signOuts.Contains("a")); // its cookie has expired by now
+        Assert.True(new WebSignOuts(_folder).Contains("b"));
+    }
+
     [Fact]
     public void Five_failures_lock_the_account_for_15_minutes()
     {

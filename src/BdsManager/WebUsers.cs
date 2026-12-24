@@ -8,9 +8,10 @@ namespace BdsManager;
 // The accounts of the Web Management UI. This file is part of both BDS Manager and its web server (BdsManager.Web links
 // it in), so it uses nothing of Windows or Windows Forms, and no translated text.
 //
-// Two files in Data\webui, each written by one program only:
+// Three files in Data\webui, each written by one program only:
 //   users.json  — the accounts: BDS Manager writes it (add, rename, delete, new password); the web server only reads it.
 //   logons.json — sign-ins and lockouts: the web server writes it; BDS Manager only reads it, to show them.
+//   signedout.json — sessions that were signed out before their time: the web server's alone.
 // A new password ends the account's sessions and lockout: both belong to the password they were made with.
 
 /// <summary>One account. The password is kept only as a salted hash.</summary>
@@ -37,7 +38,8 @@ public static class WebPasswords
     public const int Iterations = 600_000; // OWASP's advice for PBKDF2 with SHA-256
     private const int SaltBytes = 16, HashBytes = 32;
 
-    // Later: a rule for how strong a password must be (length, kinds of characters). None is enforced yet: the owner asked for that to wait.
+    /// <summary>The fewest characters of a new password. One set before there was a rule still works.</summary>
+    public const int MinLength = 10;
 
     public static string Hash(string password, int iterations = Iterations)
     {
@@ -106,6 +108,73 @@ public static class WebLockout
 
     /// <summary>How long to wait before answering after this many failures in a row: 1, 2, 4 then 8 seconds.</summary>
     public static TimeSpan Delay(int failures) => failures <= 0 ? TimeSpan.Zero : TimeSpan.FromSeconds(Math.Min(8, 1 << Math.Min(failures - 1, 3)));
+}
+
+/// <summary>
+/// Failed sign-ins under names that no account has. They are locked out by the same rule as real accounts, so the answers
+/// don't tell which names exist. Kept in memory only, and no more than <see cref="Most"/> of them.
+/// </summary>
+public sealed class WebUnknownNames
+{
+    public const int Most = 1000;
+
+    private static readonly WebUser NoOne = new("", "", "", DateTime.MinValue, DateTime.MinValue);
+    private readonly Dictionary<string, WebLogon> _names = new(StringComparer.OrdinalIgnoreCase);
+
+    public int Count { get { lock (_names) return _names.Count; } }
+
+    /// <summary>How long the name is still locked out, or null.</summary>
+    public TimeSpan? Left(string name, DateTime now)
+    {
+        lock (_names) return _names.TryGetValue(Key(name), out var logon) ? WebLockout.Left(logon, NoOne, now) : null;
+    }
+
+    /// <summary>Notes a failed sign-in under the name.</summary>
+    public WebLogon Failed(string name, DateTime now)
+    {
+        var key = Key(name);
+        lock (_names)
+        {
+            var logon = WebLockout.Failed(_names.GetValueOrDefault(key) ?? new WebLogon(key), NoOne, now);
+            _names[key] = logon;
+            if (_names.Count > Most) _names.Remove(_names.Where(n => n.Key != key).MinBy(n => n.Value.LockedUntilUtc ?? n.Value.FailuresSinceUtc).Key);
+            return logon;
+        }
+    }
+
+    // No account's name is longer, so a longer one is only kept in part.
+    private static string Key(string name) => name.Trim() is var typed && typed.Length > WebUserStore.MaxNameLength ? typed[..(WebUserStore.MaxNameLength + 1)] : name.Trim();
+}
+
+/// <summary>
+/// Sessions that were signed out. A session is only a cookie, so without this list a copy of the cookie would go on working
+/// after "Sign Out" until it expired. Each is kept until its cookie would have expired, in signedout.json, so a restart forgets none.
+/// </summary>
+public sealed class WebSignOuts
+{
+    public const string FileName = "signedout.json";
+
+    private readonly string _path;
+    private readonly Dictionary<string, DateTime> _until;
+
+    public WebSignOuts(string folder)
+    {
+        _path = Path.Combine(folder, FileName);
+        _until = WebUserStore.Read<Dictionary<string, DateTime>>(_path) ?? [];
+    }
+
+    public bool Contains(string session) { lock (_until) return _until.ContainsKey(session); }
+
+    /// <summary>Ends a session. It has ended even if the file can't be written (an exception says so): then only until a restart.</summary>
+    public void Add(string session, DateTime until, DateTime now)
+    {
+        lock (_until)
+        {
+            foreach (var old in _until.Where(s => s.Value <= now).Select(s => s.Key).ToList()) _until.Remove(old);
+            _until[session] = until;
+            WebUserStore.Write(_path, _until);
+        }
+    }
 }
 
 /// <summary>Reads and writes users.json and logons.json in one folder.</summary>
@@ -228,7 +297,7 @@ public sealed class WebUserStore(string folder)
 
     private static string NewStamp() => Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
 
-    private static T? Read<T>(string path) where T : class
+    internal static T? Read<T>(string path) where T : class
     {
         for (var attempt = 0; ; attempt++)
         {
@@ -238,7 +307,7 @@ public sealed class WebUserStore(string folder)
         }
     }
 
-    private static void Write<T>(string path, T value)
+    internal static void Write<T>(string path, T value)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         var temp = path + "." + Environment.ProcessId + ".new";

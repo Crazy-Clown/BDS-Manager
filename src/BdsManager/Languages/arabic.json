@@ -1230,6 +1230,8 @@
     "webusers.email-bad": "هذا ليس عنوان بريد إلكتروني صالحًا. يكون بالشكل name@example.com.",
     "webusers.add-account": "إضافة الحساب",
     "webusers.type-password": "اكتب كلمة مرور.",
+    "webusers.password-short": "يجب أن تتكون كلمة المرور من {length} أحرف على الأقل.",
+    "webusers.password-rule": "{length} أحرف على الأقل",
     "webusers.unlock": "إزالة القفل",
     "webusers.unlock-failed": "تعذرت إزالة القفل.",
     "worlds.cmd-kind": "نوع الرسالة",

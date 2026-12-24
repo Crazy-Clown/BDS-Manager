@@ -71,7 +71,7 @@ internal static class Api
 
     private static readonly System.Text.Json.JsonSerializerOptions Json = new(System.Text.Json.JsonSerializerDefaults.Web);
 
-    private static async Task Events(HttpContext context, Bridge bridge, IHostApplicationLifetime lifetime, string? instance, string? page)
+    private static async Task Events(HttpContext context, Bridge bridge, IHostApplicationLifetime lifetime, SignIn signIn, string? instance, string? page)
     {
         var console = page == "console" ? instance : null;
         // The Server page BDS Manager sends is shown in parts: its status on Summary, its updater on Updates, its restart settings on Recovery.
@@ -117,11 +117,23 @@ internal static class Api
             if (players) Players("");
             if (playerLogs) PlayerLogs("");
             if (console != null) queue.Writer.TryWrite(Event("console", new { lines = bridge.Console(console), reset = true }));
-            while (!stop.IsCancellationRequested)
+            // The session is looked at again before anything is sent, and every 5 seconds: once it is signed out, or its account
+            // has a new password or is gone, the stream ends, and the page goes to the sign-in page.
+            Task<bool>? waiting = null;
+            for (var quiet = 0; signIn.StillValid(context.User); )
             {
-                var waiting = queue.Reader.WaitToReadAsync(stop.Token).AsTask();
-                if (await Task.WhenAny(waiting, Task.Delay(TimeSpan.FromSeconds(25), stop.Token)) != waiting)
+                stop.Token.ThrowIfCancellationRequested();
+                waiting ??= queue.Reader.WaitToReadAsync(stop.Token).AsTask();
+                if (await Task.WhenAny(waiting, Task.Delay(TimeSpan.FromSeconds(5), stop.Token)) != waiting)
+                {
+                    if (++quiet % 5 != 0) continue;
                     await context.Response.WriteAsync(": still here\n\n", stop.Token); // keeps proxies and phones from closing it
+                    await context.Response.Body.FlushAsync(stop.Token);
+                    continue;
+                }
+                waiting = null;
+                quiet = 0;
+                if (!signIn.StillValid(context.User)) break;
                 while (queue.Reader.TryRead(out var next)) await context.Response.WriteAsync(next, stop.Token);
                 await context.Response.Body.FlushAsync(stop.Token);
             }

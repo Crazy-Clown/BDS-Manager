@@ -1230,6 +1230,8 @@
     "webusers.email-bad": "No es una dirección de correo válida. Tiene la forma name@example.com.",
     "webusers.add-account": "Añadir cuenta",
     "webusers.type-password": "Escribe una contraseña.",
+    "webusers.password-short": "Una contraseña necesita al menos {length} caracteres.",
+    "webusers.password-rule": "Al menos {length} caracteres",
     "webusers.unlock": "Quitar bloqueo",
     "webusers.unlock-failed": "No se pudo quitar el bloqueo.",
     "worlds.cmd-kind": "Tipo de mensaje",

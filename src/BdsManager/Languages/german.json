@@ -1230,6 +1230,8 @@
     "webusers.email-bad": "Das ist keine gültige E-Mail-Adresse. Sie sieht aus wie name@example.com.",
     "webusers.add-account": "Konto hinzufügen",
     "webusers.type-password": "Gib ein Passwort ein.",
+    "webusers.password-short": "Ein Passwort braucht mindestens {length} Zeichen.",
+    "webusers.password-rule": "Mindestens {length} Zeichen",
     "webusers.unlock": "Sperre aufheben",
     "webusers.unlock-failed": "Die Sperre konnte nicht aufgehoben werden.",
     "worlds.cmd-kind": "Art der Nachricht",

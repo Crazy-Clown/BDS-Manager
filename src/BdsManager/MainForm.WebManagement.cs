@@ -234,6 +234,14 @@ public sealed partial class MainForm
             // The web server's files, from inside BDS-Manager.exe: those of this version, also after it updated itself.
             try
             {
+                if (await Task.Run(WebUiHost.ProtectFolder)) _appLog.Info("Web UI: the webui folder of the Data folder is now closed to other Windows users of this PC.");
+            }
+            catch (Exception ex) when (ex is IOException or SystemException)
+            {
+                _appLog.Warning($"Web UI: the webui folder could not be closed to other Windows users of this PC: {ex.Message}");
+            }
+            try
+            {
                 if (await Task.Run(WebUiHost.UnpackFiles) is > 0 and var written)
                     _appLog.Info($"Web UI: {written} file(s) of the web server written to the webui folder of the Data folder.");
             }
