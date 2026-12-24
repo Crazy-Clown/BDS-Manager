@@ -1264,7 +1264,7 @@
     "worlds.em-enable": "تفعيل إشعارات البريد الإلكتروني",
     "worlds.em-smtp": "إعداد SMTP",
     "worlds.em-app-updates": "إشعار بالبريد الإلكتروني عند توفر تحديثات BDS Manager",
-    "worlds.em-needs-setup": "تُرسل الرسائل بعد تفعيل «إعداد إشعارات البريد الإلكتروني» في أسفل هذه الصفحة وتعبئة «إعداد SMTP» فيه.",
+    "worlds.em-needs-setup": "تُرسل الرسائل بعد تفعيل «إعداد إشعارات البريد الإلكتروني» في صفحة «الخادم» وتعبئة «إعداد SMTP» فيه.",
     "worlds.em-server": "خادم SMTP:",
     "worlds.em-port": "منفذ SMTP:",
     "worlds.em-verify": "التحقق من شهادة SSL/TLS لخادم SMTP",

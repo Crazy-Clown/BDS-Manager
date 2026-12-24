@@ -1264,7 +1264,7 @@
     "worlds.em-enable": "E-Mail-Benachrichtigungen aktivieren",
     "worlds.em-smtp": "SMTP einrichten",
     "worlds.em-app-updates": "E-Mail-Benachrichtigung bei BDS-Manager-Updates",
-    "worlds.em-needs-setup": "E-Mails werden gesendet, sobald „E-Mail-Benachrichtigungen einrichten“ weiter unten auf dieser Seite eingeschaltet und dort „SMTP einrichten“ ausgefüllt ist.",
+    "worlds.em-needs-setup": "E-Mails werden gesendet, sobald „E-Mail-Benachrichtigungen einrichten“ auf der Seite „Server“ eingeschaltet und dort „SMTP einrichten“ ausgefüllt ist.",
     "worlds.em-server": "SMTP-Server:",
     "worlds.em-port": "SMTP-Port:",
     "worlds.em-verify": "SSL/TLS-Zertifikat des SMTP-Servers prüfen",

@@ -91,6 +91,9 @@ public sealed partial class MainForm
                 var autoInstall = BuildAppAutoInstallRow();
                 grid.Controls.Add(autoInstall, 0, ++row);
                 grid.SetColumnSpan(autoInstall, 2);
+                var email = Row(_emailAppUpdatesBox); // MainForm.Email.cs
+                grid.Controls.Add(email, 0, ++row);
+                grid.SetColumnSpan(email, 2);
             }
             _aboutRows.Add((title, names[i], value));
             _aboutValues[names[i]] = value;

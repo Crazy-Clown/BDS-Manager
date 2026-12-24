@@ -1264,7 +1264,7 @@
     "worlds.em-enable": "Activer les notifications par e-mail",
     "worlds.em-smtp": "Configuration SMTP",
     "worlds.em-app-updates": "Notification par e-mail des mises à jour de BDS Manager",
-    "worlds.em-needs-setup": "Les e-mails sont envoyés une fois que « Configuration des notifications par e-mail », plus bas sur cette page, est activée et que sa « Configuration SMTP » est remplie.",
+    "worlds.em-needs-setup": "Les e-mails sont envoyés une fois que « Configuration des notifications par e-mail », sur la page « Serveur », est activée et que sa « Configuration SMTP » est remplie.",
     "worlds.em-server": "Serveur SMTP :",
     "worlds.em-port": "Port SMTP :",
     "worlds.em-verify": "Vérifier le certificat SSL/TLS du serveur SMTP",

@@ -232,7 +232,7 @@ Processor, memory, players and storage for each server, with graphs of the last 
 
 **About** sums up BDS Manager, the server, the world, the network and this PC.
 
-BDS Manager looks for its own updates on GitHub once a day and shows a notice when there is one. It installs an update only after you confirm, unless you switch on **Install BDS Manager updates after no player activity for**. It then updates itself once nobody has been online on any server for that long (120 minutes unless you change it). Either way, it stops the running servers safely and starts the same ones again afterwards. You can turn the checks off here.
+BDS Manager looks for its own updates on GitHub once a day and shows a notice when there is one. It installs an update only after you confirm, unless you switch on **Install BDS Manager updates after no player activity for**. It then updates itself once nobody has been online on any server for that long (120 minutes unless you change it). Either way, it stops the running servers safely and starts the same ones again afterwards. You can turn the checks off here. **Email notification for BDS Manager Updates** sends an email when there is an update, once email notifications are set up on the Server page.
 
 **Language:** click the globe at the top right. The texts are in `Data\languages`, where you can change them. To add a language, copy `english.json` and translate it. The translations weren't made by native speakers, so corrections are welcome.
 

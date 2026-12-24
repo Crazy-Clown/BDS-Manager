@@ -1264,7 +1264,7 @@
     "worlds.em-enable": "启用电子邮件通知",
     "worlds.em-smtp": "SMTP 设置",
     "worlds.em-app-updates": "BDS Manager 更新的电子邮件通知",
-    "worlds.em-needs-setup": "在本页下方启用“电子邮件通知配置”并填写其中的“SMTP 设置”后，才会发送电子邮件。",
+    "worlds.em-needs-setup": "在“服务器”页面启用“电子邮件通知配置”并填写其中的“SMTP 设置”后，才会发送电子邮件。",
     "worlds.em-server": "SMTP 服务器：",
     "worlds.em-port": "SMTP 端口：",
     "worlds.em-verify": "验证 SMTP 服务器的 SSL/TLS 证书",

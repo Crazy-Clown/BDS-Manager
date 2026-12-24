@@ -122,13 +122,13 @@ public sealed partial class MainForm
         _appLog.Info($"SMTP: sending to the web UI users with an email address was turned {(on ? "on" : "off")}");
     }
 
-    /// <summary>"Email notification for BDS Manager Updates". It needs the module and a mail server, so says so if they aren't there yet.</summary>
+    /// <summary>"Email notification for BDS Manager Updates", on the About page. It needs the module and a mail server, so says so if they aren't there yet.</summary>
     private void SwitchEmailAppUpdates(bool on)
     {
         if (EmailTrigger(DiscordEvent.AppUpdateAvailable) == on) return;
         SwitchTrigger(DiscordEvent.AppUpdateAvailable, on);
         if (on && !(_main.EmailModule && SmtpForApp.Ready))
-            Prompt.Message(this, T("Emails are sent once Email Notification Configuration, further down on this page, is on and its SMTP Setup is filled in."), TaskDialogIcon.Information);
+            Prompt.Message(this, T("Emails are sent once Email Notification Configuration, on the Server page, is on and its SMTP Setup is filled in."), TaskDialogIcon.Information);
     }
 
     private bool EmailTrigger(DiscordEvent what) => _main.EmailTriggers.Contains(what.ToString());
@@ -139,7 +139,7 @@ public sealed partial class MainForm
         _main.EmailTriggers = on ? [.. _main.EmailTriggers, what.ToString()] : [.. _main.EmailTriggers.Where(t => t != what.ToString())];
         SaveSettings();
         _appLog.Info($"SMTP: the trigger {what} was turned {(on ? "on" : "off")}");
-        ShowEmail(); // one of them has a switch in the Bedrock Server Updater panel too
+        ShowEmail(); // one of them has a switch on the About page too
     }
 
     private void ShowTriggers()
