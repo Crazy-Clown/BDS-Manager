@@ -244,8 +244,28 @@ public sealed partial class MainForm
         if (!resolved.Any(a => a.ToString() == plan.Address))
         {
             var name = plan.Name;
-            window.Warn(WebHttpsStage.Test, T("This PC doesn't find the name yet"),
-                T($"This PC can't find {name} yet. A new name can take a few minutes to be known. If it stays like this, the router or a DNS filter such as Pi-hole may block names that point into your own network (\"DNS rebinding protection\"): allow your domain there, or add the name there as a local DNS record."));
+            var recordAddress = plan.Address;
+            var problem = await WebHttpsTest.WhyNotFoundAsync(name, recordAddress, resolved);
+            var foundHere = string.Join(", ", resolved);
+            _appLog.Warning($"Web UI: this PC doesn't find {name} at {recordAddress} (it gets {(foundHere.Length > 0 ? foundHere : "no address")}): " + problem switch
+            {
+                NameProblem.Blocked => "public DNS has it, so the network blocks it (DNS rebinding protection).",
+                NameProblem.OtherAddress => "public DNS has it, so an old answer or a local DNS record is in the way.",
+                NameProblem.NotPublicYet => "public DNS doesn't have it yet.",
+                _ => "public DNS could not be asked.",
+            });
+            var (title, text) = problem switch
+            {
+                NameProblem.Blocked => (T("Your network blocks the name"),
+                    T($"The DNS record is right: public DNS gives {name} as {recordAddress}. This PC doesn't get that answer, so your router, firewall or a DNS filter such as Pi-hole blocks names that point into your own network (\"DNS rebinding protection\"). Allow your domain there, or add {name} there as a local DNS record. Other devices on your network probably have the same problem.")),
+                NameProblem.OtherAddress => (T("This PC finds another address"),
+                    T($"The DNS record is right: public DNS gives {name} as {recordAddress}. This PC still gets {foundHere}. It may remember the old address for a few minutes. If it stays like this, look for a local DNS record of {name} on your router or DNS filter, or in this PC's hosts file, and change it.")),
+                NameProblem.NotPublicYet => (T("This PC doesn't find the name yet"),
+                    T($"Public DNS doesn't give {recordAddress} for {name} yet. A new or changed record can take a few minutes to be known. If it stays like this, check the A record of {name} in Cloudflare.")),
+                _ => (T("This PC doesn't find the name yet"),
+                    T($"This PC can't find {name} yet. A new name can take a few minutes to be known. If it stays like this, the router or a DNS filter such as Pi-hole may block names that point into your own network (\"DNS rebinding protection\"): allow your domain there, or add the name there as a local DNS record.")),
+            };
+            window.Warn(WebHttpsStage.Test, title, text);
         }
         else if (_webLocalOnly)
         {

@@ -355,9 +355,47 @@ public static class LetsEncrypt
 /// <summary>Where getting a certificate is, for the progress shown.</summary>
 public enum CertificateStep { Account, Order, Record, Waiting, Checking, Issuing }
 
+/// <summary>Why this PC doesn't find the name: public DNS doesn't have it (yet), the network blocks it, this PC gets another address, or public DNS could not be asked.</summary>
+public enum NameProblem { Unknown, NotPublicYet, Blocked, OtherAddress }
+
 /// <summary>Finds whether a name resolves on this PC, and to what: the test at the end of the setup.</summary>
 public static class WebHttpsTest
 {
+    /// <summary>
+    /// Why this PC doesn't find the name at its address. Public DNS is asked over HTTPS, which a router or DNS filter that
+    /// takes addresses of the own network out of the answers can't change.
+    /// </summary>
+    public static async Task<NameProblem> WhyNotFoundAsync(string name, string address, IReadOnlyList<IPAddress> found, CancellationToken ct = default) =>
+        WhyNotFound(await PublicAddressesAsync(name, ct), address, found);
+
+    /// <param name="known">What public DNS gives; null if it could not be asked.</param>
+    internal static NameProblem WhyNotFound(IReadOnlyList<string>? known, string address, IReadOnlyList<IPAddress> found) =>
+        known == null ? NameProblem.Unknown
+        : !known.Contains(address) ? NameProblem.NotPublicYet
+        : found.Count > 0 ? NameProblem.OtherAddress
+        : NameProblem.Blocked;
+
+    /// <summary>The IPv4 addresses public DNS gives for the name (Cloudflare's resolver, or Google's); null if neither could be asked.</summary>
+    internal static async Task<IReadOnlyList<string>?> PublicAddressesAsync(string name, CancellationToken ct = default)
+    {
+        using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(6) };
+        http.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/dns-json"));
+        foreach (var server in (string[])["https://cloudflare-dns.com/dns-query", "https://dns.google/resolve"])
+            try
+            {
+                if (Addresses(JsonNode.Parse(await http.GetStringAsync($"{server}?name={Uri.EscapeDataString(name)}&type=A", ct))) is { } known) return known;
+            }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException && !ct.IsCancellationRequested) { }
+        return null;
+    }
+
+    /// <summary>The addresses in a DNS-over-HTTPS JSON answer: none if there is no such name (status 3), null if the server could not say.</summary>
+    internal static IReadOnlyList<string>? Addresses(JsonNode? answer) =>
+        answer?["Status"]?.GetValue<int>() is not (0 or 3) ? null
+        : [.. (answer["Answer"] as JsonArray ?? []).OfType<JsonObject>()
+            .Where(a => a["type"]?.GetValue<int>() == 1)
+            .Select(a => a["data"]?.GetValue<string>() ?? "")];
+
     public static async Task<IReadOnlyList<IPAddress>> ResolveAsync(string name, CancellationToken ct = default)
     {
         try { return [.. (await Dns.GetHostAddressesAsync(name, ct)).Where(a => a.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork)]; }

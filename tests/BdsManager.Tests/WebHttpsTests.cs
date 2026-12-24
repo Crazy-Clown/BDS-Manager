@@ -170,6 +170,29 @@ public sealed class WebHttpsTests
     }
 
     [Fact]
+    public void The_addresses_are_read_from_a_DNS_answer()
+    {
+        // An alias (type 5) comes before the address it leads to.
+        Assert.Equal(["10.0.0.5"], WebHttpsTest.Addresses(JsonNode.Parse(
+            """{"Status":0,"Answer":[{"type":5,"data":"pc.example.com."},{"type":1,"data":"10.0.0.5"}]}""")));
+        Assert.Empty(WebHttpsTest.Addresses(JsonNode.Parse("""{"Status":0}"""))!);
+        Assert.Empty(WebHttpsTest.Addresses(JsonNode.Parse("""{"Status":3}"""))!); // no such name
+        Assert.Null(WebHttpsTest.Addresses(JsonNode.Parse("""{"Status":2}"""))); // the server failed: it says nothing about the name
+        Assert.Null(WebHttpsTest.Addresses(null));
+    }
+
+    [Fact]
+    public void A_name_that_is_not_found_is_missing_blocked_or_somewhere_else()
+    {
+        IPAddress[] none = [], other = [IPAddress.Parse("10.0.0.9")];
+        Assert.Equal(NameProblem.Unknown, WebHttpsTest.WhyNotFound(null, "10.0.0.5", none));
+        Assert.Equal(NameProblem.NotPublicYet, WebHttpsTest.WhyNotFound([], "10.0.0.5", none));
+        Assert.Equal(NameProblem.NotPublicYet, WebHttpsTest.WhyNotFound(["10.0.0.9"], "10.0.0.5", other)); // the old address is still known
+        Assert.Equal(NameProblem.Blocked, WebHttpsTest.WhyNotFound(["10.0.0.5"], "10.0.0.5", none));
+        Assert.Equal(NameProblem.OtherAddress, WebHttpsTest.WhyNotFound(["10.0.0.5"], "10.0.0.5", other));
+    }
+
+    [Fact]
     public void The_certificate_goes_in_a_pfx_with_its_key_and_its_issuer()
     {
         using var caKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);

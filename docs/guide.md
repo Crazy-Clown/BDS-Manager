@@ -193,7 +193,7 @@ The browser warns about the certificate the first time, because BDS Manager made
 
 With a domain of your own, BDS Manager can get a free certificate from Let's Encrypt, so browsers no longer warn. You need a free Cloudflare account that manages the domain's DNS. Turn on the switch under **HTTPS Certificate** and follow the steps. The certificate renews by itself, and no port is opened to the internet.
 
-The name points at this PC's address in your own network. If other devices can't find it, your router or a DNS filter such as Pi-hole may be blocking it. Allow your domain there.
+The name points at this PC's address in your own network. If a device can't find it, your router, firewall or a DNS filter such as Pi-hole may be blocking it ("DNS rebinding protection"). Allow your domain there, or add the name there as a local DNS record. The last step of the setup tells you whether the record is missing or your network is blocking it.
 
 ## Backups
 
