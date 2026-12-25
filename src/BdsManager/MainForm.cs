@@ -639,7 +639,10 @@ public sealed partial class MainForm : OreForm
             var stopping = running.Select(r => (r.Server, r.Instance, Stopped: r.Server.StopAsync(ShutdownStopTimeout))).ToList();
             foreach (var (server, instance, stopped) in stopping)
             {
-                if (stopped.GetAwaiter().GetResult())
+                bool ended;
+                try { ended = stopped.GetAwaiter().GetResult(); }
+                catch (Exception ex) when (ex is IOException or InvalidOperationException or ObjectDisposedException) { ended = !server.IsRunning; } // it ended just then
+                if (ended)
                 {
                     if (server.QuitCorrectly) _appLog.Info($"Server stopped, world saved and closed, quit correctly: {instance?.Name}");
                     else _appLog.Warning($"Server stopped without reporting \"Quit correctly\": {instance?.Name}");
@@ -655,32 +658,52 @@ public sealed partial class MainForm : OreForm
 
     protected override void OnFormClosed(FormClosedEventArgs e)
     {
+        EndIfClosingHangs();
         // Off the screen first: what follows can take a moment, and nothing should stand still while it does.
-        _stoppingWindow?.Hide();
-        Hide();
-        _tray.Visible = false;
-        _tray.Dispose();
-        _checkTimer.Dispose();
-        _keepRunningTimer.Dispose();
-        foreach (var run in _runs.Values) run.History?.EveryoneLeft(DateTime.UtcNow);
-        _historyTimer.Dispose();
-        _logSearchTimer.Dispose();
-        _exeStatusTimer.Dispose();
-        _metricsTimer.Dispose();
-        _exePlayersTip.Dispose();
-        _webUserTimer.Dispose();
-        CancelWebRestart();
-        _webUi.Dispose(); // the web server stops with BDS Manager
-        if (_webLogId != 0) _appLog.End(_webLogId);
-        FinishDiscord();
-        foreach (var run in _runs.Values) run.Dispose();
-        _warningsForm?.Dispose();
-        _discordWindow?.Dispose();
-        _activityLog.Dispose();
-        _appLog.Stop();
-        _appLog.Dispose();
-        base.OnFormClosed(e);
+        Closing(() => _stoppingWindow?.Hide());
+        Closing(Hide);
+        Closing(() => _tray.Visible = false);
+        Closing(_tray.Dispose);
+        Closing(_checkTimer.Dispose);
+        Closing(_keepRunningTimer.Dispose);
+        foreach (var run in _runs.Values) Closing(() => run.History?.EveryoneLeft(DateTime.UtcNow));
+        Closing(_historyTimer.Dispose);
+        Closing(_logSearchTimer.Dispose);
+        Closing(_exeStatusTimer.Dispose);
+        Closing(_metricsTimer.Dispose);
+        Closing(_exePlayersTip.Dispose);
+        Closing(_webUserTimer.Dispose);
+        Closing(CancelWebRestart);
+        Closing(_webUi.Dispose); // the web server stops with BDS Manager
+        Closing(() => { if (_webLogId != 0) _appLog.End(_webLogId); });
+        Closing(FinishDiscord);
+        foreach (var run in _runs.Values) Closing(run.Dispose);
+        Closing(() => _warningsForm?.Dispose());
+        Closing(() => _discordWindow?.Dispose());
+        Closing(_activityLog.Dispose);
+        Closing(_appLog.Stop);
+        Closing(_appLog.Dispose);
+        Closing(() => base.OnFormClosed(e));
     }
+
+    /// <summary>
+    /// A step of closing. One that fails is logged and the others still follow: an error here would leave BDS Manager running
+    /// without a window or an icon, and neither an update nor a new start could get past it.
+    /// </summary>
+    private void Closing(Action step, [System.Runtime.CompilerServices.CallerArgumentExpression(nameof(step))] string what = "")
+    {
+        try { step(); }
+        catch (Exception ex) { _appLog.Error($"Closing: {what} failed: {ex.GetType().Name}: {ex.Message}"); }
+    }
+
+    /// <summary>The steps after the window has closed take 15 seconds at the very most. If BDS Manager still runs long after that, it hangs, and is ended.</summary>
+    private static readonly TimeSpan ClosingLimit = TimeSpan.FromSeconds(25);
+
+    private static void EndIfClosingHangs() => new Thread(() =>
+    {
+        Thread.Sleep(ClosingLimit);
+        Process.GetCurrentProcess().Kill();
+    }) { IsBackground = true, Name = "Closing watch" }.Start();
 
     private async Task ExitAsync()
     {

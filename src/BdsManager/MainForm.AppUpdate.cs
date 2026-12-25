@@ -3,11 +3,11 @@ using System.Diagnostics;
 
 namespace BdsManager;
 
-// Updates of BDS Manager itself, from GitHub: the check at start-up and every 24 hours, the notice at the top of the
+// Updates of BDS Manager itself, from GitHub: the check at start-up and every hour, the notice at the top of the
 // window, and the Software updates rows on the About page.
 public sealed partial class MainForm
 {
-    private static readonly TimeSpan AppUpdateInterval = TimeSpan.FromHours(24);
+    private static readonly TimeSpan AppUpdateInterval = TimeSpan.FromHours(1); // several versions can come out in a day
     private static readonly TimeSpan AppUpdateRetryDelay = TimeSpan.FromHours(1); // after a check that failed
 
     private readonly ToolTip _appUpdateTip = Ore.NewToolTip();
@@ -36,15 +36,21 @@ public sealed partial class MainForm
     private bool _appUpdateFailed;        // the last check didn't succeed
     private bool _appUpdateChecking;
     private bool _appUpdateInstalling;
+    private bool _appUpdateAsking;        // the question whether to install it is open, or about to be
+    private DateTime _appUpdateCheckedAt; // the last check that succeeded
     private DateTime _nextAppUpdateCheck; // the first automatic check is due straight away
     private int _appUpdateFailures;       // before the first check that succeeded
     private bool _appUpdateLookedTwice;   // see CheckAppUpdateAsync
+    private Task _appUpdateCheck = Task.CompletedTask;
+    private readonly AppUpdateFiles _appUpdateFiles = new(); // versions downloaded ahead of time
+    private CancellationTokenSource? _appUpdateAhead;        // while one is
+    private string? _appUpdateAheadFailed;                   // the version it was last logged for that this didn't work
 
     /// <summary>The buttons and the Automatic updates box, under "Software updates" on the About page.</summary>
     private Control BuildAppUpdateControls()
     {
         var stack = Row(_appUpdateButton, _appNotesButton, _appCheckButton); // Automatic Updates is beside them, under the name
-        _appUpdateTip.SetToolTip(_appUpdateBox, T("Checks GitHub for a new BDS Manager at start-up and every 24 hours."));
+        _appUpdateTip.SetToolTip(_appUpdateBox, T("Checks GitHub for a new BDS Manager at start-up and every hour."));
 
         _appUpdateBox.Checked = _settings.CheckForAppUpdates;
         _appUpdateBox.CheckedChanged += async (_, _) =>
@@ -52,16 +58,20 @@ public sealed partial class MainForm
             _settings.CheckForAppUpdates = _appUpdateBox.Checked;
             SaveSettings();
             Log(_appUpdateBox.Checked
-                ? "Automatic updates of BDS Manager turned on: GitHub is checked at start-up and every 24 hours."
+                ? "Automatic updates of BDS Manager turned on: GitHub is checked at start-up and every hour."
                 : "Automatic updates of BDS Manager turned off. Use Check Now on the About page to check yourself.");
             EnableAppAutoInstall();
             RefreshAppUpdate();
             await AutoCheckAppUpdateAsync(); // check now if one is due
         };
-        _appCheckButton.Click += async (_, _) => await CheckAppUpdateAsync();
+        _appCheckButton.Click += async (_, _) => await CheckAppUpdateAsync(asked: true);
         _appUpdateButton.Click += async (_, _) => await InstallAppUpdateAsync();
         _appNotesButton.Click += (_, _) => OpenReleasePage();
-        _appUpdateNotice.Click += (_, _) => ShowAppUpdate();
+        _appUpdateNotice.Click += async (_, _) =>
+        {
+            ShowAppUpdate();
+            await InstallAppUpdateAsync(); // looks for a newer one first, then asks
+        };
         return stack;
     }
 
@@ -111,7 +121,7 @@ public sealed partial class MainForm
         if (!_exiting && !IsDisposed) await ForAsync(null, AutoCheckAppUpdateAsync);
     }
 
-    /// <summary>At start-up and every minute after: checks GitHub if automatic updates are on and 24 hours have passed.</summary>
+    /// <summary>At start-up and every minute after: checks GitHub if automatic updates are on and an hour has passed.</summary>
     private async Task AutoCheckAppUpdateAsync()
     {
         if (_settings.CheckForAppUpdates && DateTime.Now >= _nextAppUpdateCheck) await CheckAppUpdateAsync();
@@ -122,7 +132,7 @@ public sealed partial class MainForm
     {
         if (_appUpdateChecking || _appUpdateInstalling) return;
         ShowMainWindow();
-        await CheckAppUpdateAsync();
+        await CheckAppUpdateAsync(asked: true);
         if (_appUpdateFailed) Error(T("Couldn't check GitHub (no internet connection?)"));
         else if (_appUpdate == null) Info(T($"You have the latest version of BDS Manager, {AppUpdate.Current}."));
         else
@@ -132,10 +142,19 @@ public sealed partial class MainForm
         }
     }
 
-    /// <summary>Looks for a newer BDS Manager. Never opens a window: the notice and the About page show the result.</summary>
-    private async Task CheckAppUpdateAsync()
+    /// <summary>
+    /// Looks for a newer BDS Manager. Never opens a window: the notice and the About page show the result. While a check is
+    /// going on, this waits for that one.
+    /// </summary>
+    /// <param name="asked">Not one of the checks every hour, which only log what is new.</param>
+    private Task CheckAppUpdateAsync(bool asked = false)
     {
-        if (_appUpdateChecking || _appUpdateInstalling) return;
+        if (_appUpdateInstalling) return Task.CompletedTask;
+        return _appUpdateChecking ? _appUpdateCheck : _appUpdateCheck = LookForAppUpdateAsync(asked);
+    }
+
+    private async Task LookForAppUpdateAsync(bool asked)
+    {
         _appUpdateChecking = true;
         _nextAppUpdateCheck = DateTime.Now + AppUpdateRetryDelay;
         RefreshAppUpdate();
@@ -143,6 +162,7 @@ public sealed partial class MainForm
         {
             var latest = await AppUpdate.GetLatestAsync(Http);
             var known = _appUpdate?.Version;
+            var first = !_appUpdateChecked;
             _appUpdate = latest.Version > AppUpdate.Current ? latest : null;
             _appUpdateChecked = true;
             _appUpdateFailed = false;
@@ -150,9 +170,12 @@ public sealed partial class MainForm
             var second = _appUpdateLookedTwice;
             _appUpdateLookedTwice = true;
             _nextAppUpdateCheck = DateTime.Now + (second || _appUpdate != null ? AppUpdateInterval : TimeSpan.FromMinutes(2));
-            _settings.LastAppUpdateCheck = DateTime.Now;
+            _settings.LastAppUpdateCheck = _appUpdateCheckedAt = DateTime.Now;
             SaveSettings();
-            if (_appUpdate == null) Log("BDS Manager is up to date.");
+            if (_appUpdate == null)
+            {
+                if (asked || first || known != null) Log("BDS Manager is up to date.");
+            }
             else if (latest.Version != known) Log($"BDS Manager {latest.Text} is available (this is {AppUpdate.Current}). Update it on the About page.");
             if (_appUpdate != null && _main.AppUpdateTried == latest.Text && latest.Version != known && AppAutoInstallOn)
                 Log($"BDS Manager {latest.Text} couldn't be installed automatically before, so that isn't tried again. Update it on the About page.");
@@ -160,17 +183,19 @@ public sealed partial class MainForm
             {
                 DiscordAppUpdateFound(_appUpdate);
                 EmailAppUpdateFound(_appUpdate);
+                if (_main.CheckForAppUpdates) _ = GetAppUpdateAheadAsync(_appUpdate);
             }
         }
         catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or InvalidDataException or IOException)
         {
+            var before = _appUpdateFailed;
             _appUpdateFailed = true;
             if (!_appUpdateChecked) // at start-up, perhaps before the network is there: again soon
             {
                 _nextAppUpdateCheck = DateTime.Now + StartupRetryAfter(_appUpdateFailures) / 2; // looked at every minute, so at the next one
                 if (_appUpdateFailures++ == 0) Log($"Couldn't check for a new version of BDS Manager, trying again every minute: {ex.Message}");
             }
-            else Log($"Couldn't check for a new version of BDS Manager: {ex.Message}");
+            else if (asked || !before) Log($"Couldn't check for a new version of BDS Manager: {ex.Message}");
         }
         finally
         {
@@ -179,20 +204,81 @@ public sealed partial class MainForm
         }
     }
 
+    /// <summary>Downloads a new version ahead of time, in the background, so installing it doesn't have to wait for that.</summary>
+    private async Task GetAppUpdateAheadAsync(AppRelease release)
+    {
+        if (_appUpdateAhead != null) return; // the next check comes back to it
+        using var cancel = _appUpdateAhead = new CancellationTokenSource();
+        try
+        {
+            if (await Task.Run(() => _appUpdateFiles.Has(release))) return;
+            await _appUpdateFiles.GetAsync(Http, release, null, cancel.Token);
+            Log($"BDS Manager {release.Text} was downloaded and is ready to install.");
+        }
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or InvalidDataException or IOException or UnauthorizedAccessException)
+        {
+            if (cancel.IsCancellationRequested || _appUpdateAheadFailed == release.Text) return;
+            _appUpdateAheadFailed = release.Text;
+            Log($"BDS Manager {release.Text} couldn't be downloaded ahead of time, so that is done when it is installed: {ex.Message}");
+        }
+        finally { _appUpdateAhead = null; }
+    }
+
     /// <summary>
-    /// After asking: downloads the new version, stops the server safely if BDS Manager runs it, then closes so the new
+    /// The newest version at this moment, so that never an older one is installed because it was the newest when it was found.
+    /// The one that is known if GitHub can't be reached; null if there is nothing to update to any more.
+    /// </summary>
+    private async Task<AppRelease?> NewestAppUpdateAsync(AppRelease known)
+    {
+        AppRelease latest;
+        try { latest = await AppUpdate.GetLatestAsync(Http, TimeSpan.FromSeconds(10)); }
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or InvalidDataException or IOException)
+        {
+            Log($"GitHub couldn't be asked for a newer version, so BDS Manager {known.Text} is installed: {ex.Message}");
+            return known;
+        }
+        if (latest.Version == known.Version) return latest;
+        _appUpdate = latest.Version > AppUpdate.Current ? latest : null;
+        RefreshAppUpdate();
+        Log(_appUpdate == null ? "BDS Manager is up to date." : $"BDS Manager {latest.Text} is the newest version now, so that is installed instead of {known.Text}.");
+        return _appUpdate;
+    }
+
+    /// <summary>
+    /// After asking: looks for the newest version, downloads it, stops the server safely if BDS Manager runs it, then closes so the new
     /// version can take this one's place. The new version starts the servers again that ran.
     /// </summary>
     /// <param name="automatic">Without any question or window: see <see cref="TryAppAutoInstallAsync"/>.</param>
     private async Task InstallAppUpdateAsync(bool automatic = false)
     {
-        if (_appUpdate is not { } release || _appUpdateChecking || Environment.ProcessPath is not { } exe) return;
+        if (Environment.ProcessPath is not { } exe || _appUpdateInstalling || _appUpdateAsking) return;
         if (AnyBusy)
         {
             if (!automatic) Info(T("Please wait for the current download, install or backup to finish first."));
             return;
         }
-        if (!automatic && !ConfirmAppUpdate(release, exe)) return;
+        if (automatic)
+        {
+            if (_appUpdate == null || _appUpdateChecking) return;
+        }
+        else
+        {
+            _appUpdateAsking = true;
+            try
+            {
+                if (DateTime.Now - _appUpdateCheckedAt > TimeSpan.FromSeconds(3)) await CheckAppUpdateAsync(asked: true); // the question names the newest version
+                if (_exiting || IsDisposed) return;
+                if (_appUpdate is not { } offered)
+                {
+                    Info(T($"You have the latest version of BDS Manager, {AppUpdate.Current}."));
+                    return;
+                }
+                if (AnyBusy || !ConfirmAppUpdate(offered, exe)) return;
+            }
+            finally { _appUpdateAsking = false; }
+            if (_appUpdateChecking) await _appUpdateCheck;
+        }
+        if (_appUpdate is not { } release) return;
 
         _appUpdateInstalling = true;
         SetBusy(true, "Update BDS Manager");
@@ -202,8 +288,12 @@ public sealed partial class MainForm
         string? problem = null;
         try
         {
-            Log($"Downloading BDS Manager {release.Text}…");
-            if (automatic) await AppUpdate.DownloadAsync(Http, release, exe);
+            _appUpdateAhead?.Cancel(); // its download is done here, with the progress shown
+            if (await NewestAppUpdateAsync(release) is not { } newest) return;
+            release = newest;
+            if (await Task.Run(() => _appUpdateFiles.Has(release))) Log($"BDS Manager {release.Text} was downloaded before.");
+            else Log($"Downloading BDS Manager {release.Text}…");
+            if (automatic) await AppUpdate.PrepareAsync(Http, release, exe, _appUpdateFiles);
             else await DownloadAppUpdateAsync(release, exe);
             Log("Downloaded and checked.");
 
@@ -236,7 +326,7 @@ public sealed partial class MainForm
             if (stopped.Count > 0) arguments.Add(AppUpdate.StartServerArgument);
             if (!Visible) arguments.Add("--minimized");
             Log($"Closing so version {release.Text} can take over…");
-            AppUpdate.StartReplacing(exe, arguments);
+            await Task.Run(() => AppUpdate.StartReplacing(exe, arguments)); // a virus scanner can hold this up for a while
             _exiting = true;
         }
         catch (OperationCanceledException)
@@ -301,7 +391,7 @@ public sealed partial class MainForm
         using var window = new BackupProgressForm(T($"Updating BDS Manager to {release.Text}"), T("Downloading the new version…"),
             T("Nothing is changed until the download is complete and has been checked."), _appIcon, cancel.Cancel, picture: OreIcons.Updater);
         window.Show(this);
-        try { await AppUpdate.DownloadAsync(Http, release, exe, new DownloadSteps(window), cancel.Token); }
+        try { await AppUpdate.PrepareAsync(Http, release, exe, _appUpdateFiles, new DownloadSteps(window), cancel.Token); }
         finally { window.Finish(); }
     }
 

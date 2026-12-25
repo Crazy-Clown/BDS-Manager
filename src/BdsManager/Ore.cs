@@ -23,7 +23,7 @@ internal static class Ore
         PixelFontsNow = FontsOf(theme);
         // Windows' own parts, such as scroll bars, are dark or light to match.
         var mode = theme.Dark ? SystemColorMode.Dark : SystemColorMode.Classic;
-        if (Application.ColorMode != mode) Application.SetColorMode(mode);
+        if (Application.ColorMode != mode) ColourMode.Set(mode);
         OreComboBox.ForgetColours();
     }
 
@@ -340,7 +340,7 @@ internal static class Ore
     public static void Start()
     {
         KeyboardFocus.Watch();
-        Application.SetColorMode(SystemColorMode.Dark);
+        ColourMode.Set(SystemColorMode.Dark);
         ToolStripManager.Renderer = new OreMenuRenderer();
     }
 

@@ -83,7 +83,7 @@ public sealed class DiscordSender : IDisposable
     {
         Task work;
         lock (_waiting) work = _work;
-        return work.Wait(most);
+        return Task.WaitAny([work], most) == 0; // never throws, unlike Wait: BDS Manager is closing
     }
 
     private async Task WorkAsync()
@@ -166,6 +166,10 @@ public sealed class DiscordSender : IDisposable
         catch (IOException ex) { return new(DiscordAnswer.Unreachable, ex.Message); }
         catch (OperationCanceledException) { return new(DiscordAnswer.Unreachable, "Discord didn't answer in time."); }
         catch (ObjectDisposedException) { return new(DiscordAnswer.Refused, "BDS Manager is closing."); }
+        catch (Exception ex) when (ex is InvalidOperationException or NotSupportedException or UriFormatException)
+        {
+            return new(DiscordAnswer.Refused, "The address of the webhook isn't valid."); // not the message: it can have the address in it
+        }
     }
 
     public void Dispose() => _http.Dispose();

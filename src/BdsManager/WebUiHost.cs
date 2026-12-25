@@ -275,7 +275,7 @@ public sealed class WebUiHost : IDisposable
                 catch (OperationCanceledException) { process.Kill(entireProcessTree: true); }
             }
         }
-        catch (Exception ex) when (ex is InvalidOperationException or IOException or System.ComponentModel.Win32Exception) { }
+        catch (Exception ex) when (ex is InvalidOperationException or IOException or System.ComponentModel.Win32Exception or AggregateException) { } // the last: Kill, about its children
         finally { process.Dispose(); }
     }
 
@@ -334,7 +334,7 @@ public sealed class WebUiHost : IDisposable
     {
         _stopping = true;
         try { if (_process is { HasExited: false } p) { p.StandardInput.Close(); if (!p.WaitForExit(3000)) p.Kill(true); } }
-        catch (Exception ex) when (ex is InvalidOperationException or IOException or System.ComponentModel.Win32Exception) { }
+        catch (Exception ex) when (ex is InvalidOperationException or IOException or System.ComponentModel.Win32Exception or AggregateException) { } // the last: Kill, about its children
         _process?.Dispose();
     }
 }

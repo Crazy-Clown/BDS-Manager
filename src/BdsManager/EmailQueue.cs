@@ -47,6 +47,6 @@ public sealed class EmailQueue(AppLog log, Func<string, SmtpSettings, IReadOnlyL
     {
         Task last;
         lock (_lock) last = _last;
-        last.Wait(limit);
+        Task.WaitAny([last], limit); // never throws, unlike Wait: BDS Manager is closing
     }
 }

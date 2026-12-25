@@ -28,7 +28,9 @@ internal static class Program
         {
             ApplicationConfiguration.Initialize();
             Ore.Start();
-            Lang.Use(AppSettings.Load().Language);
+            var settings = AppSettings.Load();
+            Ore.Use(OreThemes.Find(settings.Theme));
+            Lang.Use(settings.Language);
             AppUpdate.Finish(args);
             return;
         }
@@ -52,7 +54,7 @@ internal static class Program
         Lang.Start();
         Ore.UseLanguage(Lang.CurrentCulture); // its fonts, before any window is made
         var startMinimized = args.Any(a => a.Equals("--minimized", StringComparison.OrdinalIgnoreCase));
-        if (Environment.ProcessPath is { } exe) _ = Task.Run(() => AppUpdate.CleanUpAsync(exe));
+        if (Environment.ProcessPath is { } exe) _ = Task.Run(() => AppUpdate.CleanUpAsync(exe, justUpdated: args.Contains(AppUpdate.UpdatedArgument)));
         StayInOwnFolder();
         _ = Task.Run(Lang.Choices); // read once now, so the Language window opens at once
         Application.Run(new MainForm(startMinimized, updated: args.Contains(AppUpdate.UpdatedArgument),
