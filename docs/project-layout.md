@@ -47,7 +47,7 @@ With **Run as a Windows service** on, the service starts the Bedrock servers and
 | The service | `src/BdsManager.Service`: `WindowsService.cs` (what Windows asks of it), `ServiceHost.cs` (the connection, and who looks after the servers), `HostedServer.cs` (one server) |
 | What the two say to each other | `src/BdsManager/ServiceProtocol.cs` |
 | BDS Manager's side | `ServiceLink.cs`, `ServiceStart.cs`, `ServerState.cs`, `MainForm.Service.cs` |
-| Turning it on and off | `ServiceSetup.cs`, `ServiceSwitch.cs`, `KeptSecret.cs` |
+| Turning it on and off | `ServiceSetup.cs`, `ServiceSwitch.cs`, `FolderLock.cs`, `KeptSecret.cs` |
 
 To try it without installing a service, run `BDS-Manager-Service.exe --console --app <path of BDS-Manager.exe> --user <your SID>`.
 

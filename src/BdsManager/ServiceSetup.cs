@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Security.AccessControl;
 using System.Security.Principal;
+using System.Text.Json;
 using Microsoft.Win32;
 
 namespace BdsManager;
@@ -10,6 +11,31 @@ namespace BdsManager;
 /// <summary>The BDS Manager service as Windows has it.</summary>
 /// <param name="Users">The Windows users whose BDS Manager may connect to it.</param>
 internal sealed record InstalledService(string Name, IReadOnlyList<SecurityIdentifier> Users);
+
+/// <summary>Windows Firewall rules that are made anew when the service is repaired: they name programs, which a move puts elsewhere.</summary>
+internal sealed class ServiceFirewall
+{
+    public List<FirewallEntry> Servers { get; set; } = [];
+
+    /// <summary>The programs in the old folder, whose rules go.</summary>
+    public List<string> Gone { get; set; } = [];
+
+    public string? WebProgram { get; set; }
+    public int WebPort { get; set; }
+
+    /// <summary>Makes them, as administrator. What went wrong, or null.</summary>
+    public string? Apply()
+    {
+        List<string> problems = [];
+        void Do(Func<Task<FirewallResult>> make)
+        {
+            if (Task.Run(make).GetAwaiter().GetResult() is { Outcome: not FirewallOutcome.Updated } result) problems.Add(result.Error ?? result.Outcome.ToString());
+        }
+        if (Servers.Count > 0) Do(() => FirewallRules.ApplyAsync(Servers, Gone));
+        if (WebProgram is { } web) Do(() => FirewallRules.ApplyWebUiAsync(web, WebPort));
+        return problems.Count == 0 ? null : string.Join("\n", problems);
+    }
+}
 
 internal enum ServiceState { Gone, Stopped, Starting, Running, Stopping }
 
@@ -22,6 +48,7 @@ internal static class ServiceSetup
 {
     public const string Argument = "--service";
     private const string On = "on", Off = "off", StartIt = "start", Allow = "allow";
+    private const int DoneWithoutFirewall = 3;
     private const string FilePrefix = "BdsManager.service.";
 
     public static string Folder => Path.Combine(AppSettings.AppDataDirectory, "service");
@@ -153,11 +180,15 @@ internal static class ServiceSetup
 
     /// <summary>Puts the service in place, lets its account use the folders, and starts it.</summary>
     /// <returns>What went wrong, "" if permission was refused, or null.</returns>
-    public static Task<string?> TurnOnAsync(IReadOnlyList<string> folders)
+    /// <param name="firewall">The rules to make anew at the same time, for a repair.</param>
+    public static Task<string?> TurnOnAsync(IReadOnlyList<string> folders, ServiceFirewall? firewall = null)
     {
         using var self = WindowsIdentity.GetCurrent();
-        return RunElevatedAsync([On, self.User!.Value, .. folders]);
+        return RunElevatedAsync([On, self.User!.Value, JsonSerializer.Serialize(firewall ?? new ServiceFirewall()), .. folders]);
     }
+
+    /// <summary>After <see cref="TurnOnAsync"/>: why the firewall rules could not be made, while the rest was done. Null if they were.</summary>
+    public static string? FirewallProblem { get; private set; }
 
     public static Task<string?> TurnOffAsync(IReadOnlyList<string> folders) => RunElevatedAsync([Off, .. folders]);
     public static Task<string?> StartElevatedAsync() => RunElevatedAsync([StartIt]);
@@ -167,6 +198,7 @@ internal static class ServiceSetup
 
     private static async Task<string?> RunElevatedAsync(IReadOnlyList<string> arguments)
     {
+        FirewallProblem = null;
         if (ServiceLink.Headless) return "";
         var answer = Path.Combine(Folder, $"answer-{Guid.NewGuid():N}.txt"); // in the folder that is closed to others
         var start = new ProcessStartInfo(Environment.ProcessPath!) { UseShellExecute = true, WindowStyle = ProcessWindowStyle.Hidden };
@@ -178,6 +210,11 @@ internal static class ServiceSetup
             if (process == null) return T("The change could not be started.");
             await process.WaitForExitAsync();
             if (process.ExitCode == 0) return null;
+            if (process.ExitCode == DoneWithoutFirewall)
+            {
+                FirewallProblem = File.Exists(answer) ? (await File.ReadAllTextAsync(answer)).Trim() : "";
+                return null;
+            }
             return File.Exists(answer) ? (await File.ReadAllTextAsync(answer)).Trim() : T($"It ended with error {process.ExitCode}.");
         }
         catch (Win32Exception ex) when (ex.NativeErrorCode == 1223) { return ""; } // declined
@@ -198,17 +235,26 @@ internal static class ServiceSetup
             var rest = args[3..];
             switch (args[2])
             {
-                case On when rest.Length > 0:
+                case On when rest.Length > 1:
+                    var (user, folders) = (new SecurityIdentifier(rest[0]), rest[2..]);
+                    if (Status().State is not (ServiceState.Gone or ServiceState.Stopped) && Stop(TimeSpan.FromMinutes(4)) is { } running) throw new InvalidOperationException(running); // a repair
                     // The folders first: a service that can't write to them would only fail.
-                    LetUse(rest[1..], ServiceNames.Sid(Name));
-                    RemoveMoved();
-                    Install(new SecurityIdentifier(rest[0]));
+                    FolderLock.Lock(AppFolder, user, LockFile);
+                    LetUse(folders, ServiceNames.Sid(Name));
+                    RemoveMoved(folders);
+                    Install(user);
+                    File.WriteAllText(NameFile, Name);
+                    var firewall = JsonSerializer.Deserialize<ServiceFirewall>(rest[1])!.Apply();
                     if (Start() is { } problem) throw new InvalidOperationException(problem);
                     if (!WaitFor(ServiceState.Running, TimeSpan.FromSeconds(60))) throw new InvalidOperationException(T("The service didn't start in time."));
-                    break;
+                    if (firewall == null) break;
+                    File.WriteAllText(args[1], firewall);
+                    return DoneWithoutFirewall;
                 case Off:
+                    RemoveMoved(rest);
                     Remove();
                     LetUse(rest, ServiceNames.Sid(Name), allow: false);
+                    FolderLock.Unlock(AppFolder, LockFile);
                     break;
                 case StartIt:
                     if (Start() is { } failed) throw new InvalidOperationException(failed);
@@ -274,27 +320,40 @@ internal static class ServiceSetup
 
     private static string NameFile => Path.Combine(Folder, "service.name");
 
-    /// <summary>The service this Data folder had when BDS Manager was in another folder; null if it wasn't moved.</summary>
-    public static string? MovedFrom()
+    /// <summary>How the folder of BDS Manager was before others were kept from changing it: see <see cref="FolderLock"/>.</summary>
+    private static string LockFile => Path.Combine(Folder, "folder.sddl");
+
+    /// <summary>The service this Data folder was used with, perhaps when BDS Manager was in another folder. Null if there was none.</summary>
+    private static string? KnownName()
     {
-        try { return File.Exists(NameFile) && File.ReadAllText(NameFile).Trim() is { Length: > 0 } name && name != Name ? name : null; }
+        try { return File.Exists(NameFile) && File.ReadAllText(NameFile).Trim() is var name && name.StartsWith("BDSManager-", StringComparison.Ordinal) ? name : null; }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
     }
 
-    /// <summary>BDS Manager was moved: the service of its old folder has no program any more, and goes.</summary>
-    private static void RemoveMoved()
+    /// <summary>
+    /// BDS Manager is set to run as a service, but there is none for this folder: it was moved, or the service was taken
+    /// away by something else. A copy isn't meant: the service still has its program in the folder that was copied.
+    /// </summary>
+    public static bool NeedsRepair() => Installed() == null && KnownName() is { } known && (known == Name || !HasProgram(known));
+
+    private static bool HasProgram(string service)
     {
-        if (MovedFrom() is { } old && old.StartsWith("BDSManager-", StringComparison.Ordinal))
+        try
         {
-            using var key = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\" + old);
-            if (key?.GetValue("ImagePath") is string command && command.Split('"') is [_, var program, ..] && !File.Exists(program))
-            {
-                using var manager = OpenSCManager(null, null, ScConnect);
-                using var service = OpenService(manager, old, Delete);
-                if (!service.IsInvalid) DeleteService(service);
-            }
+            using var key = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\" + service);
+            return key?.GetValue("ImagePath") is string command && command.Split('"') is [_, var program, ..] && File.Exists(program);
         }
-        File.WriteAllText(NameFile, Name);
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException) { return true; } // leave it alone
+    }
+
+    /// <summary>BDS Manager was moved: the service of its old folder has no program any more, and goes, with what its account was allowed.</summary>
+    private static void RemoveMoved(IEnumerable<string> folders)
+    {
+        if (KnownName() is not { } old || old == Name || HasProgram(old)) return;
+        using var manager = OpenSCManager(null, null, ScConnect);
+        using var service = OpenService(manager, old, Delete);
+        if (!service.IsInvalid) DeleteService(service);
+        LetUse(folders, ServiceNames.Sid(old), allow: false);
     }
 
     private static void Remove()

@@ -159,6 +159,7 @@ public sealed partial class MainForm : OreForm
             _ = TimeStartupAsync("reading the backups", ReadBackupsAfterStartAsync);
             var settled = Task.Delay(StartupCheckDelay);
             _ = CheckAppUpdateOnceAsync(settled); // in the background: it never opens a window
+            if (!modeFirst && await ForAsync(null, OfferServiceRepairAsync)) return;
             // After an update of BDS Manager exactly the servers that ran before it are started, so with none of them, none.
             if (RunsAsService) HeldAtStartup("starting the servers", StartWithService);
             else if (startServer || _main.StartAfterUpdate.Count > 0) HeldAtStartup("starting the servers", StartAfterLaunch);

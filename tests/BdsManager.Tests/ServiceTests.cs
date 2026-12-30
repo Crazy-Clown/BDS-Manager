@@ -1,6 +1,7 @@
 extern alias service;
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Security.AccessControl;
 using System.Security.Principal;
 using System.Windows.Forms;
 using HostOptions = service::BdsManager.Service.HostOptions;
@@ -389,6 +390,56 @@ public sealed class ServiceAloneTests : IDisposable
             Assert.Null(WebUiSecret.Unprotect(forService)); // the key is gone
         }
         finally { KeptSecret.KeyPath = path; }
+    }
+
+    [Fact]
+    public void OthersMayOnlyReadTheFolderOfTheService()
+    {
+        var folder = Path.Combine(_root, "BDS");
+        var inside = Path.Combine(folder, "Data");
+        Directory.CreateDirectory(inside);
+        File.WriteAllText(Path.Combine(folder, "BDS-Manager.exe"), "");
+        using var self = WindowsIdentity.GetCurrent();
+        SecurityIdentifier signedIn = new(WellKnownSidType.AuthenticatedUserSid, null), someone = new("S-1-5-21-1-2-3-1234");
+        var before = Path.Combine(_root, "folder.sddl");
+        ServiceSetup.LetUse([folder], signedIn); // as on a drive such as D:
+        ServiceSetup.LetUse([folder], someone);  // given access by name
+        var was = Rights(folder);
+
+        Assert.True(FolderLock.Lock(folder, self.User!, before));
+        foreach (var path in new[] { folder, inside, Path.Combine(folder, "BDS-Manager.exe") })
+        {
+            var now = Rights(path);
+            Assert.True(now[signedIn].HasFlag(FileSystemRights.ReadAndExecute));
+            Assert.Equal((FileSystemRights)0, now[signedIn] & (FileSystemRights.Write | FileSystemRights.Delete | FileSystemRights.DeleteSubdirectoriesAndFiles | FileSystemRights.ChangePermissions | FileSystemRights.TakeOwnership));
+            Assert.True(now[someone].HasFlag(FileSystemRights.Modify));
+            Assert.Equal(FileSystemRights.FullControl, now[self.User!]);
+        }
+        FolderLock.Lock(folder, self.User!, before); // a repair: what is kept is still how it was at first
+        File.WriteAllText(Path.Combine(folder, "new.txt"), "");
+
+        FolderLock.Unlock(folder, before);
+        Assert.Equal(was.OrderBy(r => r.Key.Value), Rights(folder).OrderBy(r => r.Key.Value));
+        Assert.True(Rights(inside)[signedIn].HasFlag(FileSystemRights.Modify));
+        Assert.False(File.Exists(before));
+
+        Assert.False(FolderLock.CanLock(@"D:\"));
+        Assert.False(FolderLock.CanLock(Environment.GetFolderPath(Environment.SpecialFolder.Desktop)));
+
+        static Dictionary<SecurityIdentifier, FileSystemRights> Rights(string path) =>
+            (Directory.Exists(path) ? (FileSystemSecurity)new DirectoryInfo(path).GetAccessControl(AccessControlSections.Access) : new FileInfo(path).GetAccessControl(AccessControlSections.Access))
+            .GetAccessRules(true, true, typeof(SecurityIdentifier)).Cast<FileSystemAccessRule>().Where(r => r.AccessControlType == AccessControlType.Allow)
+            .GroupBy(r => (SecurityIdentifier)r.IdentityReference).ToDictionary(g => g.Key, g => g.Aggregate((FileSystemRights)0, (all, r) => all | r.FileSystemRights));
+    }
+
+    [Fact]
+    public void FirewallRulesReachTheRepairAsTheyWere()
+    {
+        var rules = new ServiceFirewall { Servers = [new("My \"World\"", @"D:\BDS\bedrock_server.exe", 19132, new UdpPortRange(19300, 19400), "Ethernet"), new("b", "b.exe", 19133, null)], Gone = [@"C:\old.exe"], WebProgram = "web.exe", WebPort = 8080 };
+        var read = System.Text.Json.JsonSerializer.Deserialize<ServiceFirewall>(System.Text.Json.JsonSerializer.Serialize(rules))!;
+        Assert.Equal(rules.Servers, read.Servers);
+        Assert.Equal((rules.Gone[0], rules.WebProgram, rules.WebPort), (read.Gone[0], read.WebProgram, read.WebPort));
+        Assert.Null(new ServiceFirewall().Apply());
     }
 
     [Fact]

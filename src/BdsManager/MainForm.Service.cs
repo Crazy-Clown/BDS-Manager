@@ -11,6 +11,7 @@ public sealed partial class MainForm
     private readonly Label _serviceNote = new() { AutoSize = true, ForeColor = Ore.Muted, Margin = new Padding(23, 3, 8, 3) };
     private readonly OreButton _serviceRestartButton = new() { Text = T("Restart Service"), AutoSize = true };
     private readonly OreButton _serviceAllowButton = new() { Text = T("Allow Folders…"), AutoSize = true, Visible = false };
+    private readonly OreButton _serviceRepairButton = new() { Text = T("Repair Service…"), AutoSize = true };
     private readonly Dictionary<InstanceRun, (long, string)> _serviceNoted = [];
     private System.Windows.Forms.Timer? _serviceTimer;
     private string _serviceBye = ServiceMessage.ByeClosing;
@@ -28,13 +29,15 @@ public sealed partial class MainForm
         _serviceBox.CheckedChanged += async (_, _) => await SwitchServiceAsync(_serviceBox.Checked);
         _serviceRestartButton.Click += async (_, _) => await RestartServiceAsync();
         _serviceAllowButton.Click += async (_, _) => await AllowServiceFoldersAsync();
+        _serviceRepairButton.Click += async (_, _) => await RepairServiceAsync(atStart: false);
         ShowService();
-        return [Row(_serviceBox, _serviceRestartButton, _serviceAllowButton), Row(_serviceNote)];
+        return [Row(_serviceBox, _serviceRestartButton, _serviceRepairButton, _serviceAllowButton), Row(_serviceNote)];
     }
 
     private void ShowService()
     {
         _serviceRestartButton.Visible = RunsAsService;
+        _serviceRepairButton.Visible = RunsAsService || ServiceSetup.NeedsRepair();
         _serviceNote.Text = !RunsAsService ? T("The servers then run from the moment Windows starts, also when BDS Manager is closed and nobody is signed in.")
             : _serviceNewer ? T("The service is running. A new version of it is used after Restart Service, or the next time Windows starts.")
             : T("The service is running. The servers go on running when BDS Manager is closed and when nobody is signed in.");
@@ -260,6 +263,7 @@ public sealed partial class MainForm
             Heading = T("Run BDS Manager as a Windows service?"),
             Text = T("The servers run from the moment Windows starts, also when nobody is signed in. Backups, updates, restarts, Discord, emails and the Web Management UI go on as well. BDS Manager's window and its icon are then only for looking and controlling: closing them doesn't stop anything.") + "\n\n" +
                    T("Windows asks for permission once. The service gets a Windows account of its own, which can use BDS Manager's folders and not much else.") +
+                   (FolderLock.CanLock(ServiceSetup.AppFolder) ? "\n\n" + LockText : "") +
                    (RunningRuns.Count > 0 ? "\n\n" + T("The servers that are running are stopped safely and started again.") : "") +
                    (away.Count > 0 ? "\n\n" + T($"This folder is on the network, where the service can't get to: {string.Join(", ", away)}. Choose a folder on this PC for it, or turn the service on and choose one afterwards.") : ""),
             Icon = away.Count > 0 ? TaskDialogIcon.Warning : TaskDialogIcon.Information,
@@ -271,20 +275,131 @@ public sealed partial class MainForm
         if (!ConfirmPlayerChanges() || !await ConfirmNetworkChangesAsync()) return;
         await StopForSwitchAsync(T("Turning the service on"), async () =>
         {
-            var name = ServiceSetup.Name;
-            await Task.Run(() =>
-            {
-                WebUiHost.ProtectFolder(ServiceSetup.Folder, [.. ServiceSetup.OwnUsers().Append(ServiceNames.Sid(name)).Distinct()]);
-                ServiceSetup.UnpackFiles();
-            });
-            EncryptSecretsAgain(forService: true);
-            if (_main.Language.Length == 0) _main.Language = Lang.Current; // the account of the service has no language of its own
-            SaveSettings();
+            await PrepareServiceAsync();
             var problem = await ServiceSetup.TurnOnAsync([.. folders.Except(away)]);
             if (problem == null) return null;
             EncryptSecretsAgain(forService: false);
             return problem;
         }, T("The service could not be turned on."), "The service is on: BDS Manager starts again and connects to it.");
+    }
+
+    private static string LockText => LockTextOf(ServiceSetup.AppFolder);
+    private static string LockTextOf(string folder) => T($"Other users of this PC can then only read what is in this folder, not change it: {folder}");
+
+    /// <summary>What this user can do for the service: its files, a folder that is closed to others, and the secrets in the settings.</summary>
+    private async Task PrepareServiceAsync()
+    {
+        await Task.Run(() =>
+        {
+            WebUiHost.ProtectFolder(ServiceSetup.Folder, [.. ServiceSetup.OwnUsers().Append(ServiceNames.Sid(ServiceSetup.Name)).Distinct()]);
+            ServiceSetup.UnpackFiles();
+        });
+        EncryptSecretsAgain(forService: true);
+        if (_main.Language.Length == 0) _main.Language = Lang.Current; // the account of the service has no language of its own
+        SaveSettings();
+    }
+
+    /// <summary>
+    /// Sets the service up again for the folder BDS Manager is in now, with its access to the folders and the firewall rules.
+    /// After a move this is asked before any server starts.
+    /// </summary>
+    private async Task RepairServiceAsync(bool atStart)
+    {
+        if (_serviceSwitching) return;
+        if (WhyNoService() is { } why) { Prompt.Message(this, why, TaskDialogIcon.Warning, T("The service can't be repaired")); return; }
+        if (!atStart && AnyBusy) { Info(T("Please wait for the current download, install or backup to finish first.")); return; }
+        var repair = new TaskDialogButton(T("Repair the Service")) { ShowShieldIcon = !FirewallRules.IsAdministrator() };
+        var off = new TaskDialogButton(T("Turn the Service Off")) { Tag = ButtonKind.Caution };
+        var notNow = new TaskDialogButton(T("Not Now"));
+        var folder = ServiceSetup.AppFolder;
+        var page = new TaskDialogPage
+        {
+            Heading = T("Repair the BDS Manager service?"),
+            Text = (RunsAsService ? "" : T("BDS Manager is set to run as a Windows service, but there is no service for this folder. That happens when BDS Manager was moved. Until it is repaired, the servers only run while BDS Manager is open.") + "\n\n") +
+                   T($"This sets up the service again for the folder {folder}, with its access to the folders and the Windows Firewall rules of the servers and the web pages. Your settings, worlds and backups stay as they are.") +
+                   (FolderLock.CanLock(ServiceSetup.AppFolder) ? "\n\n" + LockText : "") +
+                   (RunningRuns.Count > 0 ? "\n\n" + T("The servers that are running are stopped safely and started again.") : "") +
+                   (FirewallRules.IsAdministrator() ? "" : "\n\n" + T("Windows asks for permission once.")),
+            Icon = RunsAsService ? TaskDialogIcon.Information : TaskDialogIcon.Warning,
+            Buttons = { repair },
+            DefaultButton = repair,
+            AllowCancel = true,
+        };
+        if (!RunsAsService) page.Buttons.Add(off);
+        page.Buttons.Add(notNow);
+        var choice = Prompt.Show(this, page, general: true);
+        if (choice != repair && choice != off) return;
+        if (!ConfirmPlayerChanges() || !await ConfirmNetworkChangesAsync()) return;
+        _serviceSwitching = true;
+        try
+        {
+            if (choice == off)
+            {
+                await StopForSwitchAsync(T("Turning the service off"), async () =>
+                {
+                    var problem = await ServiceSetup.TurnOffAsync(ServiceSwitch.FoldersOf(_main));
+                    if (problem == null) EncryptSecretsAgain(forService: false);
+                    return problem;
+                }, T("The service could not be turned off."), "The service is off: BDS Manager starts again and runs the servers itself.");
+                return;
+            }
+            var firewall = await FirewallToRepairAsync();
+            await StopForSwitchAsync(T("Repairing the service"), async () =>
+            {
+                await PrepareServiceAsync();
+                if (RunsAsService) _givingUpServers = true; // the service is stopped for it, which is no surprise
+                var problem = await ServiceSetup.TurnOnAsync([.. ServiceSwitch.FoldersOf(_main).Where(f => !ServiceSetup.OnNetwork(f))], firewall.Rules);
+                if (problem != null) { _givingUpServers = false; return problem; }
+                if (ServiceSetup.FirewallProblem is { } rules)
+                {
+                    Log($"The service is repaired, but the Windows Firewall rules could not be set: {rules}");
+                    Error(T($"The service is repaired, but the Windows Firewall rules could not be set. You can set them on the Network Settings page.\n\n{rules}"));
+                }
+                else foreach (var done in firewall.Done) done();
+                return null;
+            }, T("The service could not be repaired."), "The service is repaired: BDS Manager starts again and connects to it.", atStart ? ServersOfTheService() : null);
+        }
+        finally
+        {
+            _serviceSwitching = false;
+            if (!IsDisposed && !_exiting) { ShowServiceBox(); ShowService(); }
+        }
+    }
+
+    /// <summary>What the service would start now: BDS Manager forgets which servers ran when it closes without one.</summary>
+    private List<string> ServersOfTheService() => [.. AllInstances.Where(i => Instances.HasServer(i.Folder)
+        && For(RunOf(i), () => _settings.StartOnLaunch || (_settings.RestartAfterCrash && _main.RunningNow.Contains(i.Name, StringComparer.OrdinalIgnoreCase)))).Select(i => i.Name)];
+
+    /// <summary>The firewall rules BDS Manager made before, for where the programs are now; and what to note once they are made.</summary>
+    private async Task<(ServiceFirewall Rules, List<Action> Done)> FirewallToRepairAsync()
+    {
+        var rules = new ServiceFirewall();
+        List<Action> done = [];
+        if (!await UsesFirewallAsync()) return (rules, done);
+        foreach (var run in AllInstances.Where(i => Instances.HasServer(i.Folder)).Select(RunOf))
+            For(run, () =>
+            {
+                if (_settings.Firewall is not { } set || ServerExePath is not { } program) return; // none were made for it
+                var (tcp, udp) = (ServerPortInFile(), UdpPortRange.TryParse(set.Udp ?? "", out var range, out _) ? range : (UdpPortRange?)null);
+                var entry = FirewallEntryHere(program, tcp, udp);
+                if (AdapterHere != null && entry.Adapter == null) return; // its adapter isn't there now: every adapter would be wrong
+                rules.Servers.Add(entry);
+                if (!Instances.Same(set.Program, program) && !File.Exists(set.Program)) rules.Gone.Add(set.Program);
+                done.Add(() => For(run, () => RememberFirewall(program, tcp, udp)));
+            });
+        if (_main.WebUiOn) (rules.WebProgram, rules.WebPort) = (WebUiHost.ExePath, _main.WebUiPort);
+        return (rules, done);
+    }
+
+    /// <summary>At start-up, before the servers: true if BDS Manager closes to start again with the repaired service.</summary>
+    private async Task<bool> OfferServiceRepairAsync()
+    {
+        if (RunsAsService || ServiceLink.Headless || !ServiceSetup.NeedsRepair()) return false;
+        Log("BDS Manager is set to run as a Windows service, but there is no service for this folder.");
+        ShowMainWindow();
+        await AskAboutMovedAsync(); // the instances first: the service and the firewall rules need their folders
+        await RepairServiceAsync(atStart: true);
+        return _exiting || IsDisposed;
     }
 
     private async Task TurnServiceOffAsync()
@@ -323,7 +438,8 @@ public sealed partial class MainForm
 
     /// <summary>Stops the servers, makes the change, and starts BDS Manager again, which starts the servers that ran.</summary>
     /// <param name="change">What went wrong, "" if permission was refused, or null.</param>
-    private async Task StopForSwitchAsync(string action, Func<Task<string?>> change, string failed, string done)
+    /// <param name="start">Servers to start afterwards, although they don't run now.</param>
+    private async Task StopForSwitchAsync(string action, Func<Task<string?>> change, string failed, string done, List<string>? start = null)
     {
         var running = RunningRuns;
         var here = Here;
@@ -346,6 +462,11 @@ public sealed partial class MainForm
         if (problem == null)
         {
             Log(done);
+            if (start is { Count: > 0 })
+            {
+                _main.StartAfterUpdate = [.. _main.StartAfterUpdate.Union(start, StringComparer.OrdinalIgnoreCase)];
+                SaveSettings();
+            }
             await SendLastDiscordAsync();
             _serviceBye = ServiceMessage.ByeUpdating;
             List<string> arguments = [];

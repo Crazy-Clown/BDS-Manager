@@ -86,7 +86,11 @@ The service has a Windows account of its own that can use BDS Manager's folders 
 - BDS Manager must be in a folder on a drive of this PC, not on the network. The same goes for the servers and the folder for backups.
 - If you add a server or a backup folder outside BDS Manager's folder later, **Allow Folders…** appears next to the switch. Click it to let the service use that folder.
 - Things that need an answer from you or permission from Windows, such as a new firewall rule, wait until you open BDS Manager.
-- Turn the service off before you move BDS Manager to another folder, and before you delete it.
+- Other users of the PC can only read what is in BDS Manager's folder, not change it, because Windows starts the programs in it by itself. Users you gave access by name keep it. Turning the service off puts this back as it was.
+- Turn the service off before you delete BDS Manager.
+
+**Moving BDS Manager.** Stop the service in Windows' list of services and close BDS Manager, icon included. Move the whole folder, then open BDS Manager in its new place. It notices that the service is missing and offers **Repair the Service**, which sets up the service, its access to the folders and the Windows Firewall rules for the new place. **Repair Service…**, next to the switch, does the same at any time.
+
 
 
 ### Discord
