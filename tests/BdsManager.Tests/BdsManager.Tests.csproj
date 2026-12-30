@@ -16,6 +16,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\BdsManager\BdsManager.csproj" />
+    <!-- Its shared types are also in BDS Manager, so it goes by another name here. -->
+    <ProjectReference Include="..\..\src\BdsManager.Service\BdsManager.Service.csproj" Aliases="service" />
   </ItemGroup>
 
   <ItemGroup>

@@ -71,8 +71,11 @@ public sealed partial class MainForm
     }
 
     /// <summary>A notification about the instance at hand, which it names if there are several.</summary>
-    private void Notify(int milliseconds, string title, string text, ToolTipIcon icon) =>
+    private void Notify(int milliseconds, string title, string text, ToolTipIcon icon)
+    {
+        if (ServiceLink.Headless) return;
         _tray.ShowBalloonTip(milliseconds, AllInstances.Count > 1 && Here.Instance is { } instance ? $"{instance.Name}: {title}" : title, text, icon);
+    }
 
     private readonly InstanceChoice _instanceSelector = new() { OnlyNames = true, Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right, Margin = new Padding(3, 4, 6, 3) };
 

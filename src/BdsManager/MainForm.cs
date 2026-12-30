@@ -76,12 +76,13 @@ public sealed partial class MainForm : OreForm
         NoteStartup("making the window");
         TimeWindowWorkAtStartup(); // what comes back to the window after a wait, logged when it holds the window
         CheckWebRuleWhileStarting(); // in the background, while the window is made
-        if (startMinimized) _appLog.Info("Started with Windows");
+        if (ServiceLink.Headless) _appLog.Info("Started by the service, without a window");
+        else if (startMinimized) _appLog.Info("Started with Windows");
         if (updated) _appLog.Info("Started after updating BDS Manager");
         var instancesLog = LoadInstances();
         StartupStepDone("loading the instances");
         // Start in the tray only when there is a server to look after; otherwise show the window so it can be set up.
-        _allowShow = !startMinimized || ServerNeedsSetup;
+        _allowShow = !ServiceLink.Headless && (!startMinimized || ServerNeedsSetup);
 
         SuspendLayout();
         AutoScaleDimensions = new SizeF(96F, 96F); // sizes below are at 100% scaling; scale for the monitor's DPI
@@ -98,6 +99,7 @@ public sealed partial class MainForm : OreForm
             ShowDiscord();
         }));
         Prompt.AboutInstance = InstanceOf;
+        if (ServiceLink.Headless) Prompt.NotAsked = text => _appLog.Info($"Not shown, because no window is open: {text}");
         TitleStrip.AllColours = () => [.. AllInstances.Select(InstanceColours.Of)];
         BuildLayout();
         ResumeLayout(performLayout: true);
@@ -152,19 +154,21 @@ public sealed partial class MainForm : OreForm
         {
             startupCheck.Stop();
             startupCheck.Dispose();
+            if (IsDisposed || _exiting) return;
             WatchStartup(); // in the tray, the window is never shown: watched from here
             _ = TimeStartupAsync("reading the backups", ReadBackupsAfterStartAsync);
             var settled = Task.Delay(StartupCheckDelay);
             _ = CheckAppUpdateOnceAsync(settled); // in the background: it never opens a window
             // After an update of BDS Manager exactly the servers that ran before it are started, so with none of them, none.
-            if (startServer || _main.StartAfterUpdate.Count > 0) HeldAtStartup("starting the servers", StartAfterLaunch);
+            if (RunsAsService) HeldAtStartup("starting the servers", StartWithService);
+            else if (startServer || _main.StartAfterUpdate.Count > 0) HeldAtStartup("starting the servers", StartAfterLaunch);
             else if (updated) Log("No server was running before the update of BDS Manager, so none is started.");
             else if (!modeFirst) HeldAtStartup("starting the servers", StartOnLaunch);
-            _runningNoted = true; // the servers that ran last time have been looked at: from now on, what runs is noted
+            _runningNoted = !_serviceStopping; // the servers that ran last time have been looked at: from now on, what runs is noted
             _ = TimeStartupAsync("the public address", () => ForAsync(null, () => KeepPublicIpsAsync(force: true))); // quick and silent
             // The first start, or the first one of a version with modes: Single-Instance or Multi-Instance Mode, before anything else is asked.
             // Also whenever there is no instance at all, whatever mode was chosen before: the mode comes first, then the welcome.
-            if ((_main.Mode == null || AllInstances.Count == 0) && (Visible || ServerNeedsSetup))
+            if (!ServiceLink.Headless && (_main.Mode == null || AllInstances.Count == 0) && (Visible || ServerNeedsSetup))
             {
                 ShowMainWindow();
                 await ForAsync(null, () => ChooseModeAsync(atStart: true));
@@ -173,7 +177,7 @@ public sealed partial class MainForm : OreForm
             // From here on, also when the question below stays open or the instance that was open is gone: the others are checked all the same (AutoCheckServers).
             foreach (var run in AllInstances.Select(RunOf)) run.StartupCheckOwed = true;
             // No server yet (first launch, or the folder was deleted while BDS Manager was closed): offer to set one up.
-            if (ServerNeedsSetup)
+            if (ServerNeedsSetup && !ServiceLink.Headless)
             {
                 await OfferSetupAtStartupAsync();
                 return; // just set up or opened, so its updates are checked already
@@ -191,6 +195,7 @@ public sealed partial class MainForm : OreForm
         {
             webStart.Stop();
             webStart.Dispose();
+            For(null, TakeOverServers); // the first thing of all: the web pages show them too
             _ = TimeStartupAsync("starting the web UI", () => ForAsync(null, StartWebUiAtLaunchAsync));
         };
         webStart.Start();
@@ -447,15 +452,20 @@ public sealed partial class MainForm : OreForm
         menu.Items.Add(_trayAppUpdate);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(_trayServersEnd);
-        var exit = new ToolStripMenuItem(T("Exit"), null, async (_, _) => await (RunningRuns.Count > 0 ? StopServerAndQuitAsync() : ExitAsync()));
+        var exit = new ToolStripMenuItem(T("Exit"), null, async (_, _) => await (RunningRuns.Count > 0 && !RunsAsService ? StopServerAndQuitAsync() : ExitAsync()));
+        if (RunsAsService)
+        {
+            menu.Items.Add(new ToolStripMenuItem(T("Restart Service"), null, async (_, _) => await ForAsync(null, RestartServiceAsync)));
+            menu.Items.Add(new ToolStripSeparator());
+        }
         menu.Items.Add(exit);
         menu.Opening += (_, _) =>
         {
             ShowTrayServers(menu);
-            exit.Text = RunningRuns.Count > 0 ? T("Stop All and Exit") : T("Exit"); // it never leaves a server behind
+            exit.Text = RunsAsService ? T("Close (the Service Keeps Running)") : RunningRuns.Count > 0 ? T("Stop All and Exit") : T("Exit"); // it never leaves a server behind
         };
 
-        var tray = new NotifyIcon { Icon = _trayIcon, Text = "BDS Manager", ContextMenuStrip = menu, Visible = true };
+        var tray = new NotifyIcon { Icon = _trayIcon, Text = "BDS Manager", ContextMenuStrip = menu, Visible = !ServiceLink.Headless };
         tray.DoubleClick += (_, _) => OpenFromTray();
         tray.BalloonTipClicked += async (_, _) =>
         {
@@ -565,6 +575,7 @@ public sealed partial class MainForm : OreForm
 
     private void ShowMainWindow()
     {
+        if (ServiceLink.Headless) return;
         _allowShow = true;
         Show();
         if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
@@ -599,7 +610,7 @@ public sealed partial class MainForm : OreForm
         if (_trayHintShown) return;
         _trayHintShown = true;
         _tray.ShowBalloonTip(3000, T("BDS Manager is still running"),
-            T("It stays in the notification area. Right-click the icon for options, or choose Exit to close it."), ToolTipIcon.Info);
+            RunsAsService ? T("It stays in the notification area. Right-click the icon for options.") : T("It stays in the notification area. Right-click the icon for options, or choose Exit to close it."), ToolTipIcon.Info);
     }
 
     /// <summary>How long a server gets to save and stop when Windows shuts down or the exit is forced.</summary>
@@ -622,6 +633,12 @@ public sealed partial class MainForm : OreForm
 
         // Closed as usual: nothing is left to start again. When Windows goes down, the servers that run are noted, for Auto start.
         _runningNoted = false;
+        if (RunsAsService)
+        {
+            Closing(SayGoodbyeToService); // the servers go on, whatever the reason
+            base.OnFormClosing(e);
+            return;
+        }
         if (e.CloseReason != CloseReason.WindowsShutDown && _main.RunningNow.Count > 0)
         {
             _main.RunningNow = [];
@@ -666,7 +683,7 @@ public sealed partial class MainForm : OreForm
         Closing(_tray.Dispose);
         Closing(_checkTimer.Dispose);
         Closing(_keepRunningTimer.Dispose);
-        foreach (var run in _runs.Values) Closing(() => run.History?.EveryoneLeft(DateTime.UtcNow));
+        if (!RunsAsService) foreach (var run in _runs.Values) Closing(() => run.History?.EveryoneLeft(DateTime.UtcNow));
         Closing(_historyTimer.Dispose);
         Closing(_logSearchTimer.Dispose);
         Closing(_exeStatusTimer.Dispose);
@@ -683,6 +700,7 @@ public sealed partial class MainForm : OreForm
         Closing(_activityLog.Dispose);
         Closing(_appLog.Stop);
         Closing(_appLog.Dispose);
+        Closing(() => _service?.Dispose()); // the last: the next BDS Manager begins once this one has let go of its files
         Closing(() => base.OnFormClosed(e));
     }
 
@@ -711,7 +729,7 @@ public sealed partial class MainForm : OreForm
 
         if (!ConfirmPlayerChanges() || !await ConfirmNetworkChangesAsync()) return;
 
-        if (RunningRuns is { Count: > 0 } running)
+        if (!RunsAsService && RunningRuns is { Count: > 0 } running)
         {
             ShowMainWindow();
             var (count, names) = (running.Count, InstanceNames(running));
@@ -806,6 +824,11 @@ public sealed partial class MainForm : OreForm
     /// </summary>
     private async Task StopServerAndQuitAsync()
     {
+        if (RunsAsService)
+        {
+            await ExitAsync(); // the button says so: the servers go on in the service
+            return;
+        }
         if (AnyOccupied)
         {
             Info(T("Please wait for the current download or install to finish before quitting."));

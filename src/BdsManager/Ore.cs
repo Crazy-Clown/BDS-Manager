@@ -500,6 +500,21 @@ public class OreForm : Form
         Ore.ColourTitleBar(this);
         if (OpensInstantly) Ore.NoOpenAnimation(this);
     }
+
+    /// <summary>
+    /// While BDS Manager runs without a window (see ServiceLink.Headless) nothing is shown, and a window that waits for an
+    /// answer closes at once without one: otherwise everything would wait for it, and nobody could see why.
+    /// </summary>
+    protected override void SetVisibleCore(bool value)
+    {
+        if (!value || !ServiceLink.Headless)
+        {
+            base.SetVisibleCore(value);
+            return;
+        }
+        if (Modal) DialogResult = DialogResult.Cancel;
+        base.SetVisibleCore(false);
+    }
 }
 
 /// <summary>Right-click and tray menus: grey rows with light lines between groups.</summary>

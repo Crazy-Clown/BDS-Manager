@@ -312,6 +312,7 @@ public sealed partial class MainForm
         _main.BackupsFolder = Instances.Same(chosen, AppSettings.AppDataDirectory) ? null : chosen;
         SaveSettings();
         Log($"Backups will be saved in {Path.Combine(BackupLocation, WorldBackup.FolderName)}, in a folder for each instance. The ones made before stay where they are.");
+        CheckServiceFolders();
         RefreshBackupUi();
         RefreshBackupList();
     }

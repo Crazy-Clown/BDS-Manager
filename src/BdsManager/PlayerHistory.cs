@@ -31,6 +31,7 @@ public sealed class PlayerHistory
     private string _folder;
     private readonly List<Visit> _visits = [];
     private readonly Dictionary<string, Visit> _online = new(StringComparer.Ordinal);
+    private readonly List<Visit> _cutOff = []; // online when BDS Manager last closed: ended for now
 
     /// <summary>Reads the history, without visits that ended more than <paramref name="keepDays"/> days ago (0 keeps all).</summary>
     public PlayerHistory(string folder, DateTime now, int keepDays)
@@ -50,7 +51,11 @@ public sealed class PlayerHistory
             catch (JsonException) { } // damaged: those visits can't be told any more
             foreach (var visit in cutOff?.Visits ?? [])
                 if (visit is { Xuid: not null, Name: not null, World: not null } && !Known(visit))
-                    Add(visit with { Left = cutOff!.Seen > visit.Joined ? cutOff.Seen : visit.Joined });
+                {
+                    var ended = visit with { Left = cutOff!.Seen > visit.Joined ? cutOff.Seen : visit.Joined };
+                    Add(ended);
+                    _cutOff.Add(ended);
+                }
             File.Delete(OnlinePath);
         });
         Prune(now, keepDays);
@@ -86,6 +91,24 @@ public sealed class PlayerHistory
         if (_online.Count == 0) return;
         foreach (var visit in _online.Values) Add(visit with { Left = now });
         _online.Clear();
+        SaveOnline(now);
+    }
+
+    /// <summary>
+    /// The server went on running while one BDS Manager took over from another, and these players are still on it: their visits
+    /// go on as if nothing had happened.
+    /// </summary>
+    public void Continue(IEnumerable<string> xuids, DateTime now)
+    {
+        var again = _cutOff.Where(v => xuids.Contains(v.Xuid) && _visits.Contains(v)).ToList();
+        _cutOff.Clear();
+        foreach (var visit in again)
+        {
+            _visits.Remove(visit);
+            _online[visit.Xuid] = visit with { Left = null };
+        }
+        if (again.Count == 0) return;
+        SaveAll();
         SaveOnline(now);
     }
 

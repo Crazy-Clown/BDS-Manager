@@ -1,7 +1,7 @@
 namespace BdsManager.Web;
 
 /// <summary>What BDS Manager tells the web server when it starts it, and the exit codes it can tell back.</summary>
-internal sealed record WebOptions(int Port, string Certificate, bool LocalOnly = false, string? Folder = null)
+internal sealed record WebOptions(int Port, string Certificate, bool LocalOnly = false, string? Folder = null, bool MachineKeys = false)
 {
     public const int BadArguments = 2;
     public const int NoCertificate = 3;
@@ -14,6 +14,7 @@ internal sealed record WebOptions(int Port, string Certificate, bool LocalOnly =
         int? port = null;
         string? certificate = null;
         var localOnly = false;
+        var machineKeys = false;
         string? folder = null;
         for (var i = 0; i < args.Count; i++)
         {
@@ -31,6 +32,9 @@ internal sealed record WebOptions(int Port, string Certificate, bool LocalOnly =
                 case "--local":
                     localOnly = true;
                     break;
+                case "--machine-keys":
+                    machineKeys = true;
+                    break;
                 case "--certificate" when !string.IsNullOrWhiteSpace(value):
                     certificate = value;
                     i++;
@@ -45,7 +49,7 @@ internal sealed record WebOptions(int Port, string Certificate, bool LocalOnly =
             problem = "Usage: BDS-Manager-Web --port <1-65535> --certificate <file.pfx> [--local] [--folder <data folder>] (the password on standard input)";
             return false;
         }
-        options = new WebOptions(port.Value, certificate, localOnly, folder);
+        options = new WebOptions(port.Value, certificate, localOnly, folder, machineKeys);
         return true;
     }
 }

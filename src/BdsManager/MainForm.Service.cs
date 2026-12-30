@@ -1,0 +1,443 @@
+using System.Diagnostics;
+
+namespace BdsManager;
+
+// "Run as a Windows service": the service runs the servers, and this BDS Manager looks after them for as long as it is there.
+// It takes over servers that run already, and leaves them running when it closes. See ServiceLink for the connection.
+public sealed partial class MainForm
+{
+    private readonly ServiceLink? _service = ServiceLink.Current;
+    private readonly OreCheckBox _serviceBox = KeepRunningSwitch(T("Run as a Windows service"));
+    private readonly Label _serviceNote = new() { AutoSize = true, ForeColor = Ore.Muted, Margin = new Padding(23, 3, 8, 3) };
+    private readonly OreButton _serviceRestartButton = new() { Text = T("Restart Service"), AutoSize = true };
+    private readonly OreButton _serviceAllowButton = new() { Text = T("Allow Folders…"), AutoSize = true, Visible = false };
+    private readonly Dictionary<InstanceRun, (long, string)> _serviceNoted = [];
+    private System.Windows.Forms.Timer? _serviceTimer;
+    private string _serviceBye = ServiceMessage.ByeClosing;
+    private bool _serviceSwitching;  // the switch or a restart is being done
+    private bool _serviceStopping;   // the service said so
+    private bool _givingUpServers;
+    private bool _serviceNewer;      // the service's files are newer than the one that runs
+
+    /// <summary>The servers go on running when BDS Manager closes.</summary>
+    private bool RunsAsService => _service != null;
+
+    private Control[] ServiceRows()
+    {
+        _serviceBox.Checked = RunsAsService;
+        _serviceBox.CheckedChanged += async (_, _) => await SwitchServiceAsync(_serviceBox.Checked);
+        _serviceRestartButton.Click += async (_, _) => await RestartServiceAsync();
+        _serviceAllowButton.Click += async (_, _) => await AllowServiceFoldersAsync();
+        ShowService();
+        return [Row(_serviceBox, _serviceRestartButton, _serviceAllowButton), Row(_serviceNote)];
+    }
+
+    private void ShowService()
+    {
+        _serviceRestartButton.Visible = RunsAsService;
+        _serviceNote.Text = !RunsAsService ? T("The servers then run from the moment Windows starts, also when BDS Manager is closed and nobody is signed in.")
+            : _serviceNewer ? T("The service is running. A new version of it is used after Restart Service, or the next time Windows starts.")
+            : T("The service is running. The servers go on running when BDS Manager is closed and when nobody is signed in.");
+        _serviceNote.ForeColor = _serviceNewer ? Ore.Orange : Ore.Muted;
+    }
+
+    private void ShowServiceBox()
+    {
+        var showing = _serviceSwitching;
+        _serviceSwitching = true;
+        _serviceBox.Checked = RunsAsService;
+        _serviceSwitching = showing;
+    }
+
+    // ───────────────────────────── Taking over ─────────────────────────────
+
+    /// <summary>With the first messages of the window, before anything looks at the servers: takes over the ones that run in the service.</summary>
+    private void TakeOverServers()
+    {
+        if (_service is not { } service) return;
+        service.LeaveAsked += why => RunOnUi(() => _ = LeaveServersAsync(why));
+        service.Stopping += why => RunOnUi(() => ServiceStopping(why));
+        service.Lost += () => RunOnUi(ServiceLost);
+        foreach (var server in service.Servers)
+        {
+            if (EveryInstance.FirstOrDefault(i => ServiceNames.Key(i.Folder) == ServiceNames.Key(server.Folder)) is { } instance)
+                For(RunOf(instance), () => TakeOver(server));
+            else if (server.ExitCode != null) service.Forget(server.Folder);
+            else
+            {
+                Log($"The service runs a server that isn't on the list of instances any more, so it is stopped: {server.Folder}");
+                service.Send(server.Folder, "stop");
+            }
+        }
+        _serviceTimer = new System.Windows.Forms.Timer { Interval = 1000 };
+        _serviceTimer.Tick += (_, _) => NoteServers();
+        _serviceTimer.Start();
+        if (!service.Connected) ServiceLost(); // meanwhile
+        _ = RenewServiceFilesAsync();
+        CheckServiceFolders();
+    }
+
+    private void TakeOver(ServiceServer server)
+    {
+        var run = Here;
+        var state = ServerState.Decode(server.State);
+        ResetServerProblems();
+        if (_history == null) OpenHistory();
+        state?.Restore(run);
+        if (state != null) _history?.Continue(state.Online.Keys, DateTime.UtcNow);
+        if (server.ExitCode == null) Log($"The server runs in the service (process {server.ProcessId}, since {server.StartedAt:g}).");
+        // What another BDS Manager has dealt with only goes to the console: not again to the logs, Discord and emails.
+        run.Server.Adopt(server, state?.EndDealtWith == true, line => run.AddToConsole(line));
+        if (state == null && server.ExitCode == null) ApplyBackupSchedule();
+        if (!Elsewhere) ShowConsole();
+        ReloadPlayersPanel();
+        RefreshServerState();
+        RefreshWorld();
+    }
+
+    /// <summary>The servers with Auto start are started by the first BDS Manager after the service has started; the others find them running.</summary>
+    private void StartWithService()
+    {
+        if (_main.StartAfterUpdate.Count > 0) StartAfterLaunch();
+        else if (_service!.First)
+        {
+            var wereRunning = _main.RunningNow.ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var all = AllInstances.Where(i => Instances.HasServer(i.Folder) && !RunOf(i).Server.IsRunning
+                && For(RunOf(i), () => _settings.StartOnLaunch || (_settings.RestartAfterCrash && wereRunning.Contains(i.Name)))).ToList();
+            Log(all.Count == 0 ? "The service has started. No server was started: none has Auto start on, and none was running when the service last ended."
+                : $"The service has started: starting {all.Count} server(s) ({string.Join(", ", all.Select(i => i.Name))}).");
+            _appLog.Info(all.Count == 0 ? "Auto start with the service: no server to start" : $"Auto start with the service: starting {all.Count} server(s)");
+            foreach (var each in all) For(RunOf(each), () => StartServer(interactive: false));
+        }
+        _service!.Ready();
+    }
+
+    /// <summary>Every second: tells the service what the next BDS Manager has to know, if anything changed.</summary>
+    private void NoteServers()
+    {
+        if (_service is not { } service) return;
+        foreach (var run in _runs.Values)
+        {
+            if (run.Server.HostedFolder is not { } folder) { _serviceNoted.Remove(run); continue; }
+            if (run.Server is { IsRunning: false, EndDealtWith: true } && run.CrashRestartAt == null)
+            {
+                run.Server.ForgetHosted();
+                continue;
+            }
+            var now = (run.Server.Handled, ServerState.Of(run).Encode());
+            if (_serviceNoted.TryGetValue(run, out var before) && before == now) continue;
+            _serviceNoted[run] = now;
+            service.Note(folder, now.Item1, now.Item2);
+        }
+    }
+
+    // ───────────────────────────── Leaving ─────────────────────────────
+
+    /// <summary>Another BDS Manager is to look after the servers, or the service has stopped: this one finishes what it does and closes.</summary>
+    private async Task LeaveServersAsync(string why)
+    {
+        if (_givingUpServers || _exiting) return;
+        _givingUpServers = true;
+        if (why != ServiceMessage.LeaveTakeover)
+        {
+            CloseWithService(startAgain: why == ServiceMessage.LeaveStopped);
+            return;
+        }
+        Log(ServiceLink.Headless ? "BDS Manager is being opened, so it takes over from the one in the background." : "BDS Manager is being opened in another Windows session, so it closes here.");
+        _leaving = true; // no backup or restart is begun any more
+        var told = DateTime.MinValue;
+        while (WorkGoesOn())
+        {
+            if (AnyBusy && DateTime.Now - told > TimeSpan.FromSeconds(10))
+            {
+                _service!.Busy(_activeBackups.Any(b => b.Result == null) ? "backup" : "work");
+                told = DateTime.Now;
+            }
+            await Task.Delay(200);
+            if (_exiting || IsDisposed) return;
+        }
+        await SendLastDiscordAsync();
+        CloseLeaving();
+    }
+
+    private bool WorkGoesOn() => AnyBusy || _appUpdateInstalling || _runs.Values.Any(r => r.StartChecking || r.Restarting || r.RunningOnce);
+
+    private void CloseLeaving()
+    {
+        _exiting = true;
+        Close();
+    }
+
+    /// <summary>The service stops, and the servers with it. Those that run now are started again the next time it starts.</summary>
+    private void ServiceStopping(string why)
+    {
+        _serviceStopping = true;
+        _runningNoted = false;
+        _appLog.Info(why == ServiceMessage.LeaveShutdown ? "Windows is shutting down: the service stops the servers" : "The service is stopping, and stops the servers");
+        Log("The service is stopping: the servers are stopped safely.");
+    }
+
+    private void ServiceLost()
+    {
+        if (_exiting || _givingUpServers || IsDisposed) return;
+        _givingUpServers = true;
+        _runningNoted = false; // the servers ended with it: they are started again when it is back
+        _appLog.Error("The connection to the service was lost.");
+        CloseWithService(startAgain: true);
+    }
+
+    /// <summary>Closes with the service. With a window or an icon it is opened again, and looks whether the service comes back.</summary>
+    private void CloseWithService(bool startAgain)
+    {
+        if (startAgain && !ServiceLink.Headless && !_serviceSwitching)
+        {
+            List<string> arguments = [ServiceStart.WaitArgument];
+            if (!Visible) arguments.Add("--minimized");
+            ServiceStart.StartAgain(arguments);
+        }
+        CloseLeaving();
+    }
+
+    /// <summary>The window closes for good while the servers go on in the service.</summary>
+    private void SayGoodbyeToService()
+    {
+        if (_service is not { } service) return;
+        _serviceTimer?.Dispose();
+        foreach (var run in _runs.Values) run.History?.StillOnline(DateTime.UtcNow); // their visits go on with the next one
+        NoteServers();
+        service.Bye(_serviceBye);
+    }
+
+    // ───────────────────────────── The switch ─────────────────────────────
+
+    private async Task SwitchServiceAsync(bool on)
+    {
+        if (_serviceSwitching || on == RunsAsService) return;
+        _serviceSwitching = true;
+        try
+        {
+            if (on) await TurnServiceOnAsync();
+            else await TurnServiceOffAsync();
+        }
+        finally
+        {
+            _serviceSwitching = false;
+            if (!IsDisposed) ShowServiceBox();
+        }
+    }
+
+    /// <summary>Why the service can't be turned on for this copy of BDS Manager; null if it can.</summary>
+    private static string? WhyNoService() =>
+        !AppSettings.DataBesideExe ? T("BDS Manager is in a folder it can't write to, so its data is kept in your own Windows profile, where a service can't use it. Move BDS-Manager.exe to a folder of its own first, such as C:\\BDS.")
+        : ServiceSetup.OnNetwork(AppContext.BaseDirectory) ? T("BDS Manager runs from a folder on the network. A service can only run from a drive of this PC.")
+        : !ServiceSetup.HasFiles ? T("This build of BDS Manager doesn't contain the service.")
+        : null;
+
+    private async Task TurnServiceOnAsync()
+    {
+        if (WhyNoService() is { } why) { Prompt.Message(this, why, TaskDialogIcon.Warning, T("The service can't be turned on")); return; }
+        if (AnyBusy) { Info(T("Please wait for the current download, install or backup to finish first.")); return; }
+        var folders = ServiceSwitch.FoldersOf(_main);
+        var away = folders.Where(ServiceSetup.OnNetwork).ToList();
+        var turnOn = new TaskDialogButton(T("Turn On"));
+        var page = new TaskDialogPage
+        {
+            Heading = T("Run BDS Manager as a Windows service?"),
+            Text = T("The servers run from the moment Windows starts, also when nobody is signed in. Backups, updates, restarts, Discord, emails and the Web Management UI go on as well. BDS Manager's window and its icon are then only for looking and controlling: closing them doesn't stop anything.") + "\n\n" +
+                   T("Windows asks for permission once. The service gets a Windows account of its own, which can use BDS Manager's folders and not much else.") +
+                   (RunningRuns.Count > 0 ? "\n\n" + T("The servers that are running are stopped safely and started again.") : "") +
+                   (away.Count > 0 ? "\n\n" + T($"This folder is on the network, where the service can't get to: {string.Join(", ", away)}. Choose a folder on this PC for it, or turn the service on and choose one afterwards.") : ""),
+            Icon = away.Count > 0 ? TaskDialogIcon.Warning : TaskDialogIcon.Information,
+            Buttons = { turnOn, TaskDialogButton.Cancel },
+            DefaultButton = turnOn,
+            AllowCancel = true,
+        };
+        if (Prompt.Show(this, page, general: true) != turnOn) return;
+        if (!ConfirmPlayerChanges() || !await ConfirmNetworkChangesAsync()) return;
+        await StopForSwitchAsync(T("Turning the service on"), async () =>
+        {
+            var name = ServiceSetup.Name;
+            await Task.Run(() =>
+            {
+                WebUiHost.ProtectFolder(ServiceSetup.Folder, [.. ServiceSetup.OwnUsers().Append(ServiceNames.Sid(name)).Distinct()]);
+                ServiceSetup.UnpackFiles();
+            });
+            EncryptSecretsAgain(forService: true);
+            if (_main.Language.Length == 0) _main.Language = Lang.Current; // the account of the service has no language of its own
+            SaveSettings();
+            var problem = await ServiceSetup.TurnOnAsync([.. folders.Except(away)]);
+            if (problem == null) return null;
+            EncryptSecretsAgain(forService: false);
+            return problem;
+        }, T("The service could not be turned on."), "The service is on: BDS Manager starts again and connects to it.");
+    }
+
+    private async Task TurnServiceOffAsync()
+    {
+        if (AnyBusy) { Info(T("Please wait for the current download, install or backup to finish first.")); return; }
+        var turnOff = new TaskDialogButton(T("Turn Off"));
+        var page = new TaskDialogPage
+        {
+            Heading = T("Stop running as a Windows service?"),
+            Text = T("BDS Manager runs the servers itself again, as long as it is open. They stop when it closes and when you sign out of Windows.") + "\n\n" +
+                   (RunningRuns.Count > 0 ? T("The servers that are running are stopped safely and started again.") + "\n\n" : "") + T("Windows asks for permission once."),
+            Icon = TaskDialogIcon.Information,
+            Buttons = { turnOff, TaskDialogButton.Cancel },
+            DefaultButton = turnOff,
+            AllowCancel = true,
+        };
+        if (Prompt.Show(this, page, general: true) != turnOff) return;
+        if (!ConfirmPlayerChanges() || !await ConfirmNetworkChangesAsync()) return;
+        await StopForSwitchAsync(T("Turning the service off"), async () =>
+        {
+            EncryptSecretsAgain(forService: false);
+            _givingUpServers = true; // the service stops now, which is no surprise
+            var problem = await ServiceSetup.TurnOffAsync(ServiceSwitch.FoldersOf(_main));
+            if (problem == null) return null;
+            _givingUpServers = false;
+            EncryptSecretsAgain(forService: true);
+            return problem;
+        }, T("The service could not be turned off."), "The service is off: BDS Manager starts again and runs the servers itself.");
+    }
+
+    private void EncryptSecretsAgain(bool forService)
+    {
+        ServiceSwitch.EncryptAgain(_main, forService);
+        foreach (var run in _runs.Values) run.Settings = null; // read again
+    }
+
+    /// <summary>Stops the servers, makes the change, and starts BDS Manager again, which starts the servers that ran.</summary>
+    /// <param name="change">What went wrong, "" if permission was refused, or null.</param>
+    private async Task StopForSwitchAsync(string action, Func<Task<string?>> change, string failed, string done)
+    {
+        var running = RunningRuns;
+        var here = Here;
+        string? problem;
+        if (running.Count > 0)
+        {
+            _main.StartAfterUpdate = [.. running.Select(r => r.Instance!.Name)]; // before they stop: also right if this is cut off
+            SaveSettings();
+            if (!await StopAllAsync(action))
+            {
+                _main.StartAfterUpdate = [];
+                SaveSettings();
+                return;
+            }
+        }
+        For(here, () => SetBusy(true, action));
+        try { problem = await change(); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or System.Security.Cryptography.CryptographicException) { problem = ex.Message; }
+        For(here, () => SetBusy(false));
+        if (problem == null)
+        {
+            Log(done);
+            await SendLastDiscordAsync();
+            _serviceBye = ServiceMessage.ByeUpdating;
+            List<string> arguments = [];
+            if (running.Count > 0) arguments.Add(AppUpdate.StartServerArgument);
+            if (!Visible) arguments.Add("--minimized");
+            ServiceStart.StartAgain(arguments);
+            CloseLeaving();
+            return;
+        }
+        _main.StartAfterUpdate = [];
+        SaveSettings();
+        if (_service is { Connected: false }) // it stopped, but could not be taken away
+        {
+            _givingUpServers = false;
+            ServiceLost();
+            return;
+        }
+        foreach (var run in running.Where(r => !r.Server.IsRunning)) For(run, () => StartServer(interactive: false));
+        if (problem == "") Log($"{failed} Windows was not given permission.");
+        else
+        {
+            Log($"{failed} {problem}");
+            Error(failed + "\n\n" + problem);
+        }
+    }
+
+    // ───────────────────────────── Looking after the service ─────────────────────────────
+
+    /// <summary>Stops the servers safely and starts the service again, with the servers that ran.</summary>
+    private async Task RestartServiceAsync()
+    {
+        if (!RunsAsService || _serviceSwitching) return;
+        if (AnyBusy) { Info(T("Please wait for the current download, install or backup to finish first.")); return; }
+        if (RunningRuns.Count > 0 && RunningRuns.All(r => r.Players.OnlineCount == 0) // with players online, stopping asks anyway
+            && !Prompt.YesNo(this, T("The servers that are running are stopped safely and started again."), TaskDialogIcon.Information, T("Restart the service?"))) return;
+        if (!ConfirmPlayerChanges() || !await ConfirmNetworkChangesAsync()) return;
+        var running = RunningRuns;
+        _serviceSwitching = true;
+        try
+        {
+            _main.StartAfterUpdate = [.. running.Select(r => r.Instance!.Name)];
+            SaveSettings();
+            if (!await StopAllAsync(T("Restarting the service")))
+            {
+                _main.StartAfterUpdate = [];
+                SaveSettings();
+                return;
+            }
+            Log("Restarting the service.");
+            await SendLastDiscordAsync();
+            _serviceBye = ServiceMessage.ByeUpdating;
+            List<string> arguments = [ServiceStart.RestartArgument];
+            if (!Visible) arguments.Add("--minimized");
+            ServiceStart.StartAgain(arguments);
+            CloseLeaving();
+        }
+        finally { _serviceSwitching = false; }
+    }
+
+    /// <summary>After an update of BDS Manager: puts the files of the service of this version in place, for the next time it starts.</summary>
+    private async Task RenewServiceFilesAsync()
+    {
+        if (await Task.Run(ServiceStart.Unpack) > 0) Log("A new version of the service is ready. It is used the next time the service starts.");
+        if (IsDisposed || _exiting) return;
+        var there = await Task.Run(ServiceFileVersion);
+        _serviceNewer = there != null && _service!.ServiceVersion.Length > 0 && there != _service.ServiceVersion;
+        ShowService();
+    }
+
+    private static string? ServiceFileVersion()
+    {
+        try { return FileVersionInfo.GetVersionInfo(ServiceSetup.ExePath) is { FileMajorPart: var a, FileMinorPart: var b, FileBuildPart: var c } ? $"{a}.{b}.{c}" : null; }
+        catch (FileNotFoundException) { return null; }
+    }
+
+    /// <summary>A folder that was chosen while the service is on, such as for backups, may not be one its account can use.</summary>
+    private void CheckServiceFolders()
+    {
+        if (!RunsAsService || ServiceSetup.Installed() is not { } service) return;
+        var folders = ServiceSwitch.FoldersOf(_main);
+        _ = Task.Run(() =>
+        {
+            var account = ServiceNames.Sid(service.Name);
+            var not = ServiceSetup.NotAllowed(folders, account);
+            if (not.Count > 0 && !ServiceLink.Headless)
+            {
+                try // the owner of a folder may allow it without being asked
+                {
+                    ServiceSetup.LetUse(not.Where(f => !ServiceSetup.OnNetwork(f)), account);
+                    not = ServiceSetup.NotAllowed(folders, account);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException) { }
+            }
+            RunOnUi(() =>
+            {
+                if (not.Count > 0 && !_serviceAllowButton.Visible) Log($"The service can't change this folder, so what is kept there only works while BDS Manager is open: {string.Join(", ", not)}");
+                _serviceAllowButton.Visible = not.Count > 0 && !not.All(ServiceSetup.OnNetwork);
+            });
+        });
+    }
+
+    private async Task AllowServiceFoldersAsync()
+    {
+        var folders = ServiceSwitch.FoldersOf(_main).Where(f => !ServiceSetup.OnNetwork(f)).ToList();
+        var not = await Task.Run(() => ServiceSetup.NotAllowed(folders, ServiceNames.Sid(ServiceSetup.Name)));
+        var problem = not.Count == 0 ? null : await ServiceSetup.AllowAsync(not);
+        if (problem is { Length: > 0 }) Error(T($"The service could not be allowed to use the folder.\n\n{problem}"));
+        CheckServiceFolders();
+    }
+}

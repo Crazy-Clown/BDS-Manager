@@ -62,6 +62,24 @@
     </ItemGroup>
   </Target>
 
+  <!--
+    The Windows service (src/BdsManager.Service) is carried in the same way. BDS Manager writes it to Data\service when
+    "Run as a Windows service" is turned on, and when a new version of it comes with an update (ServiceSetup.UnpackFiles).
+  -->
+  <Target Name="EmbedService" BeforeTargets="BeforeBuild" Condition="'$(_IsPublishing)' == 'true'">
+    <PropertyGroup>
+      <_ServiceEmbed>$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)\$(IntermediateOutputPath)'))service\</_ServiceEmbed>
+      <_ServiceDrop>RuntimeIdentifier;SelfContained;PublishSingleFile;PublishReadyToRun;PublishTrimmed;_IsPublishing</_ServiceDrop>
+    </PropertyGroup>
+    <RemoveDir Directories="$(_ServiceEmbed)" />
+    <MSBuild Projects="..\BdsManager.Service\BdsManager.Service.csproj" Targets="Restore" Properties="Configuration=$(Configuration);MSBuildRestoreSessionId=$([System.Guid]::NewGuid())" RemoveProperties="$(_ServiceDrop)" />
+    <MSBuild Projects="..\BdsManager.Service\BdsManager.Service.csproj" Targets="Publish" Properties="Configuration=$(Configuration);PublishDir=$(_ServiceEmbed)" RemoveProperties="$(_ServiceDrop)" />
+    <ItemGroup>
+      <_ServiceFile Include="$(_ServiceEmbed)*" Exclude="$(_ServiceEmbed)*.pdb" />
+      <EmbeddedResource Include="@(_ServiceFile)" LogicalName="BdsManager.service.%(Filename)%(Extension)" WithCulture="false" />
+    </ItemGroup>
+  </Target>
+
   <Target Name="PublishWebUi" AfterTargets="Publish">
     <PropertyGroup>
       <_WebUiOut>$([System.IO.Path]::GetFullPath('$(PublishDir)'))Data\webui\</_WebUiOut>

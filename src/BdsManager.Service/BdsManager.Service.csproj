@@ -1,0 +1,39 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The Windows service of BDS Manager ("Run as a Windows service"): it runs the Minecraft servers, and keeps a BDS Manager
+    without a window beside it while nobody has one open. It goes in Data\service. It is kept small on purpose: when it
+    changes, the servers have to stop for the update, and when only BDS Manager changes they go on running.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>BDS-Manager-Service</AssemblyName>
+    <RootNamespace>BdsManager.Service</RootNamespace>
+    <!-- Its own version: only counted up when the service itself changes. -->
+    <Version>1.0.0</Version>
+    <!-- Without the commit in it, an unchanged service is the same file in every version of BDS Manager. -->
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <Product>BDS Manager</Product>
+    <AssemblyTitle>BDS Manager Service</AssemblyTitle>
+    <ApplicationIcon>..\BdsManager\app.ico</ApplicationIcon>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <Deterministic>true</Deterministic>
+    <ContinuousIntegrationBuild>true</ContinuousIntegrationBuild>
+    <DeterministicSourcePaths>true</DeterministicSourcePaths>
+    <PathMap>$(MSBuildProjectDirectory)=/_/</PathMap>
+    <DebugType>none</DebugType>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="BdsManager.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The messages between BDS Manager and the service. -->
+    <Compile Include="..\BdsManager\ServiceProtocol.cs" Link="Shared\ServiceProtocol.cs" />
+  </ItemGroup>
+
+</Project>

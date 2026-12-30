@@ -12,7 +12,7 @@ public sealed partial class MainForm
     private bool SingleMode => _main.Mode == BdsMode.Single;
 
     /// <summary>"Stop Server and Quit" with one instance (or in Single-Instance Mode), "Stop Servers and Quit" with more.</summary>
-    private string QuitText => AllInstances.Count > 1 ? T("Stop Servers and Quit") : T("Stop Server and Quit");
+    private string QuitText => RunsAsService ? T("Close (the Service Keeps Running)") : AllInstances.Count > 1 ? T("Stop Servers and Quit") : T("Stop Server and Quit");
 
     private void ShowQuitText()
     {

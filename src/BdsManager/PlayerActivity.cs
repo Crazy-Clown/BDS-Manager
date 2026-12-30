@@ -53,6 +53,14 @@ public sealed partial class PlayerActivity
         NoPlayersSince = now;
     }
 
+    /// <summary>Goes on from what another BDS Manager knew about the running server.</summary>
+    internal void Continue(IReadOnlyDictionary<string, string> online, DateTime? noPlayersSince)
+    {
+        _online.Clear();
+        foreach (var (xuid, name) in online) _online[xuid] = name;
+        NoPlayersSince = _online.Count > 0 ? null : noPlayersSince ?? NoPlayersSince;
+    }
+
     /// <summary>
     /// The server's own count (from the "list" command) says players are on that BDS Manager didn't see join:
     /// the quiet time starts again from now.

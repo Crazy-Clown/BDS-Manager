@@ -158,7 +158,7 @@ public static partial class DiscordWebhook
     /// <summary>Discord refuses longer messages.</summary>
     public const int MaxMessageLength = 2000;
 
-    private static readonly byte[] Purpose = Encoding.UTF8.GetBytes("BDS Manager Discord webhook");
+    internal static readonly byte[] Purpose = Encoding.UTF8.GetBytes("BDS Manager Discord webhook");
 
     [GeneratedRegex(@"^/api/(?:v\d+/)?webhooks/(?<id>\d{15,22})/(?<token>[A-Za-z0-9_-]{40,120})/?$")]
     private static partial Regex WebhookPath();
@@ -177,14 +177,9 @@ public static partial class DiscordWebhook
                (thread.Success ? $"?thread_id={thread.Groups["id"].Value}" : "");
     }
 
-    public static string Protect(string address) =>
-        Convert.ToBase64String(ProtectedData.Protect(Encoding.UTF8.GetBytes(address), Purpose, DataProtectionScope.CurrentUser));
+    public static string Protect(string address) => KeptSecret.Protect(address, Purpose);
 
-    public static string? Unprotect(string kept)
-    {
-        try { return Normalize(Encoding.UTF8.GetString(ProtectedData.Unprotect(Convert.FromBase64String(kept), Purpose, DataProtectionScope.CurrentUser))); }
-        catch (Exception ex) when (ex is CryptographicException or FormatException) { return null; }
-    }
+    public static string? Unprotect(string kept) => KeptSecret.Unprotect(kept, Purpose) is { } address ? Normalize(address) : null;
 
     /// <summary>A name shown exactly as it is: without Discord taking parts of it for formatting, links or mentions.</summary>
     public static string Plain(string name)

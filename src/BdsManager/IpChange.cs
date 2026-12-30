@@ -22,6 +22,7 @@ public sealed class IpChange : IDisposable
     /// <summary>Makes the change. Null if Windows was not given permission; an IOException if it didn't work, with nothing changed.</summary>
     public static async Task<IpChange?> StartAsync(NetworkAdapter adapter, IpSettings to)
     {
+        if (ServiceLink.Headless && !FirewallRules.IsAdministrator()) return null; // nobody is there to give permission
         var file = Path.Combine(Path.GetTempPath(), $"bds-manager-ip-{Guid.NewGuid():N}");
         var arguments = "-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -EncodedCommand " +
                         Convert.ToBase64String(Encoding.Unicode.GetBytes(BuildScript(adapter.Id, adapter.Configured, to, file)));

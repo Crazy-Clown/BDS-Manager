@@ -27,6 +27,7 @@ internal static class Prompt
     public static TaskDialogButton Show(Form? owner, TaskDialogPage page, PromptInput? input = null, bool general = false, (string Name, Color Colour)? about = null,
         PromptPlayers? players = null, string? bold = null, bool instantly = false)
     {
+        if (ServiceLink.Headless) return Unanswered(page);
         if (string.IsNullOrEmpty(page.Caption)) page.Caption = Caption;
         about ??= general ? null : AboutInstance?.Invoke(page);
         if (about is { Name: var name } && page.Text is { } text) page.Text = text.Replace(T($"Instance: {name}") + "\n\n", ""); // the line in its colour says it
@@ -34,6 +35,17 @@ internal static class Prompt
         return owner is { Visible: true, WindowState: not FormWindowState.Minimized }
             ? Show(page, owner, input, about, players, bold, instantly)
             : Show(page, null, input, about, players, bold, instantly);
+    }
+
+    /// <summary>Told about a question that nobody can see, because BDS Manager runs without a window. MainForm sets it.</summary>
+    public static Action<string>? NotAsked { get; set; }
+
+    /// <summary>Nobody is there to answer: as if it was closed without a choice, so nothing is done that would have to be confirmed.</summary>
+    internal static TaskDialogButton Unanswered(TaskDialogPage page)
+    {
+        NotAsked?.Invoke(string.Join(" ", new[] { page.Heading, page.Text }.Where(t => !string.IsNullOrWhiteSpace(t))).ReplaceLineEndings(" "));
+        return page.Buttons.Contains(TaskDialogButton.No) && !page.Buttons.Contains(TaskDialogButton.Cancel) ? TaskDialogButton.No
+            : page.Buttons.Count == 1 ? page.Buttons[0] : TaskDialogButton.Cancel;
     }
 
     /// <summary>
@@ -56,6 +68,7 @@ internal static class Prompt
     /// <summary>Asks a question made with <see cref="Prepare"/>. The caller disposes of it afterwards.</summary>
     internal static TaskDialogButton ShowPrepared(Form owner, OreMessage message)
     {
+        if (ServiceLink.Headless) return TaskDialogButton.Cancel;
         message.ShowDialog(owner);
         return message.Result;
     }

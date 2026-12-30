@@ -483,6 +483,9 @@ public sealed class AppSettings
     /// </summary>
     public static string AppDataDirectory { get; } = ChooseDataDirectory();
 
+    /// <summary>False when the folder of BDS-Manager.exe can't be written to, so the data is in the Windows user's own profile.</summary>
+    internal static bool DataBesideExe => AppDataDirectory != FallbackDataDirectory;
+
     private static string ChooseDataDirectory()
     {
         var portable = Path.Combine(AppContext.BaseDirectory, "Data");

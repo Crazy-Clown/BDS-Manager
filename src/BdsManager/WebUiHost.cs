@@ -37,15 +37,15 @@ public sealed class WebUiHost : IDisposable
     /// <exception cref="UnauthorizedAccessException">This user may not change who gets in.</exception>
     public static bool ProtectFolder() => ProtectFolder(Folder);
 
-    internal static bool ProtectFolder(string folder)
+    internal static bool ProtectFolder(string folder, IReadOnlyList<SecurityIdentifier>? users = null)
     {
         var directory = Directory.CreateDirectory(folder);
-        var allowed = new[]
-        {
-            WindowsIdentity.GetCurrent().User!,
+        SecurityIdentifier[] allowed =
+        [
+            .. users ?? ServiceSetup.OwnUsers(), // with the service on, its account too
             new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null),
             new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null),
-        };
+        ];
         var now = directory.GetAccessControl(AccessControlSections.Access);
         var inIt = now.GetAccessRules(true, true, typeof(SecurityIdentifier)).Cast<FileSystemAccessRule>().Select(r => (SecurityIdentifier)r.IdentityReference).ToHashSet();
         if (now.AreAccessRulesProtected && inIt.SetEquals(allowed)) return false;
@@ -212,6 +212,7 @@ public sealed class WebUiHost : IDisposable
         psi.ArgumentList.Add("--certificate");
         psi.ArgumentList.Add(CertificatePath);
         if (localOnly) psi.ArgumentList.Add("--local"); // this PC only
+        if (ServiceLink.Current != null) psi.ArgumentList.Add("--machine-keys"); // it runs under two accounts by turns
         psi.ArgumentList.Add("--folder");
         psi.ArgumentList.Add(Folder); // the accounts and the keys of the sessions
         var process = new Process { StartInfo = psi, EnableRaisingEvents = true };

@@ -23,6 +23,16 @@ internal static class Program
             return;
         }
 
+        // Started as administrator by BDS Manager to put its Windows service in place or take it away: no window either.
+        if (args.Length > 0 && args[0] == ServiceSetup.Argument)
+        {
+            Lang.Use(AppSettings.Load().Language);
+            Environment.ExitCode = ServiceSetup.Run(args);
+            return;
+        }
+
+        ServiceLink.Headless = args.Has(ServiceStart.HeadlessArgument);
+
         // A new version that was just downloaded: it replaces the old exe once that has closed, then starts it.
         if (args.Length > 0 && args[0] == AppUpdate.FinishArgument)
         {
@@ -35,7 +45,10 @@ internal static class Program
             return;
         }
 
-        using var singleInstance = new Mutex(initiallyOwned: true, @"Local\BDS-Manager-SingleInstance", out var isFirst);
+        ServiceStart.WaitForPrevious(args);
+        // The one the service starts isn't in anyone's way: the service sees to it that only one looks after the servers.
+        var isFirst = true;
+        using var singleInstance = ServiceLink.Headless ? null : new Mutex(initiallyOwned: true, @"Local\BDS-Manager-SingleInstance", out isFirst);
         if (!isFirst)
         {
             // Started by Windows at sign-in: the running one can stay where it is.
@@ -53,7 +66,10 @@ internal static class Program
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException) { }
         Lang.Start();
         Ore.UseLanguage(Lang.CurrentCulture); // its fonts, before any window is made
-        var startMinimized = args.Any(a => a.Equals("--minimized", StringComparison.OrdinalIgnoreCase));
+        // Without a window an error would open a message nobody can answer, and everything would stand still behind it.
+        if (ServiceLink.Headless) Application.ThreadException += (_, e) => ServiceStart.NoteError(e.Exception);
+        var startMinimized = ServiceLink.Headless || args.Has("--minimized");
+        if (!ServiceStart.Connect(args)) return; // before anything is read or changed: until then another one may be at work
         if (Environment.ProcessPath is { } exe) _ = Task.Run(() => AppUpdate.CleanUpAsync(exe, justUpdated: args.Contains(AppUpdate.UpdatedArgument)));
         StayInOwnFolder();
         _ = Task.Run(Lang.Choices); // read once now, so the Language window opens at once

@@ -70,7 +70,11 @@ public sealed partial class MainForm
         if (_runs.TryGetValue(instance, out var run)) return run;
         run = new InstanceRun(instance);
         _runs.Add(instance, run);
-        run.Server.OutputReceived += line => RunOnUi(() => For(run, () => OnServerOutput(line)));
+        run.Server.NumberedOutput += (line, number) => RunOnUi(() => For(run, () =>
+        {
+            OnServerOutput(line);
+            run.Server.Handled = Math.Max(run.Server.Handled, number); // for the service: the next BDS Manager goes on after it
+        }));
         run.Server.Crashed += code => RunOnUi(() => For(run, () => { if (!_runningOnce) ServerCrashed(code); }));
         run.Server.Exited += code => RunOnUi(() => For(run, () => ServerExited(code)));
         return run;
@@ -141,6 +145,7 @@ public sealed partial class MainForm
         ReloadPlayersPanel();
         RefreshServerState();
         RefreshWorld();
+        _server.EndDealtWith = true;
     }
 
     /// <summary>The console of the open instance: every instance has its own.</summary>

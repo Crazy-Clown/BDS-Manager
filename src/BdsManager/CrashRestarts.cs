@@ -24,6 +24,15 @@ public sealed class CrashRestarts
         return Waits[_restarts.Count - 1];
     }
 
+    internal IReadOnlyList<DateTime> Times => _restarts;
+
+    /// <summary>Goes on from what another BDS Manager counted.</summary>
+    internal void Continue(IEnumerable<DateTime> times)
+    {
+        _restarts.Clear();
+        _restarts.AddRange(times);
+    }
+
     /// <summary>Starts counting again: the user started the server, or another instance was opened.</summary>
     public void Reset() => _restarts.Clear();
 }

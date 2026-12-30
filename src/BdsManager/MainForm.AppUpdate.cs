@@ -303,7 +303,7 @@ public sealed partial class MainForm
                 Log("The update of BDS Manager was postponed.");
                 return;
             }
-            if (RunningRuns is { Count: > 0 } running)
+            if (!RunsAsService && RunningRuns is { Count: > 0 } running) // in the service they go on running
             {
                 stopped = running;
                 _main.StartAfterUpdate = [.. running.Select(r => r.Instance!.Name)]; // before they stop: also right if this is cut off
@@ -324,7 +324,9 @@ public sealed partial class MainForm
             }
             List<string> arguments = [AppUpdate.UpdatedArgument];
             if (stopped.Count > 0) arguments.Add(AppUpdate.StartServerArgument);
-            if (!Visible) arguments.Add("--minimized");
+            if (ServiceLink.Headless) arguments.Add(ServiceStart.HeadlessArgument);
+            else if (!Visible) arguments.Add("--minimized");
+            if (RunsAsService) _serviceBye = ServiceMessage.ByeUpdating; // so the service doesn't start this version again meanwhile
             Log($"Closing so version {release.Text} can take over…");
             await Task.Run(() => AppUpdate.StartReplacing(exe, arguments)); // a virus scanner can hold this up for a while
             _exiting = true;
@@ -376,7 +378,7 @@ public sealed partial class MainForm
             Heading = T($"Update BDS Manager to version {release.Text}?"),
             Text = T($"You have version {AppUpdate.Current}. BDS Manager downloads the new version from GitHub " +
                      $"({SystemSummary.FormatBytes(release.Size)}), replaces {Path.GetFileName(exe)} and restarts.\n\n") +
-                   (RunningRuns.Count > 0 ? T("The Bedrock server is stopped safely first and started again afterwards. ") : "") +
+                   (RunsAsService ? T("The servers go on running in the service meanwhile. ") : RunningRuns.Count > 0 ? T("The Bedrock server is stopped safely first and started again afterwards. ") : "") +
                    T("Your settings, worlds and backups are kept."),
             Icon = TaskDialogIcon.Information,
             Buttons = { update, new TaskDialogButton(T("Not Now")) },

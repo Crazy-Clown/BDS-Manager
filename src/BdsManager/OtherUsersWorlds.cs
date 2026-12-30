@@ -141,6 +141,7 @@ public sealed class OtherUsersWorlds : IAsyncDisposable
     /// <summary>Asks Windows for permission and looks for the worlds. Null if permission was refused.</summary>
     public static async Task<OtherUsersWorlds?> StartAsync()
     {
+        if (ServiceLink.Headless) return null; // nobody is there to give permission
         var name = $"bds-manager-{Guid.NewGuid():N}";
         var pipe = new NamedPipeServerStream(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
         Process? process = null;

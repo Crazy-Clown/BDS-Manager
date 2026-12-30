@@ -40,6 +40,7 @@ public sealed partial class MainForm
         grid.Controls.Add(Row(_dailyRestartBox, _restartTimeBox));
         grid.Controls.Add(Row(playersLabel, _restartPlayersBox));
         grid.Controls.Add(Row(_windowsStartBox));
+        foreach (var row in ServiceRows()) grid.Controls.Add(row);
 
         ShowKeepRunning();
         _launchStartBox.CheckedChanged += (_, _) => SetStartOnLaunch(_launchStartBox.Checked);
@@ -179,11 +180,11 @@ public sealed partial class MainForm
 
     private void SetWindowsStart(bool on)
     {
-        if (_showingInstance) return;
+        if (_showingInstance || ServiceLink.Headless) return; // the account of the service never signs in
         try
         {
             _windowsStart.Set(on);
-            Log(on ? "BDS Manager starts in the notification area when you sign in to Windows, and starts the servers with Auto start."
+            Log(on ? RunsAsService ? "BDS Manager's icon is there when you sign in to Windows. The service starts the servers." : "BDS Manager starts in the notification area when you sign in to Windows, and starts the servers with Auto start."
                 : "BDS Manager no longer starts with Windows.");
         }
         catch (Exception ex) when (IsRegistryProblem(ex))
@@ -196,6 +197,7 @@ public sealed partial class MainForm
 
     private void FollowMoveForWindowsStart()
     {
+        if (ServiceLink.Headless) return;
         try
         {
             if (!_windowsStart.FollowMove()) return;
@@ -212,6 +214,7 @@ public sealed partial class MainForm
     /// <summary>The server stopped without being asked to: plans starting it again, if that is on.</summary>
     private void ServerCrashed(int exitCode)
     {
+        if (_serviceStopping) return;
         Log($"The server stopped unexpectedly (exit code {exitCode}).");
         _appLog.Error($"Server stopped unexpectedly (exit code {exitCode})");
         var restart = _settings.RestartAfterCrash && !_exiting ? _crashRestarts.Next(DateTime.Now) : null;

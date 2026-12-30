@@ -7,13 +7,47 @@ namespace BdsManager;
 /// <summary>A bedrock_server.exe process that BDS Manager did not start itself.</summary>
 public sealed record ExternalServer(Process Process, bool LocationKnown);
 
-/// <summary>Runs bedrock_server.exe with its console redirected, so it can be stopped cleanly with "stop".</summary>
+/// <summary>
+/// Runs bedrock_server.exe with its console redirected, so it can be stopped cleanly with "stop". When BDS Manager runs as a
+/// Windows service, the service runs the server, and this follows it over the connection to the service.
+/// </summary>
 public sealed class ServerController : IServerConsole, IDisposable
 {
     private Process? _process;
+    private readonly ServiceLink? _link;
+    private Hosted? _hosted;
+
+    public ServerController() : this(ServiceLink.Current) { }
+
+    internal ServerController(ServiceLink? link) => _link = link;
+
+    /// <summary>One run of the server in the service.</summary>
+    private sealed class Hosted(ServerController of, string folder) : ServiceLink.IServer
+    {
+        public string Folder => folder;
+        public int ProcessId;
+        public DateTime StartedAt;
+        public volatile bool Running = true;
+        public readonly TaskCompletionSource Ended = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public void OnLine(ServiceLine line) { if (of._hosted == this) of.OnLine(line.Text, line.Number); }
+
+        public void OnExited(int code, bool stopping)
+        {
+            if (!Running) return;
+            if (stopping) of._run.Stopping = true;
+            Running = false;
+            if (!of._run.Stopping) of.Crashed?.Invoke(code);
+            of.Exited?.Invoke(code);
+            Ended.TrySetResult();
+        }
+    }
 
     /// <summary>Raised on a background thread for every line the server prints.</summary>
     public event Action<string>? OutputReceived;
+
+    /// <summary>The same with the number of the line: 1 is the first since the server was started. 0 when BDS Manager runs it itself.</summary>
+    internal event Action<string, long>? NumberedOutput;
 
     /// <summary>Raised on a background thread, before <see cref="Exited"/>, when the server exits without having been told to stop.</summary>
     public event Action<int>? Crashed;
@@ -21,9 +55,24 @@ public sealed class ServerController : IServerConsole, IDisposable
     /// <summary>Raised on a background thread when the server exits.</summary>
     public event Action<int>? Exited;
 
-    public bool IsRunning => _process is { HasExited: false };
+    public bool IsRunning => _hosted is { } hosted ? hosted.Running : _process is { HasExited: false };
 
-    public int? ProcessId => IsRunning ? _process!.Id : null;
+    public int? ProcessId => !IsRunning ? null : _hosted?.ProcessId ?? _process!.Id;
+
+    /// <summary>The folder by which the service knows the server; null when it doesn't run it.</summary>
+    internal string? HostedFolder => _hosted?.Folder;
+
+    /// <summary>The number of the last line BDS Manager has dealt with, and whether it has dealt with the end of the server too.</summary>
+    internal long Handled { get; set; }
+    internal bool EndDealtWith { get; set; }
+
+    /// <summary>The service doesn't have to keep the ended server any more.</summary>
+    internal void ForgetHosted()
+    {
+        if (_hosted is not { Running: false } hosted) return;
+        _link!.Forget(hosted.Folder);
+        _hosted = null;
+    }
 
     /// <summary>True once the running server has printed "Server started"; false while it is still starting up.</summary>
     public bool HasStarted { get; private set; }
@@ -44,6 +93,7 @@ public sealed class ServerController : IServerConsole, IDisposable
     {
         get
         {
+            if (_hosted is { } hosted) return hosted.Running ? hosted.StartedAt : null;
             try { return IsRunning ? _process!.StartTime : null; }
             catch (InvalidOperationException) { return null; } // exited meanwhile
         }
@@ -52,6 +102,11 @@ public sealed class ServerController : IServerConsole, IDisposable
     public void Start(string serverDirectory)
     {
         if (IsRunning) throw new InvalidOperationException(T("The server is already running."));
+        if (_link is { } link)
+        {
+            StartHosted(link, serverDirectory);
+            return;
+        }
 
         var psi = new ProcessStartInfo(Path.Combine(serverDirectory, ServerInstaller.ServerExe))
         {
@@ -87,11 +142,47 @@ public sealed class ServerController : IServerConsole, IDisposable
         _process = process;
     }
 
-    private void OnLine(string line)
+    private void StartHosted(ServiceLink link, string serverDirectory)
+    {
+        var hosted = new Hosted(this, serverDirectory);
+        var (process, started) = link.Start(serverDirectory, hosted);
+        (hosted.ProcessId, hosted.StartedAt) = (process, started);
+        HasStarted = false;
+        QuitCorrectly = false;
+        _run = new Run();
+        Handled = 0;
+        EndDealtWith = false;
+        _hosted = hosted;
+        link.Follow(serverDirectory, hosted);
+    }
+
+    /// <summary>
+    /// Follows a server the service runs already. What it printed comes first: the lines another BDS Manager has dealt with go
+    /// to <paramref name="before"/>, the others are raised as if they were printed now. So is its end, if it has ended.
+    /// </summary>
+    internal void Adopt(ServiceServer server, bool endDealtWith, Action<string> before)
+    {
+        if (_link is not { } link) throw new InvalidOperationException("There is no service.");
+        var hosted = new Hosted(this, server.Folder) { ProcessId = server.ProcessId, StartedAt = server.StartedAt, Running = server.ExitCode == null || !endDealtWith };
+        _run = new Run { Stopping = server.Stopping };
+        _hosted = hosted;
+        (HasStarted, QuitCorrectly) = (server.HasStarted, server.QuitCorrectly);
+        (Handled, EndDealtWith) = (server.Handled, endDealtWith);
+        foreach (var line in server.Lines)
+        {
+            if (line.Number <= server.Handled) before(line.Text);
+            else OnLine(line.Text, line.Number);
+        }
+        if (server.ExitCode is not { } code) link.Follow(server.Folder, hosted);
+        else if (!endDealtWith) hosted.OnExited(code, server.Stopping);
+    }
+
+    private void OnLine(string line, long number = 0)
     {
         if (!HasStarted && line.Contains("Server started", StringComparison.OrdinalIgnoreCase)) HasStarted = true;
         if (line.Contains("Quit correctly", StringComparison.OrdinalIgnoreCase)) QuitCorrectly = true;
         OutputReceived?.Invoke(line);
+        NumberedOutput?.Invoke(line, number);
     }
 
     /// <summary>
@@ -111,6 +202,7 @@ public sealed class ServerController : IServerConsole, IDisposable
     {
         if (!IsRunning) return false;
         if (command.Trim().TrimStart('/').Equals("stop", StringComparison.OrdinalIgnoreCase)) _run.Stopping = true;
+        if (_hosted is { } hosted) return _link!.Send(hosted.Folder, command);
         _process!.StandardInput.WriteLine(command);
         _process.StandardInput.Flush();
         return true;
@@ -121,6 +213,7 @@ public sealed class ServerController : IServerConsole, IDisposable
     {
         if (!IsRunning) return true;
         SendCommand("stop");
+        if (_hosted is { } hosted) return await Task.WhenAny(hosted.Ended.Task, Task.Delay(timeout)).ConfigureAwait(false) == hosted.Ended.Task;
         return await WaitForExitAsync(_process!, timeout).ConfigureAwait(false);
     }
 
@@ -128,6 +221,12 @@ public sealed class ServerController : IServerConsole, IDisposable
     {
         if (!IsRunning) return;
         _run.Stopping = true;
+        if (_hosted is { } hosted)
+        {
+            _link!.Kill(hosted.Folder);
+            hosted.Ended.Task.Wait(TimeSpan.FromSeconds(5)); // so it isn't running any more for whoever asked
+            return;
+        }
         _process!.Kill(entireProcessTree: true);
     }
 
@@ -156,7 +255,7 @@ public sealed class ServerController : IServerConsole, IDisposable
         var found = new List<ExternalServer>();
         foreach (var p in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(ServerInstaller.ServerExe)))
         {
-            if (p.Id == ProcessId) { p.Dispose(); continue; }
+            if (p.Id == ProcessId || _link?.Runs(p.Id) == true) { p.Dispose(); continue; }
             string? path;
             try { path = p.MainModule?.FileName; }
             catch (Exception ex) when (ex is Win32Exception or InvalidOperationException) { path = null; }

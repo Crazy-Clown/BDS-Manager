@@ -53,10 +53,11 @@ builder.WebHost.ConfigureKestrel(kestrel =>
 });
 
 // The keys that sign the session cookies are kept, so "Remember this device" outlasts a restart. On Windows they are
-// encrypted for this Windows user.
+// encrypted for this Windows user, or for this PC when BDS Manager runs as a service: then it is another user by turns, and
+// the folder is closed to everyone else.
 var keys = builder.Services.AddDataProtection().SetApplicationName("BDS Manager Web UI")
     .PersistKeysToFileSystem(new DirectoryInfo(Path.Combine(folder, "keys")));
-if (OperatingSystem.IsWindows()) keys.ProtectKeysWithDpapi();
+if (OperatingSystem.IsWindows()) keys.ProtectKeysWithDpapi(protectToLocalMachine: options.MachineKeys);
 SignIn.AddServices(builder.Services, folder);
 // The channel to BDS Manager: requests go out on standard output, as "bdsm …" lines between the log lines.
 builder.Services.AddSingleton(services => new Bridge(Console.Out, services.GetRequiredService<ILogger<Bridge>>()));

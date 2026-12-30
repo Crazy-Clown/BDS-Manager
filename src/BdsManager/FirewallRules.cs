@@ -145,6 +145,7 @@ public static class FirewallRules
     /// <summary>Runs a script that changes the firewall, with the UAC prompt unless BDS Manager runs as administrator.</summary>
     private static async Task<FirewallResult> RunElevatedAsync(Func<string, string> buildScript)
     {
+        if (ServiceLink.Headless && !IsAdministrator()) return new FirewallResult(FirewallOutcome.Cancelled); // nobody is there to give permission
         var errorFile = Path.Combine(Path.GetTempPath(), $"bds-manager-firewall-{Guid.NewGuid():N}.txt");
         var script = buildScript(errorFile);
         var arguments = "-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -EncodedCommand " +
