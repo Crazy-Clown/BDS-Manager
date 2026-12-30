@@ -12,6 +12,7 @@ internal static class ServiceStart
     public const string RestartArgument = "--restart-service"; // the service is stopped and started first
     public const string WaitArgument = "--wait-service"; // the service ended by an error: Windows starts it again
     public const string StoppedArgument = "--service-stopped"; // someone stopped the service: it is not started without being asked
+    public const string OpeningArgument = "--opening"; // the service was set up: the window with its steps goes on, at this place
     public const string AfterArgument = "--after"; // the BDS Manager with this process id closes first
 
     /// <summary>Exit code of a BDS Manager without a window that can't use the folders.</summary>
@@ -76,6 +77,7 @@ internal static class ServiceStart
             if (installed && problem == null) problem = StartIfStopped();
             if (problem != null)
             {
+                StoppingWindow.EndOpening(); // not beside a question
                 switch (AskAboutStopped(problem))
                 {
                     case StoppedAnswer.Again: problem = StartWithPermission(); continue;
@@ -88,6 +90,7 @@ internal static class ServiceStart
             Working(T("Opening BDS Manager"), T("The BDS Manager in the background finishes what it is doing. The servers go on running."),
                 () => answer = ServiceLink.ConnectAsync(ServiceSetup.Name, headless: false, takeOver, installed ? ServiceSetup.Status().ProcessId : null).GetAwaiter().GetResult());
             takeOver = false;
+            if (answer?.Link == null) StoppingWindow.EndOpening();
             switch (answer)
             {
                 case { Link: { } link }:

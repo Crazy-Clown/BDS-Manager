@@ -1,7 +1,7 @@
 namespace BdsManager;
 
 /// <summary>
-/// The progress bar of the New Instance and Delete Instance windows, for all steps together: "Step 2 of 6: Install the
+/// The progress bar of the New Instance and Delete Instance windows, and of setting up the service, for all steps together: "Step 2 of 6: Install the
 /// server", the percentage, and the bar. A light runs over the bar while something goes on. At the end it stays, full, or
 /// red where it stopped.
 /// </summary>
@@ -27,6 +27,10 @@ internal sealed class SetupProgress : Control
             Invalidate();
         };
     }
+
+    /// <summary>A font of its own, for a window on another thread: a font can't be used by two at once.</summary>
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public Font? OwnFont { get; init; }
 
     /// <summary>How much of all steps is done, in percent.</summary>
     public int Percent => (int)Math.Round(_done * 100 / _steps);
@@ -85,8 +89,9 @@ internal sealed class SetupProgress : Control
         const TextFormatFlags line = TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix;
         Ore.Fill(g, BackColor, ClientRectangle);
         var skin = _failed ? Ore.RedSkin : Ore.GreenSkin;
-        Ore.DrawText(g, _text, Ore.BodyBold, new Rectangle(0, 0, Width - U(70), U(24)), Ore.Text, line | TextFormatFlags.Left);
-        Ore.DrawText(g, $"{Percent}%", Ore.BodyBold, new Rectangle(Width - U(70), 0, U(70), U(24)), Ore.Text, line | TextFormatFlags.Right);
+        var font = OwnFont ?? Ore.BodyBold;
+        Ore.DrawText(g, _text, font, new Rectangle(0, 0, Width - U(70), U(24)), Ore.Text, line | TextFormatFlags.Left);
+        Ore.DrawText(g, $"{Percent}%", font, new Rectangle(Width - U(70), 0, U(70), U(24)), Ore.Text, line | TextFormatFlags.Right);
 
         var t = U(2);
         var bar = new Rectangle(0, U(27), Width, U(24));

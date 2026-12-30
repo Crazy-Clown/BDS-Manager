@@ -152,7 +152,9 @@ public sealed partial class MainForm
         if (_exiting) return;
         if (_givingUpServers)
         {
-            if (_serviceSwitching) _service?.Dispose(); // it is being turned off, and waits until this one has hung up
+            if (!_serviceSwitching) return;
+            _service?.Bye(ServiceMessage.ByeClosing);
+            _service?.Dispose(); // it is being turned off, and waits until this one has hung up
             return;
         }
         _givingUpServers = true;
@@ -276,11 +278,11 @@ public sealed partial class MainForm
         await StopForSwitchAsync(T("Turning the service on"), async () =>
         {
             await PrepareServiceAsync();
-            var problem = await ServiceSetup.TurnOnAsync([.. folders.Except(away)]);
+            var problem = await ServiceSetup.TurnOnAsync([.. folders.Except(away)], step: ShowSwitchStep);
             if (problem == null) return null;
             EncryptSecretsAgain(forService: false);
             return problem;
-        }, T("The service could not be turned on."), "The service is on: BDS Manager starts again and connects to it.");
+        }, T("The service could not be turned on."), "The service is on: BDS Manager starts again and connects to it.", ServiceSwitch.StepsOn(RunningRuns.Count > 0, FirewallRules.IsAdministrator(), RunsAsService, firewall: false));
     }
 
     private static string LockText => LockTextOf(ServiceSetup.AppFolder);
@@ -337,10 +339,10 @@ public sealed partial class MainForm
             {
                 await StopForSwitchAsync(T("Turning the service off"), async () =>
                 {
-                    var problem = await ServiceSetup.TurnOffAsync(ServiceSwitch.FoldersOf(_main));
+                    var problem = await ServiceSetup.TurnOffAsync(ServiceSwitch.FoldersOf(_main), ShowSwitchStep);
                     if (problem == null) EncryptSecretsAgain(forService: false);
                     return problem;
-                }, T("The service could not be turned off."), "The service is off: BDS Manager starts again and runs the servers itself.");
+                }, T("The service could not be turned off."), "The service is off: BDS Manager starts again and runs the servers itself.", ServiceSwitch.StepsOff(RunningRuns.Count > 0, FirewallRules.IsAdministrator(), RunsAsService));
                 return;
             }
             var firewall = await FirewallToRepairAsync();
@@ -348,16 +350,18 @@ public sealed partial class MainForm
             {
                 await PrepareServiceAsync();
                 if (RunsAsService) _givingUpServers = true; // the service is stopped for it, which is no surprise
-                var problem = await ServiceSetup.TurnOnAsync([.. ServiceSwitch.FoldersOf(_main).Where(f => !ServiceSetup.OnNetwork(f))], firewall.Rules);
+                var problem = await ServiceSetup.TurnOnAsync([.. ServiceSwitch.FoldersOf(_main).Where(f => !ServiceSetup.OnNetwork(f))], firewall.Rules, ShowSwitchStep);
                 if (problem != null) { _givingUpServers = false; return problem; }
                 if (ServiceSetup.FirewallProblem is { } rules)
                 {
+                    EndSwitchWindow(); // not over the message
                     Log($"The service is repaired, but the Windows Firewall rules could not be set: {rules}");
                     Error(T($"The service is repaired, but the Windows Firewall rules could not be set. You can set them on the Network Settings page.\n\n{rules}"));
                 }
                 else foreach (var done in firewall.Done) done();
                 return null;
-            }, T("The service could not be repaired."), "The service is repaired: BDS Manager starts again and connects to it.", atStart ? ServersOfTheService() : null);
+            }, T("The service could not be repaired."), "The service is repaired: BDS Manager starts again and connects to it.",
+                ServiceSwitch.StepsOn(RunningRuns.Count > 0, FirewallRules.IsAdministrator(), RunsAsService, firewall.Rules.Any), atStart ? ServersOfTheService() : null);
         }
         finally
         {
@@ -422,12 +426,34 @@ public sealed partial class MainForm
         {
             EncryptSecretsAgain(forService: false);
             _givingUpServers = true; // the service stops now, which is no surprise
-            var problem = await ServiceSetup.TurnOffAsync(ServiceSwitch.FoldersOf(_main));
+            var problem = await ServiceSetup.TurnOffAsync(ServiceSwitch.FoldersOf(_main), ShowSwitchStep);
             if (problem == null) return null;
             _givingUpServers = false;
             EncryptSecretsAgain(forService: true);
             return problem;
-        }, T("The service could not be turned off."), "The service is off: BDS Manager starts again and runs the servers itself.");
+        }, T("The service could not be turned off."), "The service is off: BDS Manager starts again and runs the servers itself.", ServiceSwitch.StepsOff(RunningRuns.Count > 0, FirewallRules.IsAdministrator(), RunsAsService));
+    }
+
+    private IReadOnlyList<ServiceStep> _switchSteps = [];
+
+    /// <summary>The window that shows how far it is, over the one of BDS Manager if that is on the screen.</summary>
+    private void OpenSwitchWindow(string title, IReadOnlyList<ServiceStep> steps)
+    {
+        _switchSteps = steps;
+        if (_stoppingWindow != null || !Visible || WindowState == FormWindowState.Minimized || IsDisposed) return;
+        _stoppingWindow = new StoppingWindow(this, _appIcon, title, T("This can take a minute. BDS Manager closes and opens again by itself."), steps.Count);
+        _stoppingWindow.Open();
+    }
+
+    private void ShowSwitchStep(ServiceStep step)
+    {
+        for (var i = 0; i < _switchSteps.Count; i++) if (_switchSteps[i] == step) _stoppingWindow?.Step(i, ServiceSwitch.TextOf(step));
+    }
+
+    private void EndSwitchWindow()
+    {
+        _stoppingWindow?.Done();
+        _stoppingWindow = null;
     }
 
     private void EncryptSecretsAgain(bool forService)
@@ -438,8 +464,9 @@ public sealed partial class MainForm
 
     /// <summary>Stops the servers, makes the change, and starts BDS Manager again, which starts the servers that ran.</summary>
     /// <param name="change">What went wrong, "" if permission was refused, or null.</param>
+    /// <param name="steps">What is done, for the window that shows how far it is.</param>
     /// <param name="start">Servers to start afterwards, although they don't run now.</param>
-    private async Task StopForSwitchAsync(string action, Func<Task<string?>> change, string failed, string done, List<string>? start = null)
+    private async Task StopForSwitchAsync(string action, Func<Task<string?>> change, string failed, string done, IReadOnlyList<ServiceStep> steps, List<string>? start = null)
     {
         var running = RunningRuns;
         var here = Here;
@@ -448,19 +475,22 @@ public sealed partial class MainForm
         {
             _main.StartAfterUpdate = [.. running.Select(r => r.Instance!.Name)]; // before they stop: also right if this is cut off
             SaveSettings();
-            if (!await StopAllAsync(action))
+            if (!await StopAllAsync(action, begins: () => { OpenSwitchWindow(action, steps); ShowSwitchStep(ServiceStep.Servers); }))
             {
                 _main.StartAfterUpdate = [];
                 SaveSettings();
                 return;
             }
         }
+        OpenSwitchWindow(action, steps); // unless the servers were stopped in it
         For(here, () => SetBusy(true, action));
         try { problem = await change(); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or System.Security.Cryptography.CryptographicException) { problem = ex.Message; }
         For(here, () => SetBusy(false));
+        if (problem != null) EndSwitchWindow();
         if (problem == null)
         {
+            ShowSwitchStep(ServiceStep.Open);
             Log(done);
             if (start is { Count: > 0 })
             {
@@ -472,6 +502,7 @@ public sealed partial class MainForm
             List<string> arguments = [];
             if (running.Count > 0) arguments.Add(AppUpdate.StartServerArgument);
             if (!Visible) arguments.Add("--minimized");
+            else if (_stoppingWindow != null) arguments.AddRange([ServiceStart.OpeningArgument, StoppingWindow.Place(this, steps.Count)]);
             ServiceStart.StartAgain(arguments);
             CloseLeaving();
             return;

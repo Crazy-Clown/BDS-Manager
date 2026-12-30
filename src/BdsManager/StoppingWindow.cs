@@ -106,7 +106,9 @@ internal sealed class WaveDots : Control
 /// </summary>
 internal sealed class StoppingWindow : IDisposable
 {
-    private readonly Form _over;
+    private readonly Form? _over;
+    private readonly Point _centre; // without a window to be over
+    private readonly int _steps;
     private readonly Icon _icon;
     private readonly string _title, _heading, _note;
     private readonly string? _button;
@@ -128,11 +130,49 @@ internal sealed class StoppingWindow : IDisposable
     public StoppingWindow(Form over, Icon icon, string title, string heading, string note, string? button = null) =>
         (_over, _icon, _title, _heading, _note, _button) = (over, icon, title, heading, note, button);
 
+    /// <summary>The same with a progress bar for a number of steps in place of the dots. See <see cref="Step"/>.</summary>
+    public StoppingWindow(Form over, Icon icon, string title, string note, int steps) : this(over, icon, title, title, note) => _steps = steps;
+
+    private StoppingWindow(Point centre, Icon icon, string title, string note, int steps) =>
+        (_centre, _icon, _title, _heading, _note, _steps) = (centre, icon, title, title, note, steps);
+
+    /// <summary>While BDS Manager opens again after the last step: on the screen until its window is.</summary>
+    public static StoppingWindow? Opening { get; private set; }
+
+    /// <summary>Goes on where the window with the steps was, which has closed with the BDS Manager before this one.</summary>
+    /// <param name="place">From <see cref="Place"/>. Nothing is shown if it can't be read.</param>
+    public static void ShowOpening(string? place, string title, string note, string step)
+    {
+        if (Opening != null || place?.Split(',') is not [var x, var y, var steps] || !int.TryParse(x, out var left) || !int.TryParse(y, out var top)
+            || !int.TryParse(steps, out var count) || count is < 1 or > 20) return;
+        var icon = Environment.ProcessPath is { } exe ? Icon.ExtractAssociatedIcon(exe) : null;
+        Opening = new StoppingWindow(new Point(left, top), icon ?? SystemIcons.Application, title, note, count);
+        Opening.Open();
+        Opening.Step(count - 1, step);
+    }
+
+    public static void EndOpening()
+    {
+        Opening?.Done();
+        Opening = null;
+    }
+
+    /// <summary>For <see cref="ShowOpening"/>: where the middle of the window is, and how many steps there are.</summary>
+    public static string Place(Form over, int steps) => $"{over.Left + over.Width / 2},{over.Top + over.Height / 2},{steps}";
+
+    /// <summary>It has steps, and stays on the screen until BDS Manager has closed.</summary>
+    public bool HasSteps => _steps > 0;
+
+    /// <summary>A step begins.</summary>
+    /// <param name="step">Its number, from 0.</param>
+    public void Step(int step, string text) => OnItsThread(popup => popup.Bar?.Begin(step, text));
+
     /// <summary>For tests: 0 keeps the pop-up off the screen while it works as usual.</summary>
     internal double Opacity { get; init; } = 1;
 
     /// <summary>How often its dots have been drawn, and its window: for tests.</summary>
-    internal int DotsPainted => _popup?.Dots.Painted ?? 0;
+    internal int DotsPainted => _popup?.Dots?.Painted ?? 0;
+    internal string? BarText => _popup?.Bar?.AccessibleName;
     internal IntPtr PopupHandle { get; private set; }
 
     /// <summary>It is on the screen.</summary>
@@ -142,14 +182,14 @@ internal sealed class StoppingWindow : IDisposable
     public void Open()
     {
         if (_popup != null || _ended) return;
-        _overHandle = _over.Handle;
-        EnableWindow(_overHandle, false);
+        if (_over != null) EnableWindow(_overHandle = _over.Handle, false);
         // What the pop-up needs from the main window is read here, on its own thread.
-        var (bounds, work, heading, body) = (_over.Bounds, Screen.FromControl(_over).WorkingArea, (Font)Ore.Heading.Clone(), (Font)Ore.Body.Clone());
+        var (bounds, work) = _over != null ? (_over.Bounds, Screen.FromControl(_over).WorkingArea) : (new Rectangle(_centre, Size.Empty), Screen.FromPoint(_centre).WorkingArea);
+        var (heading, body, bold) = ((Font)Ore.Heading.Clone(), (Font)Ore.Body.Clone(), (Font)Ore.BodyBold.Clone());
         var drawn = new ManualResetEventSlim();
         var thread = new Thread(() =>
         {
-            using var popup = new Popup(_overHandle, bounds, work, _icon, _title, _heading, _note, _button, heading, body) { Opacity = Opacity };
+            using var popup = new Popup(_overHandle, bounds, work, _icon, _title, _heading, _note, _button, _steps, heading, body, bold) { Opacity = Opacity };
             popup.Shown += (_, _) => { popup.Update(); PopupHandle = popup.Handle; drawn.Set(); };
             popup.ButtonPressed += () => { if (_main != null) _main.Post(_ => ButtonPressed?.Invoke(), null); else ButtonPressed?.Invoke(); };
             _popup = popup;
@@ -157,6 +197,7 @@ internal sealed class StoppingWindow : IDisposable
             drawn.Set(); // closed before it was shown
             heading.Dispose();
             body.Dispose();
+            bold.Dispose();
         }) { IsBackground = true, Name = "Moving dots" };
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
@@ -171,7 +212,7 @@ internal sealed class StoppingWindow : IDisposable
     {
         if (_ended) return;
         _ended = true;
-        if (_overHandle != IntPtr.Zero && !_over.IsDisposed && _over.IsHandleCreated) EnableWindow(_overHandle, true);
+        if (_overHandle != IntPtr.Zero && _over is { IsDisposed: false } && _over.IsHandleCreated) EnableWindow(_overHandle, true);
         OnItsThread(popup => popup.End());
     }
 
@@ -194,14 +235,15 @@ internal sealed class StoppingWindow : IDisposable
         [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")]
         private static extern IntPtr SetWindowLongPtr(IntPtr window, int index, IntPtr value);
 
-        public WaveDots Dots { get; private set; } = null!;
+        public WaveDots? Dots { get; }
+        public SetupProgress? Bar { get; }
 
         public event Action? ButtonPressed;
 
         /// <summary>It is on the screen; read from the main window's thread, so it is kept apart from Visible.</summary>
         public volatile bool IsShownNow;
 
-        public Popup(IntPtr owner, Rectangle over, Rectangle work, Icon icon, string title, string heading, string note, string? button, Font headingFont, Font body)
+        public Popup(IntPtr owner, Rectangle over, Rectangle work, Icon icon, string title, string heading, string note, string? button, int steps, Font headingFont, Font body, Font bold)
         {
             (_owner, _over, _work) = (owner, over, work);
             SuspendLayout();
@@ -222,11 +264,16 @@ internal sealed class StoppingWindow : IDisposable
                 Text = heading,
                 AutoSize = true, Anchor = AnchorStyles.None, Font = headingFont, UseMnemonic = false, Margin = new Padding(6, 0, 6, 6),
             });
-            stack.Controls.Add(Dots = new WaveDots { Anchor = AnchorStyles.None, Margin = new Padding(6, 4, 6, 4), AccessibleName = title });
+            if (steps > 0)
+            {
+                stack.Controls.Add(Bar = new SetupProgress { OwnFont = bold, Size = new Size(500, 56), Anchor = AnchorStyles.None, Margin = new Padding(6, 10, 6, 8) });
+                Bar.Start(steps);
+            }
+            else stack.Controls.Add(Dots = new WaveDots { Anchor = AnchorStyles.None, Margin = new Padding(6, 4, 6, 4), AccessibleName = title });
             stack.Controls.Add(new Label
             {
                 Text = note,
-                AutoSize = true, Anchor = AnchorStyles.None, ForeColor = Ore.Muted, UseMnemonic = false, Margin = new Padding(6, 6, 6, 0),
+                AutoSize = true, MaximumSize = new Size(steps > 0 ? 500 : 0, 0), TextAlign = ContentAlignment.MiddleCenter, Anchor = AnchorStyles.None, ForeColor = Ore.Muted, UseMnemonic = false, Margin = new Padding(6, 6, 6, 0),
             });
             if (button != null)
             {
@@ -243,7 +290,7 @@ internal sealed class StoppingWindow : IDisposable
         {
             base.OnHandleCreated(e);
             const int GWLP_HWNDPARENT = -8;
-            SetWindowLongPtr(Handle, GWLP_HWNDPARENT, _owner);
+            if (_owner != IntPtr.Zero) SetWindowLongPtr(Handle, GWLP_HWNDPARENT, _owner);
         }
 
         /// <summary>In the middle of the main window, within the screen.</summary>

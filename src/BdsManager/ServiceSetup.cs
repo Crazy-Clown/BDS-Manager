@@ -23,6 +23,9 @@ internal sealed class ServiceFirewall
     public string? WebProgram { get; set; }
     public int WebPort { get; set; }
 
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool Any => Servers.Count > 0 || WebProgram != null;
+
     /// <summary>Makes them, as administrator. What went wrong, or null.</summary>
     public string? Apply()
     {
@@ -36,6 +39,9 @@ internal sealed class ServiceFirewall
         return problems.Count == 0 ? null : string.Join("\n", problems);
     }
 }
+
+/// <summary>What is done to turn the service on or off or to repair it, for the window that shows how far it is.</summary>
+internal enum ServiceStep { Servers, Permission, Stop, Folders, SetUp, Remove, Firewall, Start, Open }
 
 internal enum ServiceState { Gone, Stopped, Starting, Running, Stopping }
 
@@ -181,22 +187,23 @@ internal static class ServiceSetup
     /// <summary>Puts the service in place, lets its account use the folders, and starts it.</summary>
     /// <returns>What went wrong, "" if permission was refused, or null.</returns>
     /// <param name="firewall">The rules to make anew at the same time, for a repair.</param>
-    public static Task<string?> TurnOnAsync(IReadOnlyList<string> folders, ServiceFirewall? firewall = null)
+    /// <param name="step">Told each step as it begins.</param>
+    public static Task<string?> TurnOnAsync(IReadOnlyList<string> folders, ServiceFirewall? firewall = null, Action<ServiceStep>? step = null)
     {
         using var self = WindowsIdentity.GetCurrent();
-        return RunElevatedAsync([On, self.User!.Value, JsonSerializer.Serialize(firewall ?? new ServiceFirewall()), .. folders]);
+        return RunElevatedAsync([On, self.User!.Value, JsonSerializer.Serialize(firewall ?? new ServiceFirewall()), .. folders], step);
     }
 
     /// <summary>After <see cref="TurnOnAsync"/>: why the firewall rules could not be made, while the rest was done. Null if they were.</summary>
     public static string? FirewallProblem { get; private set; }
 
-    public static Task<string?> TurnOffAsync(IReadOnlyList<string> folders) => RunElevatedAsync([Off, .. folders]);
+    public static Task<string?> TurnOffAsync(IReadOnlyList<string> folders, Action<ServiceStep>? step = null) => RunElevatedAsync([Off, .. folders], step);
     public static Task<string?> StartElevatedAsync() => RunElevatedAsync([StartIt]);
 
     /// <summary>Lets the account of the service use more folders.</summary>
     public static Task<string?> AllowAsync(IReadOnlyList<string> folders) => RunElevatedAsync([Allow, .. folders]);
 
-    private static async Task<string?> RunElevatedAsync(IReadOnlyList<string> arguments)
+    private static async Task<string?> RunElevatedAsync(IReadOnlyList<string> arguments, Action<ServiceStep>? step = null)
     {
         FirewallProblem = null;
         if (ServiceLink.Headless) return "";
@@ -206,9 +213,14 @@ internal static class ServiceSetup
         foreach (var argument in arguments.Prepend(answer).Prepend(Argument)) start.ArgumentList.Add(argument);
         try
         {
+            step?.Invoke(ServiceStep.Permission);
             using var process = await Task.Run(() => Process.Start(start));
             if (process == null) return T("The change could not be started.");
-            await process.WaitForExitAsync();
+            var ended = process.WaitForExitAsync();
+            ServiceStep? shown = null;
+            while (step != null && await Task.WhenAny(ended, Task.Delay(150)) != ended)
+                if (StepIn(answer) is { } now && now != shown) step((shown = now).Value);
+            await ended;
             if (process.ExitCode == 0) return null;
             if (process.ExitCode == DoneWithoutFirewall)
             {
@@ -221,9 +233,30 @@ internal static class ServiceSetup
         catch (Exception ex) when (ex is Win32Exception or IOException or UnauthorizedAccessException) { return ex.Message; }
         finally
         {
-            try { File.Delete(answer); }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            foreach (var file in new[] { answer, StepFile(answer) })
+                try { File.Delete(file); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         }
+    }
+
+    private static string StepFile(string answer) => answer + ".step";
+
+    /// <summary>The part that runs as administrator says what it does now. That may fail: it is only for showing.</summary>
+    internal static void NoteStep(string answer, ServiceStep step)
+    {
+        try { File.WriteAllText(StepFile(answer), step.ToString()); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+    }
+
+    internal static ServiceStep? StepIn(string answer)
+    {
+        try
+        {
+            using var file = new FileStream(StepFile(answer), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete); // it is written meanwhile
+            using var reader = new StreamReader(file);
+            return Enum.TryParse<ServiceStep>(reader.ReadToEnd(), out var step) && Enum.IsDefined(step) ? step : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
     }
 
     /// <summary>The part that runs as administrator: args are <see cref="Argument"/>, the file for what goes wrong, what to do, and its values.</summary>
@@ -233,26 +266,36 @@ internal static class ServiceSetup
         {
             if (args.Length < 3) return 2;
             var rest = args[3..];
+            void Step(ServiceStep step) => NoteStep(args[1], step);
             switch (args[2])
             {
                 case On when rest.Length > 1:
                     var (user, folders) = (new SecurityIdentifier(rest[0]), rest[2..]);
+                    Step(ServiceStep.Stop);
                     if (Status().State is not (ServiceState.Gone or ServiceState.Stopped) && Stop(TimeSpan.FromMinutes(4)) is { } running) throw new InvalidOperationException(running); // a repair
                     // The folders first: a service that can't write to them would only fail.
+                    Step(ServiceStep.Folders);
                     FolderLock.Lock(AppFolder, user, LockFile);
                     LetUse(folders, ServiceNames.Sid(Name));
                     RemoveMoved(folders);
+                    Step(ServiceStep.SetUp);
                     Install(user);
                     File.WriteAllText(NameFile, Name);
+                    Step(ServiceStep.Firewall);
                     var firewall = JsonSerializer.Deserialize<ServiceFirewall>(rest[1])!.Apply();
+                    Step(ServiceStep.Start);
                     if (Start() is { } problem) throw new InvalidOperationException(problem);
                     if (!WaitFor(ServiceState.Running, TimeSpan.FromSeconds(60))) throw new InvalidOperationException(T("The service didn't start in time."));
                     if (firewall == null) break;
                     File.WriteAllText(args[1], firewall);
                     return DoneWithoutFirewall;
                 case Off:
+                    Step(ServiceStep.Stop);
                     RemoveMoved(rest);
+                    if (Status().State is not (ServiceState.Gone or ServiceState.Stopped) && Stop(TimeSpan.FromMinutes(4)) is { } busy) throw new InvalidOperationException(busy);
+                    Step(ServiceStep.Remove);
                     Remove();
+                    Step(ServiceStep.Folders);
                     LetUse(rest, ServiceNames.Sid(Name), allow: false);
                     FolderLock.Unlock(AppFolder, LockFile);
                     break;

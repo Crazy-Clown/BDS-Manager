@@ -69,6 +69,8 @@ internal static class Program
         // Without a window an error would open a message nobody can answer, and everything would stand still behind it.
         if (ServiceLink.Headless) Application.ThreadException += (_, e) => ServiceStart.NoteError(e.Exception);
         var startMinimized = ServiceLink.Headless || args.Has("--minimized");
+        if (!startMinimized && Array.IndexOf(args, ServiceStart.OpeningArgument) is >= 0 and var at && at + 1 < args.Length)
+            StoppingWindow.ShowOpening(args[at + 1], T("Opening BDS Manager"), T("Its window opens in a moment."), ServiceSwitch.TextOf(ServiceStep.Open));
         if (!ServiceStart.Connect(args)) return; // before anything is read or changed: until then another one may be at work
         if (Environment.ProcessPath is { } exe) _ = Task.Run(() => AppUpdate.CleanUpAsync(exe, justUpdated: args.Contains(AppUpdate.UpdatedArgument)));
         StayInOwnFolder();

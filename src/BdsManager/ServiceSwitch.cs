@@ -3,6 +3,32 @@ namespace BdsManager;
 /// <summary>What changes in the settings and folders when BDS Manager starts or stops running as a Windows service.</summary>
 internal static class ServiceSwitch
 {
+    /// <summary>What is done to turn the service on, or to repair it, in this order.</summary>
+    /// <param name="administrator">Windows doesn't ask for permission.</param>
+    /// <param name="running">The service runs now.</param>
+    public static List<ServiceStep> StepsOn(bool servers, bool administrator, bool running, bool firewall) =>
+        Those((ServiceStep.Servers, servers), (ServiceStep.Permission, !administrator), (ServiceStep.Stop, running), (ServiceStep.Folders, true),
+            (ServiceStep.SetUp, true), (ServiceStep.Firewall, firewall), (ServiceStep.Start, true), (ServiceStep.Open, true));
+
+    public static List<ServiceStep> StepsOff(bool servers, bool administrator, bool running) =>
+        Those((ServiceStep.Servers, servers), (ServiceStep.Permission, !administrator), (ServiceStep.Stop, running), (ServiceStep.Remove, true),
+            (ServiceStep.Folders, true), (ServiceStep.Open, true));
+
+    private static List<ServiceStep> Those(params (ServiceStep Step, bool Done)[] steps) => [.. steps.Where(s => s.Done).Select(s => s.Step)];
+
+    public static string TextOf(ServiceStep step) => step switch
+    {
+        ServiceStep.Servers => T("Stopping the servers safely"),
+        ServiceStep.Permission => T("Waiting for permission from Windows"),
+        ServiceStep.Stop => T("Stopping the service"),
+        ServiceStep.Folders => T("Setting the access to the folders"),
+        ServiceStep.SetUp => T("Setting up the service"),
+        ServiceStep.Remove => T("Removing the service"),
+        ServiceStep.Firewall => T("Setting the Windows Firewall rules"),
+        ServiceStep.Start => T("Starting the service"),
+        _ => T("Opening BDS Manager again"),
+    };
+
     /// <summary>The folders the service has to be able to change: BDS Manager's own, those of the servers, and those for backups.</summary>
     public static List<string> FoldersOf(AppSettings settings)
     {

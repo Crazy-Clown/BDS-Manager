@@ -575,6 +575,12 @@ public sealed partial class MainForm : OreForm
         base.OnShown(e);
         NoteStartup("the window is on screen");
         WatchStartup();
+        if (StoppingWindow.Opening != null)
+        {
+            Update(); // drawn before the other one goes
+            Activate();
+            StoppingWindow.EndOpening();
+        }
         // Focusing the first button scrolled the page before it had its final size: begin at the top.
         BeginInvoke(() => { if (_tabs.SelectedTab is { } page) page.AutoScrollPosition = Point.Empty; });
     }
@@ -683,7 +689,7 @@ public sealed partial class MainForm : OreForm
     {
         EndIfClosingHangs();
         // Off the screen first: what follows can take a moment, and nothing should stand still while it does.
-        Closing(() => _stoppingWindow?.Hide());
+        Closing(() => { if (_stoppingWindow is { HasSteps: false } window) window.Hide(); }); // with steps it goes with BDS Manager, which opens again
         Closing(Hide);
         Closing(() => _tray.Visible = false);
         Closing(_tray.Dispose);

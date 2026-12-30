@@ -50,6 +50,30 @@ public class StoppingWindowTests
         window.Done();
     });
 
+    [Fact]
+    public void With_steps_it_shows_which_one_goes_on() => OreTests.OnUiThread(() =>
+    {
+        using var main = new Form { Opacity = 0, ShowInTaskbar = false };
+        main.Show();
+        using var window = new StoppingWindow(main, SystemIcons.Application, "Repairing", "This takes a while.", 4) { Opacity = 0 };
+        window.Open();
+        Assert.True(window.Shown);
+        window.Step(2, "Set the rules");
+        Assert.True(SpinWait.SpinUntil(() => window.BarText == "Step 3 of 4: Set the rules", TimeSpan.FromSeconds(5)), window.BarText);
+        window.Done();
+        Assert.True(IsWindowEnabled(main.Handle));
+    });
+
+    [Fact]
+    public void A_place_that_cannot_be_read_shows_nothing()
+    {
+        foreach (var place in new[] { null, "", "1,2", "a,b,3", "1,2,0", "1,2,99" })
+        {
+            StoppingWindow.ShowOpening(place, "Opening", "", "Open");
+            Assert.Null(StoppingWindow.Opening);
+        }
+    }
+
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     private static extern bool IsWindowEnabled(IntPtr window);
 

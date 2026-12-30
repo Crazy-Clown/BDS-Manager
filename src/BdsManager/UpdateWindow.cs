@@ -57,7 +57,7 @@ internal sealed class UpdateWindow : OreForm
             try { work(opens.Set); }
             finally { opens.Set(); }
         });
-        if (!opens.Wait(Moment) && !ServiceLink.Headless)
+        if (StoppingWindow.Opening == null && !opens.Wait(Moment) && !ServiceLink.Headless) // that one says so already
         {
             using var window = new UpdateWindow(title, text);
             using var timer = new System.Windows.Forms.Timer { Interval = 100 };

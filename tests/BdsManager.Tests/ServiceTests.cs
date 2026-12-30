@@ -443,6 +443,29 @@ public sealed class ServiceAloneTests : IDisposable
     }
 
     [Fact]
+    public void TheStepsOfTheAdministratorPartReachTheWindow()
+    {
+        var answer = Path.Combine(_root, "answer.txt");
+        Assert.Null(ServiceSetup.StepIn(answer));
+        ServiceSetup.NoteStep(answer, ServiceStep.Folders);
+        ServiceSetup.NoteStep(answer, ServiceStep.Firewall);
+        Assert.Equal(ServiceStep.Firewall, ServiceSetup.StepIn(answer));
+        File.WriteAllText(answer + ".step", "");
+        Assert.Null(ServiceSetup.StepIn(answer));
+    }
+
+    [Fact]
+    public void OnlyTheStepsThatAreDoneAreShown()
+    {
+        Assert.Equal([ServiceStep.Stop, ServiceStep.Folders, ServiceStep.SetUp, ServiceStep.Start, ServiceStep.Open],
+            ServiceSwitch.StepsOn(servers: false, administrator: true, running: true, firewall: false));
+        Assert.Equal(8, ServiceSwitch.StepsOn(servers: true, administrator: false, running: true, firewall: true).Count);
+        Assert.Equal([ServiceStep.Servers, ServiceStep.Permission, ServiceStep.Stop, ServiceStep.Remove, ServiceStep.Folders, ServiceStep.Open],
+            ServiceSwitch.StepsOff(servers: true, administrator: false, running: true));
+        Assert.Equal(Enum.GetValues<ServiceStep>().Length, Enum.GetValues<ServiceStep>().Select(ServiceSwitch.TextOf).Distinct().Count());
+    }
+
+    [Fact]
     public void WithoutAWindowNothingWaitsForAnAnswer()
     {
         var answers = new List<object?>();

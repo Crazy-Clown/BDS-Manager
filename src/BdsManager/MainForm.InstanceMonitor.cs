@@ -241,7 +241,8 @@ public sealed partial class MainForm
     private static string InstanceNames(IEnumerable<InstanceRun> runs) => string.Join(", ", runs.Select(r => $"\"{r.Instance!.Name}\""));
 
     /// <summary>Stops every server at the same time, after asking about the players online. False if one still runs.</summary>
-    private Task<bool> StopAllAsync(string action, IReadOnlyCollection<string>? alreadyWarnedAbout = null, bool quitting = false) => StopRunsAsync(RunningRuns, action, alreadyWarnedAbout, quitting);
+    private Task<bool> StopAllAsync(string action, IReadOnlyCollection<string>? alreadyWarnedAbout = null, bool quitting = false, Action? begins = null) =>
+        StopRunsAsync(RunningRuns, action, alreadyWarnedAbout, quitting, begins);
 
     private StoppingWindow? _stoppingWindow;
 
@@ -253,7 +254,8 @@ public sealed partial class MainForm
 
     /// <summary>The same for some of the servers: the others go on running.</summary>
     /// <param name="quitting">BDS Manager closes afterwards: the window is blurred behind a pop-up with moving dots until the servers have stopped, if that takes more than a moment.</param>
-    private async Task<bool> StopRunsAsync(IReadOnlyList<InstanceRun> running, string action, IReadOnlyCollection<string>? alreadyWarnedAbout = null, bool quitting = false)
+    /// <param name="begins">Called once nothing is asked any more.</param>
+    private async Task<bool> StopRunsAsync(IReadOnlyList<InstanceRun> running, string action, IReadOnlyCollection<string>? alreadyWarnedAbout = null, bool quitting = false, Action? begins = null)
     {
         if (running.Count == 0) return true;
         if (running.FirstOrDefault(r => r.Backup != null) is { } backedUp && StopRefusedForBackup(backedUp)) return false; // before anything is asked
@@ -262,6 +264,7 @@ public sealed partial class MainForm
             Log("Stopping the servers was cancelled, because players are online.");
             return false;
         }
+        begins?.Invoke();
         var stopping = Task.WhenAll(running.Select(run => ForAsync(run, () => StopServerAsync(action, [.. run.Players.OnlineNames]))));
         // The pop-up comes up at once, so it is clear right away that the click was taken and the servers are being stopped.
         if (quitting && await Task.WhenAny(stopping, Task.Delay(StoppingShownAfter)) != stopping

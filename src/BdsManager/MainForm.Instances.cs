@@ -1177,6 +1177,8 @@ public sealed partial class MainForm
         finally
         {
             run.Busy = false;
+            if (run.AppProcess is { } process) _appLog.End(process); // the instance may be gone, so not with SetBusy
+            run.AppProcess = null;
             For(null, () => SetStatus(T("Idle")));
         }
     }
