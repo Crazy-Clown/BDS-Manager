@@ -486,6 +486,7 @@ public sealed partial class MainForm : OreForm
         _checkAtStartupBox.CheckedChanged += (_, _) => SetCheckAtStartup(_checkAtStartupBox.Checked);
         _actionsButton.Click += async (_, _) => await ActionsClickedAsync();
         _modeButton.Click += async (_, _) => await ForAsync(null, () => ChooseModeAsync(atStart: false));
+        if (RunsAsService) _stopAndQuitButton.Kind = ButtonKind.Secondary; // it stops nothing
         _stopAndQuitButton.Click += async (_, _) => await StopServerAndQuitAsync();
         _updateButton.Click += async (_, _) => await CheckForUpdatesAsync(userInitiated: true);
         _installPendingButton.Click += async (_, _) => await InstallPendingAsync();
