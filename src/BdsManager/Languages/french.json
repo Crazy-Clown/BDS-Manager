@@ -2988,6 +2988,7 @@
     "warnings.allowlist-on-and-empty": "Le serveur fait tourner \"{world}\", mais la liste d'autorisation est activée et vide.\n\nAjoutez les joueurs qui peuvent rejoindre, ou désactivez la liste pour que tout le monde puisse rejoindre. La désactiver redémarre le serveur.",
     "warnings.restarting-to-turn-allowlist-off": "Redémarrage du serveur pour désactiver la liste d'autorisation",
     "warnings.restarting-to-turn-allowlist-on": "Redémarrage du serveur pour activer la liste d'autorisation",
+    "service.tray-text": "Le service fonctionne. Serveurs en marche : {count}",
     "service.update-goes-on": "Pendant ce temps, les serveurs continuent de fonctionner dans le service.",
     "service.restart": "Redémarrer le service",
     "service.tray-close": "Fermer (le service continue)",

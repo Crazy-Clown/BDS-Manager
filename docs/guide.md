@@ -65,6 +65,28 @@ An update stops the server safely, replaces only the files that changed, and kee
 - **Auto start configured instances after a crash…** starts a crashed server again, at most 3 times an hour.
 - **Restart the server every day at** a set time. If players are online, it can warn them in the chat first, wait until they leave, or skip that day.
 - **Start BDS Manager when you sign in to Windows** opens it in the notification area.
+- **Run as a Windows service** keeps the servers running without BDS Manager being open. See below.
+
+### Running as a Windows service
+
+Normally the servers run for as long as BDS Manager is open. With **Run as a Windows service** on, they run from the moment Windows starts, also when nobody is signed in. Starting servers, restarts, backups, updates, Discord messages, emails and the Web Management UI all go on without the window.
+
+BDS Manager's window and its icon in the notification area are then only for looking and controlling:
+
+- **Closing them doesn't stop any server.** Use **Stop** in **Server Actions** for that.
+- **Restart Service**, next to the switch and in the menu of the icon, stops the servers safely, restarts the service and starts the servers again.
+- **Updating BDS Manager** leaves the servers running. If the update contains a new version of the service itself, that is used after **Restart Service** or the next time Windows starts.
+- **When Windows shuts down**, the servers are stopped safely first.
+
+To turn it on, open **Restart and Recovery Settings** on the Server page. Windows asks for permission once, and running servers are restarted. Turning it off goes back to how it was. Your settings, worlds and backups stay where they are.
+
+The service has a Windows account of its own that can use BDS Manager's folders and little else. A few things to know:
+
+- BDS Manager must be in a folder on a drive of this PC, not on the network. The same goes for the servers and the folder for backups.
+- If you add a server or a backup folder outside BDS Manager's folder later, **Allow Folders…** appears next to the switch. Click it to let the service use that folder.
+- Things that need an answer from you or permission from Windows, such as a new firewall rule, wait until you open BDS Manager.
+- Turn the service off before you move BDS Manager to another folder, and before you delete it.
+
 
 ### Discord
 
@@ -238,7 +260,7 @@ BDS Manager looks for its own updates on GitHub every hour, downloads a new vers
 
 ## Good to know
 
-- **Closing the window** keeps BDS Manager and your servers running in the notification area. To stop everything, click **Stop Servers and Quit**.
+- **Closing the window** keeps BDS Manager and your servers running in the notification area. To stop everything, click **Stop Servers and Quit**. With the [Windows service](#running-as-a-windows-service) on, the servers go on running either way.
 - **Players are never disconnected without a question** when you stop a server yourself. BDS Manager names who is online first.
 - **Servers started outside BDS Manager** can be stopped, but it can't see their players or back them up while they run.
 - **Starting it from a script:** `BDS-Manager.exe --minimized` opens it in the notification area. Add `--start-server` to start the server too.
@@ -256,6 +278,7 @@ Everything is next to `BDS-Manager.exe`, so you can move or copy the whole folde
 | `Data\downloads` | Downloaded server versions |
 | `Data\updates` | The three newest versions of BDS Manager it has downloaded, and `update.log`, which tells how its last updates went |
 | `Data\logs` | Log files |
+| `Data\service` | The Windows service and its log, if you use it |
 
 ### Where the update information comes from
 

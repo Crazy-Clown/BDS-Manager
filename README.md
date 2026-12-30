@@ -17,6 +17,7 @@
 - **Add-ons.** Import resource and behavior packs and set their order.
 - **Live console** with suggestions, coloured messages and announcements.
 - **Restarts** after a crash and every day at a set time, with a warning in the chat.
+- **Windows service**, if you want it: the servers run from the moment Windows starts, with BDS Manager closed and nobody signed in.
 - **Network help.** Ports, Windows Firewall rules, and what to forward on your router.
 - **Email notifications** through your own mail server. You choose the events and who gets them, including Web UI users.
 - **Discord messages** when servers start, stop or crash, a backup fails or an update is out.

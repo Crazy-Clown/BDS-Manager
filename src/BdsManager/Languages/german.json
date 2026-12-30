@@ -2988,6 +2988,7 @@
     "warnings.allowlist-on-and-empty": "Der Server führt \"{world}\" aus, aber die Zulassungsliste ist an und leer.\n\nFüge die Spieler hinzu, die beitreten dürfen, oder schalte die Zulassungsliste aus, damit jeder beitreten kann. Beim Ausschalten wird der Server neu gestartet.",
     "warnings.restarting-to-turn-allowlist-off": "Neustart des Servers, um die Zulassungsliste auszuschalten",
     "warnings.restarting-to-turn-allowlist-on": "Neustart des Servers, um die Zulassungsliste einzuschalten",
+    "service.tray-text": "Der Dienst läuft. Laufende Server: {count}",
     "service.update-goes-on": "Die Server laufen währenddessen im Dienst weiter.",
     "service.restart": "Dienst neu starten",
     "service.tray-close": "Schließen (der Dienst läuft weiter)",

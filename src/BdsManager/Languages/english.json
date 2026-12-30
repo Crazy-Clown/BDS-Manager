@@ -2988,6 +2988,7 @@
     "warnings.allowlist-on-and-empty": "The server is running \"{world}\", but the allowlist is on and empty.\n\nAdd the players who may join, or turn the allowlist off so anyone can join. Turning it off restarts the server.",
     "warnings.restarting-to-turn-allowlist-off": "Restarting the server to turn the allowlist off",
     "warnings.restarting-to-turn-allowlist-on": "Restarting the server to turn the allowlist on",
+    "service.tray-text": "The service is running. Servers running: {count}",
     "service.update-goes-on": "The servers go on running in the service meanwhile.",
     "service.restart": "Restart Service",
     "service.tray-close": "Close (the Service Keeps Running)",

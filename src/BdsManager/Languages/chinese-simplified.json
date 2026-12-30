@@ -2988,6 +2988,7 @@
     "warnings.allowlist-on-and-empty": "服务器正在运行“{world}”，但白名单已开启且为空。\n\n请添加可以加入的玩家，或关闭白名单让任何人都能加入。关闭它会重启服务器。",
     "warnings.restarting-to-turn-allowlist-off": "正在重启服务器以关闭白名单",
     "warnings.restarting-to-turn-allowlist-on": "正在重启服务器以开启白名单",
+    "service.tray-text": "服务正在运行。运行中的服务器：{count}",
     "service.update-goes-on": "在此期间，服务器会在服务中继续运行。",
     "service.restart": "重启服务",
     "service.tray-close": "关闭（服务继续运行）",

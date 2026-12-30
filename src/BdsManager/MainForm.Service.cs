@@ -41,6 +41,15 @@ public sealed partial class MainForm
         _serviceNote.ForeColor = _serviceNewer ? Ore.Orange : Ore.Muted;
     }
 
+    /// <summary>What the icon in the notification area says when the mouse is on it.</summary>
+    private void ShowTrayText()
+    {
+        var text = IsUpdateAvailable() ? T($"BDS Manager: update {_latest!.DisplayText} available") : ServerIsPreview ? "BDS Manager (Preview)" : "BDS Manager";
+        if (RunsAsService) text += "\n" + T($"The service is running. Servers running: {RunningRuns.Count}");
+        if (text.Length > 127) text = text[..127]; // more isn't possible
+        if (_tray.Text != text) _tray.Text = text;
+    }
+
     private void ShowServiceBox()
     {
         var showing = _serviceSwitching;
@@ -116,6 +125,7 @@ public sealed partial class MainForm
     private void NoteServers()
     {
         if (_service is not { } service) return;
+        if (!_exiting) ShowTrayText();
         foreach (var run in _runs.Values)
         {
             if (run.Server.HostedFolder is not { } folder) { _serviceNoted.Remove(run); continue; }

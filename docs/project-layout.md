@@ -8,6 +8,7 @@ Where to find things in the source. Most files start with a comment that says wh
 | `src/BdsManager/Languages` | The texts, one `.json` file per language |
 | `src/BdsManager/Fonts` | The fonts and their licences |
 | `src/BdsManager.Web` | The web server of the Web Management UI (ASP.NET Core); its pages, scripts and styles are in `Assets` |
+| `src/BdsManager.Service` | The Windows service |
 | `tests/BdsManager.Tests` | The tests |
 
 ## The Windows app
@@ -36,6 +37,19 @@ Where to find things in the source. Most files start with a comment that says wh
 | Metrics | `Metrics.cs`, `MetricsPanel.cs`, `MainForm.Performance.cs` |
 | Logs | `ActivityLog.cs`, `AppLog.cs`, `LogFiles.cs`, `MainForm.Logs.cs` |
 | Discord | `DiscordWebhook.cs`, `DiscordSender.cs`, `MainForm.Discord.cs` |
+
+## The Windows service
+
+With **Run as a Windows service** on, the service starts the Bedrock servers and keeps them running. It does nothing else by itself: one BDS Manager at a time looks after the servers through a named pipe. That is the window if it is open, and otherwise a BDS Manager without a window (`--headless`) that the service starts. One takes over from the other without stopping a server.
+
+| Part | Files |
+| --- | --- |
+| The service | `src/BdsManager.Service`: `WindowsService.cs` (what Windows asks of it), `ServiceHost.cs` (the connection, and who looks after the servers), `HostedServer.cs` (one server) |
+| What the two say to each other | `src/BdsManager/ServiceProtocol.cs` |
+| BDS Manager's side | `ServiceLink.cs`, `ServiceStart.cs`, `ServerState.cs`, `MainForm.Service.cs` |
+| Turning it on and off | `ServiceSetup.cs`, `ServiceSwitch.cs`, `KeptSecret.cs` |
+
+To try it without installing a service, run `BDS-Manager-Service.exe --console --app <path of BDS-Manager.exe> --user <your SID>`.
 
 ## The Web Management UI
 

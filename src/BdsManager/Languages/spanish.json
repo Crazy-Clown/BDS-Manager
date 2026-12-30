@@ -2988,6 +2988,7 @@
     "warnings.allowlist-on-and-empty": "El servidor está ejecutando \"{world}\", pero la lista de permitidos está activada y vacía.\n\nAñade a los jugadores que pueden entrar o desactívala para que pueda entrar cualquiera. Al desactivarla se reinicia el servidor.",
     "warnings.restarting-to-turn-allowlist-off": "Reinicio del servidor para desactivar la lista de permitidos",
     "warnings.restarting-to-turn-allowlist-on": "Reinicio del servidor para activar la lista de permitidos",
+    "service.tray-text": "El servicio está en marcha. Servidores en marcha: {count}",
     "service.update-goes-on": "Mientras tanto, los servidores siguen funcionando en el servicio.",
     "service.restart": "Reiniciar servicio",
     "service.tray-close": "Cerrar (el servicio sigue en marcha)",

@@ -94,8 +94,9 @@ public sealed partial class MainForm
             {
                 Options = [new("0", T("Warn them in the chat 10, 5 and 1 minutes before")), new("1", T("Wait until everyone has left")), new("2", T("Skip the restart that day"))],
             },
-            new("windowsStart", "switch", T("Start BDS Manager when you sign in to Windows"), Bool(_windowsStartBox.Checked)),
         ];
+        // It is a setting of the person who uses this PC: the BDS Manager without a window, which has the service's account, can't change it.
+        if (!ServiceLink.Headless) keepRunning.Add(new("windowsStart", "switch", T("Start BDS Manager when you sign in to Windows"), Bool(_windowsStartBox.Checked)));
 
         return new List<WebSection>
         {

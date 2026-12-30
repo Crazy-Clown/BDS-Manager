@@ -1740,7 +1740,7 @@ public sealed partial class MainForm : OreForm
         _updateButton.Text = IsUpdateAvailable() ? T("Update Available") : T("Check for Updates"); // either way it checks, then offers the update
         ShowUpdateSummary();
         _latestValue.ForeColor = IsUpdateAvailable() ? Ore.Green : Ore.Text;
-        _tray.Text = IsUpdateAvailable() ? T($"BDS Manager: update {_latest!.DisplayText} available") : ServerIsPreview ? "BDS Manager (Preview)" : "BDS Manager";
+        ShowTrayText();
 
         // A postponed download stays installable until that version (or newer) is installed.
         if (_pending != null && Version.TryParse(_settings.InstalledVersion, out var installed) &&
