@@ -10,7 +10,8 @@ internal static class ServiceStart
 {
     public const string HeadlessArgument = "--headless"; // started by the service: without a window or an icon
     public const string RestartArgument = "--restart-service"; // the service is stopped and started first
-    public const string WaitArgument = "--wait-service"; // the service stopped: perhaps it comes back in a moment
+    public const string WaitArgument = "--wait-service"; // the service ended by an error: Windows starts it again
+    public const string StoppedArgument = "--service-stopped"; // someone stopped the service: it is not started without being asked
     public const string AfterArgument = "--after"; // the BDS Manager with this process id closes first
 
     /// <summary>Exit code of a BDS Manager without a window that can't use the folders.</summary>
@@ -52,8 +53,22 @@ internal static class ServiceStart
         if (installed && args.Has(RestartArgument))
             Working(T("Restarting the Service"), T("The BDS Manager service stops the servers safely and starts again."), () => problem = ServiceSetup.Stop(TimeSpan.FromMinutes(4)));
         // It may come back by itself, such as after an update of the service, or when Windows starts it again after an error.
-        else if (installed && args.Has(WaitArgument))
-            Working(T("Waiting for the Service"), T("The BDS Manager service has stopped. BDS Manager looks whether it starts again."), () => ServiceSetup.WaitFor(ServiceState.Running, TimeSpan.FromSeconds(15)));
+        else if (installed && args.Has(WaitArgument)) // Windows waits up to 45 seconds
+            Working(T("Waiting for the Service"), T("The BDS Manager service has stopped. BDS Manager looks whether it starts again."), () => ServiceSetup.WaitFor(ServiceState.Running, TimeSpan.FromSeconds(60)));
+        else if (installed && (args.Has(StoppedArgument) || ServiceSetup.Status().State == ServiceState.Stopped))
+        {
+            // Restarting it in Windows' list of services stops it first, too. And someone who signs in may be faster than the service.
+            var wait = args.Has(StoppedArgument) ? 10 : args.Has("--minimized") ? 30 : 0;
+            var runs = false;
+            if (wait > 0) Working(T("Waiting for the Service"), T("The BDS Manager service has stopped. BDS Manager looks whether it starts again."), () => runs = ServiceSetup.WaitFor(ServiceState.Running, TimeSpan.FromSeconds(wait)));
+            while (!runs)
+            {
+                var answer = AskToStart();
+                if (answer == StoppedAnswer.Close) return false;
+                if (answer == StoppedAnswer.Again) break; // started below
+                if (TurnOff()) return true;
+            }
+        }
 
         var takeOver = false;
         while (true)
@@ -160,6 +175,24 @@ internal static class ServiceStart
             AllowCancel = true,
         }, general: true);
         return answer == again ? StoppedAnswer.Again : answer == off ? StoppedAnswer.Off : StoppedAnswer.Close;
+    }
+
+    /// <summary>The service was stopped by someone: it is only started if the user wants that.</summary>
+    private static StoppedAnswer AskToStart()
+    {
+        var start = new TaskDialogButton(T("Start the Service"));
+        var off = new TaskDialogButton(T("Turn the Service Off")) { Tag = ButtonKind.Caution };
+        var close = new TaskDialogButton(T("Close"));
+        var answer = Prompt.Show(null, new TaskDialogPage
+        {
+            Heading = T("Start the BDS Manager service?"),
+            Text = T("The service was stopped, so the Minecraft servers don't run. It also starts by itself the next time Windows starts.\n\nWith the service off, BDS Manager runs the servers itself, as long as it is open."),
+            Icon = TaskDialogIcon.Information,
+            Buttons = { start, off, close },
+            DefaultButton = start,
+            AllowCancel = true,
+        }, general: true);
+        return answer == start ? StoppedAnswer.Again : answer == off ? StoppedAnswer.Off : StoppedAnswer.Close;
     }
 
     private static bool TurnOff()

@@ -77,6 +77,7 @@ BDS Manager's window and its icon in the notification area are then only for loo
 - **Restart Service**, next to the switch and in the menu of the icon, stops the servers safely, restarts the service and starts the servers again.
 - **Updating BDS Manager** leaves the servers running. If the update contains a new version of the service itself, that is used after **Restart Service** or the next time Windows starts.
 - **When Windows shuts down**, the servers are stopped safely first.
+- **If you stop the service in Windows' list of services**, it stays stopped until you start it or Windows starts again. BDS Manager asks whether to start it, right away if it is open and otherwise when you open it.
 
 To turn it on, open **Restart and Recovery Settings** on the Server page. Windows asks for permission once, and running servers are restarted. Turning it off goes back to how it was. Your settings, worlds and backups stay where they are.
 

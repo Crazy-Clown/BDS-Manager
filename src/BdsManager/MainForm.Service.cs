@@ -155,7 +155,7 @@ public sealed partial class MainForm
         _givingUpServers = true;
         if (why != ServiceMessage.LeaveTakeover)
         {
-            CloseWithService(startAgain: why == ServiceMessage.LeaveStopped);
+            CloseWithService(startAgain: why == ServiceMessage.LeaveStopped, ServiceStart.StoppedArgument);
             return;
         }
         Log(ServiceLink.Headless ? "BDS Manager is being opened, so it takes over from the one in the background." : "BDS Manager is being opened in another Windows session, so it closes here.");
@@ -198,15 +198,15 @@ public sealed partial class MainForm
         _givingUpServers = true;
         _runningNoted = false; // the servers ended with it: they are started again when it is back
         _appLog.Error("The connection to the service was lost.");
-        CloseWithService(startAgain: true);
+        CloseWithService(startAgain: true, ServiceStart.WaitArgument);
     }
 
     /// <summary>Closes with the service. With a window or an icon it is opened again, and looks whether the service comes back.</summary>
-    private void CloseWithService(bool startAgain)
+    private void CloseWithService(bool startAgain, string argument)
     {
         if (startAgain && !ServiceLink.Headless && !_serviceSwitching)
         {
-            List<string> arguments = [ServiceStart.WaitArgument];
+            List<string> arguments = [argument];
             if (!Visible) arguments.Add("--minimized");
             ServiceStart.StartAgain(arguments);
         }
