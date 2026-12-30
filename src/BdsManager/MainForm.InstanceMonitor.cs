@@ -398,7 +398,7 @@ public sealed partial class MainForm
         BuildMetricSections();
         ShowActionsButton(all);
         _actionsPopup?.Show(all, _windowsStartBox.Checked);
-        _stopAndQuitButton.Enabled = !AnyOccupied; // with a backup running it asks what to do about it
+        _stopAndQuitButton.Enabled = RunsAsService || !AnyOccupied; // with a backup running it asks what to do about it
     }
 
     /// <summary>

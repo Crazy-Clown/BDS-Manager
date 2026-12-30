@@ -209,6 +209,20 @@ public sealed class ServiceTests : IDisposable
         await Connect(takeOver: true);
     }
 
+    /// <summary>BDS Manager opened again right after closing it: the one in the background is still starting, and listens later.</summary>
+    [Fact]
+    public async Task AskedToLeaveBeforeItListens()
+    {
+        StartHost(leave: TimeSpan.FromSeconds(8));
+        var starting = await Connect(headless: true);
+        var opening = Connect();
+        await Task.Delay(500);
+        Assert.False(opening.IsCompleted);
+        starting.LeaveAsked += _ => starting.Dispose();
+        await opening.WaitAsync(TimeSpan.FromSeconds(4));
+        Assert.DoesNotContain(_log, l => l.Contains("didn't leave in time"));
+    }
+
     [Fact]
     public async Task StoppingTheServiceStopsTheServersFirst()
     {

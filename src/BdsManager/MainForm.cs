@@ -487,7 +487,11 @@ public sealed partial class MainForm : OreForm
         _actionsButton.Click += async (_, _) => await ActionsClickedAsync();
         _modeButton.Click += async (_, _) => await ForAsync(null, () => ChooseModeAsync(atStart: false));
         if (RunsAsService) _stopAndQuitButton.Kind = ButtonKind.Secondary; // it stops nothing
-        _stopAndQuitButton.Click += async (_, _) => await StopServerAndQuitAsync();
+        _stopAndQuitButton.Click += async (_, _) =>
+        {
+            if (RunsAsService) Close(); // as the X does: the icon stays in the notification area
+            else await StopServerAndQuitAsync();
+        };
         _updateButton.Click += async (_, _) => await CheckForUpdatesAsync(userInitiated: true);
         _installPendingButton.Click += async (_, _) => await InstallPendingAsync();
         _sendButton.Click += (_, _) => SendConsoleCommand();

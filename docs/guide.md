@@ -73,7 +73,7 @@ Normally the servers run for as long as BDS Manager is open. With **Run as a Win
 
 BDS Manager's window and its icon in the notification area are then only for looking and controlling:
 
-- **Closing them doesn't stop any server.** Use **Stop** in **Server Actions** for that.
+- **Closing them doesn't stop any server.** Use **Stop** in **Server Actions** for that. The X and **Close BDS Manager** leave the icon in the notification area. To take the icon away too, right-click it and choose **Close (the Service Keeps Running)**.
 - **Restart Service**, next to the switch and in the menu of the icon, stops the servers safely, restarts the service and starts the servers again.
 - **Updating BDS Manager** leaves the servers running. If the update contains a new version of the service itself, that is used after **Restart Service** or the next time Windows starts.
 - **When Windows shuts down**, the servers are stopped safely first.

@@ -41,6 +41,7 @@ internal sealed class ServiceLink : IDisposable
     private readonly Dictionary<string, IServer> _known = [];
     private readonly Dictionary<string, List<ServiceMessage>> _early = []; // about servers that aren't followed yet
     private readonly ConcurrentDictionary<string, int> _processes = [];
+    private readonly Kept _leaveAsked = new(), _stopping = new();
     private int _lastId;
     private volatile bool _lost;
 
@@ -54,10 +55,10 @@ internal sealed class ServiceLink : IDisposable
     public bool Connected => !_lost;
 
     /// <summary>Another BDS Manager is to take over, or the service has stopped: ServiceMessage.Leave….</summary>
-    public event Action<string>? LeaveAsked;
+    public event Action<string>? LeaveAsked { add => _leaveAsked.Add(value); remove => _leaveAsked.Remove(value); }
 
     /// <summary>The service is stopping and stops the servers: ServiceMessage.LeaveStopped or LeaveShutdown.</summary>
-    public event Action<string>? Stopping;
+    public event Action<string>? Stopping { add => _stopping.Add(value); remove => _stopping.Remove(value); }
 
     /// <summary>The service is gone without a word.</summary>
     public event Action? Lost;
@@ -143,8 +144,43 @@ internal sealed class ServiceLink : IDisposable
                     else (_early.TryGetValue(key, out var early) ? early : _early[key] = []).Add(message);
                 }
                 break;
-            case ServiceMessage.Leave: LeaveAsked?.Invoke(message.Text ?? ""); break;
-            case ServiceMessage.StoppingNow: Stopping?.Invoke(message.Text ?? ""); break;
+            case ServiceMessage.Leave: _leaveAsked.Tell(message.Text ?? ""); break;
+            case ServiceMessage.StoppingNow: _stopping.Tell(message.Text ?? ""); break;
+        }
+    }
+
+    /// <summary>
+    /// What the service says before anyone listens is kept for the first who does. A BDS Manager that is still starting takes
+    /// seconds to get there, and would otherwise never hear that another one is waiting for it to leave.
+    /// </summary>
+    private sealed class Kept
+    {
+        private readonly Lock _lock = new();
+        private Action<string>? _listeners;
+        private string? _early;
+
+        public void Add(Action<string>? listener)
+        {
+            lock (_lock)
+            {
+                _listeners += listener;
+                if (_early is not { } early || listener == null) return;
+                _early = null;
+                Task.Run(() => listener(early)); // as always, not on the thread that listens
+            }
+        }
+
+        public void Remove(Action<string>? listener) { lock (_lock) _listeners -= listener; }
+
+        public void Tell(string what)
+        {
+            Action<string>? listeners;
+            lock (_lock)
+            {
+                listeners = _listeners;
+                if (listeners == null) _early = what;
+            }
+            listeners?.Invoke(what);
         }
     }
 
