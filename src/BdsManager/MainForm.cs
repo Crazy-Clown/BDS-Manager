@@ -159,6 +159,8 @@ public sealed partial class MainForm : OreForm
             _ = TimeStartupAsync("reading the backups", ReadBackupsAfterStartAsync);
             var settled = Task.Delay(StartupCheckDelay);
             _ = CheckAppUpdateOnceAsync(settled); // in the background: it never opens a window
+            if (!modeFirst) await ForAsync(null, OfferServersHereAsync);
+            if (_exiting || IsDisposed) return;
             if (!modeFirst && await ForAsync(null, OfferServiceRepairAsync)) return;
             // After an update of BDS Manager exactly the servers that ran before it are started, so with none of them, none.
             if (RunsAsService) HeldAtStartup("starting the servers", StartWithService);
@@ -599,6 +601,7 @@ public sealed partial class MainForm : OreForm
     /// <summary>Starting BDS Manager while it runs shows this window instead of a second one.</summary>
     private void ShowWhenStartedAgain()
     {
+        if (ServiceLink.Headless) return; // no window to show; and the service of another folder has an account that can't share the name
         var listener = RunningCopy.Listen(() =>
         {
             try

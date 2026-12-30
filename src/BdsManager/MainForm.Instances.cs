@@ -165,7 +165,8 @@ public sealed partial class MainForm
             else if (instance == _main.CurrentInstance) ShowInstance();
             else ShowInstanceList();
             // Its firewall rules name the program in the old folder: Windows would ask about the server, or block it.
-            await ForAsync(RunOf(instance), () => OfferFirewallRepairAsync(quietWhenFine: true));
+            // Repairing the service, which is offered next then, makes them anew.
+            if (!ServiceSetup.NeedsRepair()) await ForAsync(RunOf(instance), () => OfferFirewallRepairAsync(quietWhenFine: true));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

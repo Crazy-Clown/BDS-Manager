@@ -443,6 +443,16 @@ public sealed class ServiceAloneTests : IDisposable
     }
 
     [Fact]
+    public void TheFolderOfAnotherServiceIsReadFromItsCommand()
+    {
+        using var self = WindowsIdentity.GetCurrent();
+        Assert.Equal(@"E:\My BDS", ServiceSetup.AppFolderIn(ServiceSetup.CommandFor(@"E:\My BDS\Data\service\" + ServiceNames.ExeName, @"E:\My BDS\BDS-Manager.exe", self.User!)));
+        Assert.Null(ServiceSetup.AppFolderIn("\"C:\\other.exe\" --app \"C:\\x\\BDS-Manager.exe\""));
+        Assert.Null(ServiceSetup.AppFolderIn(@"C:\Windows\svchost.exe -k x"));
+        Assert.DoesNotContain(ServiceSetup.Others(), o => o.Name == ServiceSetup.Name);
+    }
+
+    [Fact]
     public void TheStepsOfTheAdministratorPartReachTheWindow()
     {
         var answer = Path.Combine(_root, "answer.txt");

@@ -274,11 +274,12 @@ public sealed partial class MainForm
             AllowCancel = true,
         };
         if (Prompt.Show(this, page, general: true) != turnOn) return;
+        if (AskAboutOtherServices() is not { } others) return;
         if (!ConfirmPlayerChanges() || !await ConfirmNetworkChangesAsync()) return;
         await StopForSwitchAsync(T("Turning the service on"), async () =>
         {
             await PrepareServiceAsync();
-            var problem = await ServiceSetup.TurnOnAsync([.. folders.Except(away)], step: ShowSwitchStep);
+            var problem = await ServiceSetup.TurnOnAsync([.. folders.Except(away)], remove: others, step: ShowSwitchStep);
             if (problem == null) return null;
             EncryptSecretsAgain(forService: false);
             return problem;
@@ -331,6 +332,8 @@ public sealed partial class MainForm
         page.Buttons.Add(notNow);
         var choice = Prompt.Show(this, page, general: true);
         if (choice != repair && choice != off) return;
+        List<string>? others = [];
+        if (choice == repair && (others = AskAboutOtherServices()) == null) return;
         if (!ConfirmPlayerChanges() || !await ConfirmNetworkChangesAsync()) return;
         _serviceSwitching = true;
         try
@@ -350,7 +353,7 @@ public sealed partial class MainForm
             {
                 await PrepareServiceAsync();
                 if (RunsAsService) _givingUpServers = true; // the service is stopped for it, which is no surprise
-                var problem = await ServiceSetup.TurnOnAsync([.. ServiceSwitch.FoldersOf(_main).Where(f => !ServiceSetup.OnNetwork(f))], firewall.Rules, ShowSwitchStep);
+                var problem = await ServiceSetup.TurnOnAsync([.. ServiceSwitch.FoldersOf(_main).Where(f => !ServiceSetup.OnNetwork(f))], firewall.Rules, others, ShowSwitchStep);
                 if (problem != null) { _givingUpServers = false; return problem; }
                 if (ServiceSetup.FirewallProblem is { } rules)
                 {

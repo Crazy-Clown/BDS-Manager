@@ -29,6 +29,7 @@ public sealed class AppSettings
         public bool ConsoleToDiscord = true;
         public List<string> StartAfterUpdate = [];
         public List<string> RunningNow = [];
+        public List<string> UsesServersOf = [];
         public bool AutoStartAll;
         public bool MetricsOn;
         public bool WebUiOn;
@@ -337,6 +338,10 @@ public sealed class AppSettings
     /// </summary>
     [AppWide]
     public List<string> RunningNow { get => _wide.RunningNow; set => _wide.RunningNow = value; }
+
+    /// <summary>The folders of other copies of BDS Manager whose servers this one goes on using: not asked about again (see <see cref="AppMove"/>).</summary>
+    [AppWide]
+    public List<string> UsesServersOf { get => _wide.UsesServersOf; set => _wide.UsesServersOf = value; }
 
     /// <summary>Every instance has Auto start, also one that is added later. Each has it as <see cref="RestartAfterCrash"/>.</summary>
     [AppWide]

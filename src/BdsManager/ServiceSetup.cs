@@ -12,6 +12,9 @@ namespace BdsManager;
 /// <param name="Users">The Windows users whose BDS Manager may connect to it.</param>
 internal sealed record InstalledService(string Name, IReadOnlyList<SecurityIdentifier> Users);
 
+/// <summary>The service of another copy of BDS Manager on this PC.</summary>
+internal sealed record OtherService(string Name, string AppFolder);
+
 /// <summary>Windows Firewall rules that are made anew when the service is repaired: they name programs, which a move puts elsewhere.</summary>
 internal sealed class ServiceFirewall
 {
@@ -53,7 +56,7 @@ internal enum ServiceState { Gone, Stopped, Starting, Running, Stopping }
 internal static class ServiceSetup
 {
     public const string Argument = "--service";
-    private const string On = "on", Off = "off", StartIt = "start", Allow = "allow";
+    private const string On = "on", Off = "off", StartIt = "start", Allow = "allow", RemoveOther = "remove-other";
     private const int DoneWithoutFirewall = 3;
     private const string FilePrefix = "BdsManager.service.";
 
@@ -88,14 +91,46 @@ internal static class ServiceSetup
         return new InstalledService(name, users);
     }
 
+    /// <summary>
+    /// The services of other folders, such as of the one BDS Manager was copied from. Not the one it was moved from as a
+    /// whole: that one has no program any more, and goes by itself with the next repair.
+    /// </summary>
+    public static List<OtherService> Others()
+    {
+        List<OtherService> others = [];
+        try
+        {
+            using var services = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services");
+            foreach (var name in services?.GetSubKeyNames() ?? [])
+                if (!name.Equals(Name, StringComparison.OrdinalIgnoreCase) && Other(name) is { } other && (name != KnownName() || HasProgram(name))) others.Add(other);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException) { }
+        return others;
+    }
+
+    private static OtherService? Other(string name)
+    {
+        if (!name.StartsWith("BDSManager-", StringComparison.OrdinalIgnoreCase)) return null;
+        using var key = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\" + name);
+        return key?.GetValue("DeleteFlag") == null && key?.GetValue("ImagePath", null, RegistryValueOptions.DoNotExpandEnvironmentNames) is string command
+            && AppFolderIn(command) is { } folder ? new OtherService(name, folder) : null;
+    }
+
+    /// <summary>The folder of BDS Manager in the command of a service. Null if it isn't one of BDS Manager.</summary>
+    internal static string? AppFolderIn(string command) =>
+        command.Split('"') is [_, var program, " --app ", var app, ..] && Path.GetFileName(program).Equals(ServiceNames.ExeName, StringComparison.OrdinalIgnoreCase)
+            && Path.IsPathFullyQualified(app) ? Path.GetDirectoryName(app) : null;
+
     internal static string CommandFor(string exe, string app, SecurityIdentifier user) => $"\"{exe}\" --app \"{app}\" --user {user.Value}";
 
     /// <summary>Whether it runs, and its process.</summary>
-    public static (ServiceState State, int ProcessId) Status()
+    public static (ServiceState State, int ProcessId) Status() => Status(Name);
+
+    private static (ServiceState State, int ProcessId) Status(string name)
     {
         using var manager = OpenSCManager(null, null, ScConnect);
         if (manager.IsInvalid) return (ServiceState.Gone, 0);
-        using var service = OpenService(manager, Name, QueryStatus);
+        using var service = OpenService(manager, name, QueryStatus);
         if (service.IsInvalid || !QueryServiceStatusEx(service, 0, out var status, Marshal.SizeOf<ProcessStatus>(), out _)) return (ServiceState.Gone, 0);
         return (status.State switch { 1 => ServiceState.Stopped, 2 or 5 => ServiceState.Starting, 3 => ServiceState.Stopping, _ => ServiceState.Running }, status.ProcessId);
     }
@@ -126,21 +161,25 @@ internal static class ServiceSetup
     }
 
     /// <summary>Stops the service, and with it the servers safely. What went wrong, or null.</summary>
-    public static string? Stop(TimeSpan limit)
+    public static string? Stop(TimeSpan limit) => Stop(Name, limit);
+
+    private static string? Stop(string name, TimeSpan limit)
     {
         using var manager = OpenSCManager(null, null, ScConnect);
-        using var service = OpenService(manager, Name, StopService | QueryStatus);
+        using var service = OpenService(manager, name, StopService | QueryStatus);
         if (service.IsInvalid) return new Win32Exception(Marshal.GetLastWin32Error()).Message;
         if (!ControlService(service, 1, out _) && Marshal.GetLastWin32Error() is var error and not (NotActive or CantAcceptNow)) return new Win32Exception(error).Message;
-        return WaitFor(ServiceState.Stopped, limit) ? null : T("The service didn't stop in time.");
+        return WaitFor(name, ServiceState.Stopped, limit) ? null : T("The service didn't stop in time.");
     }
 
-    public static bool WaitFor(ServiceState wanted, TimeSpan limit)
+    public static bool WaitFor(ServiceState wanted, TimeSpan limit) => WaitFor(Name, wanted, limit);
+
+    private static bool WaitFor(string name, ServiceState wanted, TimeSpan limit)
     {
         var clock = Stopwatch.StartNew();
         while (true)
         {
-            var state = Status().State;
+            var state = Status(name).State;
             if (state == wanted || (wanted == ServiceState.Stopped && state == ServiceState.Gone)) return true;
             if (clock.Elapsed > limit) return false;
             Thread.Sleep(200);
@@ -187,17 +226,22 @@ internal static class ServiceSetup
     /// <summary>Puts the service in place, lets its account use the folders, and starts it.</summary>
     /// <returns>What went wrong, "" if permission was refused, or null.</returns>
     /// <param name="firewall">The rules to make anew at the same time, for a repair.</param>
+    /// <param name="remove">Services of other folders that go with it.</param>
     /// <param name="step">Told each step as it begins.</param>
-    public static Task<string?> TurnOnAsync(IReadOnlyList<string> folders, ServiceFirewall? firewall = null, Action<ServiceStep>? step = null)
+    public static Task<string?> TurnOnAsync(IReadOnlyList<string> folders, ServiceFirewall? firewall = null, IReadOnlyList<string>? remove = null, Action<ServiceStep>? step = null)
     {
         using var self = WindowsIdentity.GetCurrent();
-        return RunElevatedAsync([On, self.User!.Value, JsonSerializer.Serialize(firewall ?? new ServiceFirewall()), .. folders], step);
+        return RunElevatedAsync([On, self.User!.Value, JsonSerializer.Serialize(firewall ?? new ServiceFirewall()), string.Join(' ', remove ?? []), .. folders], step);
     }
 
     /// <summary>After <see cref="TurnOnAsync"/>: why the firewall rules could not be made, while the rest was done. Null if they were.</summary>
     public static string? FirewallProblem { get; private set; }
 
     public static Task<string?> TurnOffAsync(IReadOnlyList<string> folders, Action<ServiceStep>? step = null) => RunElevatedAsync([Off, .. folders], step);
+
+    /// <summary>Stops the service of another folder and removes it. The files there stay.</summary>
+    public static Task<string?> RemoveOtherAsync(string name) => RunElevatedAsync([RemoveOther, name]);
+
     public static Task<string?> StartElevatedAsync() => RunElevatedAsync([StartIt]);
 
     /// <summary>Lets the account of the service use more folders.</summary>
@@ -269,11 +313,12 @@ internal static class ServiceSetup
             void Step(ServiceStep step) => NoteStep(args[1], step);
             switch (args[2])
             {
-                case On when rest.Length > 1:
-                    var (user, folders) = (new SecurityIdentifier(rest[0]), rest[2..]);
+                case On when rest.Length > 2:
+                    var (user, folders) = (new SecurityIdentifier(rest[0]), rest[3..]);
                     Step(ServiceStep.Stop);
                     if (Status().State is not (ServiceState.Gone or ServiceState.Stopped) && Stop(TimeSpan.FromMinutes(4)) is { } running) throw new InvalidOperationException(running); // a repair
                     // The folders first: a service that can't write to them would only fail.
+                    foreach (var other in rest[2].Split(' ', StringSplitOptions.RemoveEmptyEntries)) RemoveServiceOf(other); // they may use the same servers
                     Step(ServiceStep.Folders);
                     FolderLock.Lock(AppFolder, user, LockFile);
                     LetUse(folders, ServiceNames.Sid(Name));
@@ -302,6 +347,7 @@ internal static class ServiceSetup
                 case StartIt:
                     if (Start() is { } failed) throw new InvalidOperationException(failed);
                     break;
+                case RemoveOther when rest.Length == 1: RemoveServiceOf(rest[0]); break;
                 case Allow: LetUse(rest, ServiceNames.Sid(Name)); break;
                 default: return 2;
             }
@@ -397,6 +443,24 @@ internal static class ServiceSetup
         using var service = OpenService(manager, old, Delete);
         if (!service.IsInvalid) DeleteService(service);
         LetUse(folders, ServiceNames.Sid(old), allow: false);
+    }
+
+    /// <summary>Takes away the service of another folder: its files stay, and others may change that folder again as before.</summary>
+    private static void RemoveServiceOf(string name)
+    {
+        if (name.Equals(Name, StringComparison.OrdinalIgnoreCase) || Other(name) is not { } other) return;
+        if (Status(name).State is not (ServiceState.Gone or ServiceState.Stopped) && Stop(name, TimeSpan.FromMinutes(4)) is { } problem) throw new InvalidOperationException(problem);
+        using (var manager = OpenSCManager(null, null, ScConnect))
+        using (var service = OpenService(manager, name, Delete))
+            if (service.IsInvalid || !DeleteService(service)) throw new Win32Exception();
+        try // it is gone: what is left in its folder doesn't matter as much
+        {
+            var data = Path.Combine(other.AppFolder, Path.GetFileName(AppSettings.AppDataDirectory), Path.GetFileName(Folder));
+            File.Delete(Path.Combine(data, Path.GetFileName(NameFile))); // or a repair would be offered there
+            FolderLock.Unlock(other.AppFolder, Path.Combine(data, Path.GetFileName(LockFile)));
+            LetUse([other.AppFolder], ServiceNames.Sid(name), allow: false);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException) { }
     }
 
     private static void Remove()

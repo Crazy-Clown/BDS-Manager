@@ -89,7 +89,9 @@ The service has a Windows account of its own that can use BDS Manager's folders 
 - Other users of the PC can only read what is in BDS Manager's folder, not change it, because Windows starts the programs in it by itself. Users you gave access by name keep it. Turning the service off puts this back as it was.
 - Turn the service off before you delete BDS Manager.
 
-**Moving BDS Manager.** Stop the service in Windows' list of services and close BDS Manager, icon included. Move the whole folder, then open BDS Manager in its new place. It notices that the service is missing and offers **Repair the Service**, which sets up the service, its access to the folders and the Windows Firewall rules for the new place. **Repair Service…**, next to the switch, does the same at any time. A window shows each step while this is done, and BDS Manager then opens again by itself. The same goes for turning the service on and off.
+**Moving BDS Manager.** Stop the service in Windows' list of services and close BDS Manager, icon included. Move the whole folder, then open BDS Manager in its new place. Dragging a folder to another drive copies it, and the old one stays. BDS Manager then asks **Was BDS Manager moved here?** With **Use the Servers Here** it uses the servers in the new place from then on. If a world was used in the old folder after you copied it, that world is copied over first, and what it replaces is kept in `Data\replaced-servers`. It also offers to remove the service of the old folder. It never deletes the old folder: do that yourself once you have checked your worlds.
+
+If the old folder is gone, BDS Manager notices that the service is missing and offers **Repair the Service**, which sets up the service, its access to the folders and the Windows Firewall rules for the new place. **Repair Service…**, next to the switch, does the same at any time, and asks about services of other folders. A window shows each step while this is done, and BDS Manager then opens again by itself. The same goes for turning the service on and off.
 
 
 
