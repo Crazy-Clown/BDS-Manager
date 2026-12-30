@@ -146,7 +146,12 @@ public sealed partial class MainForm
     /// <summary>Another BDS Manager is to look after the servers, or the service has stopped: this one finishes what it does and closes.</summary>
     private async Task LeaveServersAsync(string why)
     {
-        if (_givingUpServers || _exiting) return;
+        if (_exiting) return;
+        if (_givingUpServers)
+        {
+            if (_serviceSwitching) _service?.Dispose(); // it is being turned off, and waits until this one has hung up
+            return;
+        }
         _givingUpServers = true;
         if (why != ServiceMessage.LeaveTakeover)
         {
