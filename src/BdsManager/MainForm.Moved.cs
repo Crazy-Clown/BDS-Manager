@@ -44,9 +44,13 @@ public sealed partial class MainForm
             if (remove == true)
             {
                 SetBusy(true, "Removing the service of the old folder");
-                SetStatus(T("Removing the service of the old folder"), marquee: true);
-                var problem = await ServiceSetup.RemoveOtherAsync(service.Name);
-                SetStatus(T("Idle"));
+                string? problem;
+                var title = T("Removing the service of the old folder");
+                using (var window = new StoppingWindow(this, _appIcon, title, title, T("Removing it stops its servers safely. The files in that folder stay.")))
+                {
+                    window.Open();
+                    problem = await ServiceSetup.RemoveOtherAsync(service.Name);
+                }
                 SetBusy(false);
                 if (problem == "") { Log("The service of the old folder was not removed: Windows was not given permission."); return; }
                 if (problem != null)
@@ -90,7 +94,7 @@ public sealed partial class MainForm
             using var window = new BackupProgressForm(T($"Copying \"{name}\""), T("Preparing the copy…"), T("The old folder stays as it is."), _appIcon, cancel.Cancel, instance: (name, InstanceColours.Of(instance)));
             string? problem = null;
             SetBusy(true, "Copy the server from the old folder");
-            window.Show(this);
+            window.ShowOver(this);
             try
             {
                 var kept = await Task.Run(() => AppMove.BringOver(server, aside, window, cancel.Token));

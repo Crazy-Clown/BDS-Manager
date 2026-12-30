@@ -124,10 +124,30 @@ public sealed class BackupProgressForm : OreForm, IProgress<BackupProgress>
         _ => T($"{bytes} bytes"),
     };
 
+    private Form? _locked;
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool EnableWindow(IntPtr window, bool enable);
+
+    /// <summary>Shows it over a window that can't be used until the work has finished, and is blurred for as long.</summary>
+    public void ShowOver(Form window)
+    {
+        EnableWindow(window.Handle, false);
+        _locked = window;
+        Show(window);
+    }
+
+    private void Unlock()
+    {
+        if (_locked is { IsDisposed: false, IsHandleCreated: true } window) EnableWindow(window.Handle, true);
+        _locked = null;
+    }
+
     /// <summary>Closes the window once the work has finished (it can't be closed any other way).</summary>
     public void Finish()
     {
         _allowClose = true;
+        Unlock(); // before it goes, or Windows would bring another program to the front
         Close();
     }
 
@@ -146,6 +166,7 @@ public sealed class BackupProgressForm : OreForm, IProgress<BackupProgress>
     protected override void OnFormClosed(FormClosedEventArgs e)
     {
         _timer.Dispose();
+        Unlock();
         base.OnFormClosed(e);
     }
 }

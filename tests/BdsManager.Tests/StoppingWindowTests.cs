@@ -65,6 +65,19 @@ public class StoppingWindowTests
     });
 
     [Fact]
+    public void A_copy_can_lock_the_window_behind_until_it_is_done() => OreTests.OnUiThread(() =>
+    {
+        using var main = new Form { Opacity = 0, ShowInTaskbar = false };
+        main.Show();
+        using var window = new BackupProgressForm("Copying", "Copying", "", SystemIcons.Application, () => { }) { Opacity = 0 };
+        window.ShowOver(main);
+        Assert.False(IsWindowEnabled(main.Handle));
+        Assert.True(IsWindowEnabled(window.Handle)); // Cancel can be pressed
+        window.Finish();
+        Assert.True(IsWindowEnabled(main.Handle));
+    });
+
+    [Fact]
     public void A_place_that_cannot_be_read_shows_nothing()
     {
         foreach (var place in new[] { null, "", "1,2", "a,b,3", "1,2,0", "1,2,99" })
