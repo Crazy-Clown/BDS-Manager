@@ -2988,6 +2988,8 @@
     "warnings.allowlist-on-and-empty": "Le serveur fait tourner \"{world}\", mais la liste d'autorisation est activée et vide.\n\nAjoutez les joueurs qui peuvent rejoindre, ou désactivez la liste pour que tout le monde puisse rejoindre. La désactiver redémarre le serveur.",
     "warnings.restarting-to-turn-allowlist-off": "Redémarrage du serveur pour désactiver la liste d'autorisation",
     "warnings.restarting-to-turn-allowlist-on": "Redémarrage du serveur pour activer la liste d'autorisation",
+    "service.launch-start": "Démarrer automatiquement l'instance au démarrage du service",
+    "service.auto-all": "Démarrer automatiquement les instances configurées après un plantage, et quand le service démarre",
     "service.other-keep": "Le garder",
     "service.mv-copying": "Copie de \"{name}\"",
     "service.mv-heading": "BDS Manager a-t-il été déplacé ici ?",

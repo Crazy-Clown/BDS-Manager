@@ -79,7 +79,12 @@ BDS Manager's window and its icon in the notification area are then only for loo
 - **When Windows shuts down**, the servers are stopped safely first.
 - **If you stop the service in Windows' list of services**, it stays stopped until you start it or Windows starts again. BDS Manager asks whether to start it, right away if it is open and otherwise when you open it.
 
-To turn it on, open **Restart and Recovery Settings** on the Server page. Windows asks for permission once, and running servers are restarted. Turning it off goes back to how it was. Your settings, worlds and backups stay where they are.
+While the service is on, the two Auto start switches are about the service, and say so:
+
+- **Auto Start Instance when the Service Starts** starts this server every time the service starts.
+- **Auto start configured instances after a crash, and when the service starts** starts a crashed server again, and the servers that were running when the service ended. One you stopped yourself stays off.
+
+To turn the service on, open **Restart and Recovery Settings** on the Server page. Windows asks for permission once, and running servers are restarted. Turning it off goes back to how it was. Your settings, worlds and backups stay where they are.
 
 The service has a Windows account of its own that can use BDS Manager's folders and little else. A few things to know:
 

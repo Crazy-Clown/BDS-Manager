@@ -2988,6 +2988,8 @@
     "warnings.allowlist-on-and-empty": "The server is running \"{world}\", but the allowlist is on and empty.\n\nAdd the players who may join, or turn the allowlist off so anyone can join. Turning it off restarts the server.",
     "warnings.restarting-to-turn-allowlist-off": "Restarting the server to turn the allowlist off",
     "warnings.restarting-to-turn-allowlist-on": "Restarting the server to turn the allowlist on",
+    "service.launch-start": "Auto Start Instance when the Service Starts",
+    "service.auto-all": "Auto start configured instances after a crash, and when the service starts",
     "service.other-keep": "Keep It",
     "service.mv-copying": "Copying \"{name}\"",
     "service.mv-heading": "Was BDS Manager moved here?",

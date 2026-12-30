@@ -2988,6 +2988,8 @@
     "warnings.allowlist-on-and-empty": "Der Server führt \"{world}\" aus, aber die Zulassungsliste ist an und leer.\n\nFüge die Spieler hinzu, die beitreten dürfen, oder schalte die Zulassungsliste aus, damit jeder beitreten kann. Beim Ausschalten wird der Server neu gestartet.",
     "warnings.restarting-to-turn-allowlist-off": "Neustart des Servers, um die Zulassungsliste auszuschalten",
     "warnings.restarting-to-turn-allowlist-on": "Neustart des Servers, um die Zulassungsliste einzuschalten",
+    "service.launch-start": "Instanz beim Start des Dienstes automatisch starten",
+    "service.auto-all": "Konfigurierte Instanzen nach einem Absturz automatisch starten, und wenn der Dienst startet",
     "service.other-keep": "Behalten",
     "service.mv-copying": "\"{name}\" wird kopiert",
     "service.mv-heading": "Wurde BDS Manager hierher verschoben?",

@@ -83,8 +83,8 @@ public sealed partial class MainForm
         var daily = _settings.DailyRestart;
         List<WebField> keepRunning =
         [
-            new("startOnLaunch", "switch", T("Auto Start Instance on BDS Manager Launch"), Bool(_settings.StartOnLaunch)),
-            new("autoStartAll", "switch", T("Auto start configured instances after a crash, and when BDS Manager starts with Windows"), Bool(_main.AutoStartAll)),
+            new("startOnLaunch", "switch", LaunchStartText(RunsAsService), Bool(_settings.StartOnLaunch)),
+            new("autoStartAll", "switch", CrashRestartText(RunsAsService), Bool(_main.AutoStartAll)),
             new("dailyRestart", "switch", T("Restart the server every day at"), Bool(daily)),
             new("restartTime", "choice", T("Time of the daily restart"), $"{_settings.DailyRestartMinute}", daily)
             {

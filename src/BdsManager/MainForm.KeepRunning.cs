@@ -8,8 +8,8 @@ public sealed partial class MainForm
 {
     private const int RestartTimeStep = 30; // minutes between the times in the drop-down
 
-    private readonly OreCheckBox _launchStartBox = KeepRunningSwitch(T("Auto Start Instance on BDS Manager Launch"));
-    private readonly OreCheckBox _crashRestartBox = KeepRunningSwitch(T("Auto start configured instances after a crash, and when BDS Manager starts with Windows"));
+    private readonly OreCheckBox _launchStartBox = KeepRunningSwitch(LaunchStartText(ServiceLink.Current != null));
+    private readonly OreCheckBox _crashRestartBox = KeepRunningSwitch(CrashRestartText(ServiceLink.Current != null));
     private readonly Label _autoStartNote = new() { Text = T("Auto start is set for each instance on its own now."), AutoSize = true, ForeColor = Ore.Muted, Margin = new Padding(23, 3, 8, 3), Visible = false };
     private readonly OreButton _autoStartButton = new() { Text = T("Open Server Actions…"), AutoSize = true, Visible = false };
     private readonly OreCheckBox _dailyRestartBox = KeepRunningSwitch(T("Restart the server every day at"));
@@ -18,6 +18,11 @@ public sealed partial class MainForm
     private readonly OreComboBox _restartPlayersBox = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 400, AccessibleName = T("If players are online") };
     private readonly System.Windows.Forms.Timer _keepRunningTimer = new() { Interval = 2000 };
     private readonly WindowsStart _windowsStart = new(Environment.ProcessPath ?? Application.ExecutablePath);
+
+    /// <summary>With the service on, the servers start with it, not with the window.</summary>
+    internal static string LaunchStartText(bool service) => service ? T("Auto Start Instance when the Service Starts") : T("Auto Start Instance on BDS Manager Launch");
+    internal static string CrashRestartText(bool service) => service ? T("Auto start configured instances after a crash, and when the service starts")
+        : T("Auto start configured instances after a crash, and when BDS Manager starts with Windows");
 
     private static OreCheckBox KeepRunningSwitch(string text) => new() { Text = text, AutoSize = true, Switch = true };
 
@@ -120,7 +125,9 @@ public sealed partial class MainForm
             finally { _showingInstance = false; }
         }
         RefreshInstances(); // the card of the instance shows it
-        Log(on ? "Auto Start Instance on BDS Manager Launch is on for this instance: its server is started each time BDS Manager is opened."
+        if (RunsAsService) Log(on ? "Auto Start Instance when the Service Starts is on for this instance: its server is started each time the service starts."
+            : "Auto Start Instance when the Service Starts is off for this instance: when the service starts, its server is only started if it was running before and Auto start after a crash is on.");
+        else Log(on ? "Auto Start Instance on BDS Manager Launch is on for this instance: its server is started each time BDS Manager is opened."
             : "Auto Start Instance on BDS Manager Launch is off for this instance: its server is not started when BDS Manager is opened by hand.");
     }
 
@@ -138,7 +145,7 @@ public sealed partial class MainForm
         if (_settings.RestartAfterCrash == on) return;
         _settings.RestartAfterCrash = on;
         SaveSettings();
-        Log(on ? "Auto start on: BDS Manager starts the server again if it stops unexpectedly, and when it starts with Windows." : "Auto start off: the server stays stopped if it stops unexpectedly, and when BDS Manager starts with Windows.");
+        Log(on ? "Auto start on: BDS Manager starts the server again if it stops unexpectedly, and when " + (RunsAsService ? "the service" : "it") + " starts" + (RunsAsService ? "" : " with Windows") + "." : "Auto start off: the server stays stopped if it stops unexpectedly, and when BDS Manager starts with Windows.");
         RefreshInstances();
         if (on || _crashRestartAt == null) return;
         _crashRestartAt = null;

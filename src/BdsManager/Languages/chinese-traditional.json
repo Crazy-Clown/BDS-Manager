@@ -2988,6 +2988,8 @@
     "warnings.allowlist-on-and-empty": "伺服器正在執行「{world}」，但白名單已開啟且為空。\n\n請新增可以加入的玩家，或關閉白名單讓任何人都能加入。關閉它會重新啟動伺服器。",
     "warnings.restarting-to-turn-allowlist-off": "正在重新啟動伺服器以關閉白名單",
     "warnings.restarting-to-turn-allowlist-on": "正在重新啟動伺服器以開啟白名單",
+    "service.launch-start": "服務啟動時自動啟動實例",
+    "service.auto-all": "在崩潰後以及服務啟動時，自動啟動已設定的執行個體",
     "service.other-keep": "保留",
     "service.mv-copying": "正在複製 \"{name}\"",
     "service.mv-heading": "BDS Manager 是移動到這裡的嗎？",

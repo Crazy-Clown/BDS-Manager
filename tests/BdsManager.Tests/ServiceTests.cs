@@ -465,6 +465,13 @@ public sealed class ServiceAloneTests : IDisposable
     }
 
     [Fact]
+    public void TheAutoStartSwitchesSayWhenTheServersStart()
+    {
+        Assert.All(new[] { MainForm.LaunchStartText(true), MainForm.CrashRestartText(true) }, t => Assert.Contains("service starts", t, StringComparison.OrdinalIgnoreCase));
+        Assert.All(new[] { MainForm.LaunchStartText(false), MainForm.CrashRestartText(false) }, t => Assert.DoesNotContain("service", t, StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
     public void OnlyTheStepsThatAreDoneAreShown()
     {
         Assert.Equal([ServiceStep.Stop, ServiceStep.Folders, ServiceStep.SetUp, ServiceStep.Start, ServiceStep.Open],

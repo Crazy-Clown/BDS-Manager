@@ -2988,6 +2988,8 @@
     "warnings.allowlist-on-and-empty": "服务器正在运行“{world}”，但白名单已开启且为空。\n\n请添加可以加入的玩家，或关闭白名单让任何人都能加入。关闭它会重启服务器。",
     "warnings.restarting-to-turn-allowlist-off": "正在重启服务器以关闭白名单",
     "warnings.restarting-to-turn-allowlist-on": "正在重启服务器以开启白名单",
+    "service.launch-start": "服务启动时自动启动实例",
+    "service.auto-all": "在崩溃后以及服务启动时，自动启动已配置的实例",
     "service.other-keep": "保留",
     "service.mv-copying": "正在复制 \"{name}\"",
     "service.mv-heading": "BDS Manager 是移动到这里的吗？",

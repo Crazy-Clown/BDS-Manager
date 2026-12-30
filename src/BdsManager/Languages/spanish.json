@@ -2988,6 +2988,8 @@
     "warnings.allowlist-on-and-empty": "El servidor está ejecutando \"{world}\", pero la lista de permitidos está activada y vacía.\n\nAñade a los jugadores que pueden entrar o desactívala para que pueda entrar cualquiera. Al desactivarla se reinicia el servidor.",
     "warnings.restarting-to-turn-allowlist-off": "Reinicio del servidor para desactivar la lista de permitidos",
     "warnings.restarting-to-turn-allowlist-on": "Reinicio del servidor para activar la lista de permitidos",
+    "service.launch-start": "Iniciar la instancia automáticamente al iniciarse el servicio",
+    "service.auto-all": "Iniciar automáticamente las instancias configuradas tras un fallo y cuando se inicie el servicio",
     "service.other-keep": "Conservarlo",
     "service.mv-copying": "Copiando \"{name}\"",
     "service.mv-heading": "¿Se ha movido BDS Manager aquí?",
