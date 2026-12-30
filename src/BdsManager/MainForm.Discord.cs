@@ -112,7 +112,7 @@ public sealed partial class MainForm
     {
         if (!_main.DiscordModule || _discordWindow is not { IsDisposed: false, Visible: false } window) return;
         _discordInstance = _main.CurrentInstance; // opens on the instance that is open; another can be chosen at its top
-        ShowDiscord();
+        ShowDiscord(opening: true);
         try { window.ShowDialog(this); }
         finally
         {
@@ -194,19 +194,26 @@ public sealed partial class MainForm
         ShowDiscord();
     }
 
-    private void ShowDiscord()
+    /// <summary>
+    /// What is in the Settings window is only filled in while it is open or about to be: laying it out and reading the
+    /// webhooks takes a moment, which would be noticed each time another instance is opened.
+    /// </summary>
+    private void ShowDiscord(bool opening = false)
     {
         if (Elsewhere) return;
-        var instance = DiscordTarget;
-        var own = DiscordShown;
         var on = _main.DiscordModule;
-        var several = AllInstances.Count > 1 && instance != null;
-
         var showing = _showingInstance;
         _showingInstance = true;
         _discordOnBox.Checked = _discordSettingsButton.Enabled = _discordPostBox.Enabled = on;
         _discordPostBox.Checked = _main.ConsoleToDiscord;
         _discordSection?.SetSummary(on ? "" : T("Off"), Ore.Muted);
+        _showingInstance = showing;
+        if (!opening && _discordWindow is not { IsDisposed: false, Visible: true }) return;
+
+        var instance = DiscordTarget;
+        var own = DiscordShown;
+        var several = AllInstances.Count > 1 && instance != null;
+        _showingInstance = true;
         _discordChoiceRow!.Visible = _discordColouredBox.Visible = several;
         if (several && _discordInstance != null) _discordChoice.Show(AllInfo.Select(i => i with { IsOpen = i.Instance == instance }));
         _discordColouredBox.Checked = own.Coloured;

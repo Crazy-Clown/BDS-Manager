@@ -1443,7 +1443,7 @@ public sealed partial class MainForm : OreForm
         RefreshWorldList();
         RefreshBackupUi();
         RefreshPlayers();
-        RefreshAddons();
+        if (_tabs.SelectedTab == _addonsTab) RefreshAddons(); // else when the page is opened
         RefreshAdvanced();
     }
 

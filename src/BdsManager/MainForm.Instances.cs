@@ -184,6 +184,7 @@ public sealed partial class MainForm
         var (before, moveBusy) = (Open, AtHand.Value == null && (Open.Busy && Open.Backup == null || _besideBackup));
         For(null, () =>
         {
+            var watch = System.Diagnostics.Stopwatch.StartNew();
             LogDurationChange();
             Store.Open(_main, folder, name);
             foreach (var run in _runs.Values) run.Settings = null; // those of the one open before are in its file now
@@ -194,7 +195,10 @@ public sealed partial class MainForm
                 Open.Busy = true;
                 _besideBackup = false;
             }
+            var opened = watch.Elapsed.TotalSeconds;
             ShowInstance();
+            // No names of instances in the log of BDS Manager itself.
+            if (watch.Elapsed.TotalSeconds >= 0.25) _appLog.Info($"Opening another instance held the window for {Seconds(watch.Elapsed.TotalSeconds)}: its settings {Seconds(opened)}, the pages {Seconds(watch.Elapsed.TotalSeconds - opened)}");
             if (folder != null) Log($"Opened the instance \"{_main.CurrentInstance?.Name}\" in {folder}");
         });
     }
