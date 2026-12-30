@@ -842,11 +842,13 @@ public sealed partial class MainForm
             if (!await StopExternalServersAsync(from)) return null;
 
             window = new BackupProgressForm(T($"Duplicating \"{name}\""), T("Preparing the copy…"), T($"The copy is called \"{copyName}\"."), _appIcon, cancel.Cancel, instance: (name, InstanceColours.Of(source)));
-            window.Show(this);
+            window.ShowOver(this);
             await Task.Run(() => InstanceCopy.Copy(InstanceCopy.PlanFor(from, parts, cancel.Token), target, window, cancel.Token));
             var copy = Store.Duplicate(_main, source, target, copyName);
             if (InstanceColours.Assign(EveryInstance)) SaveSettings();
             Log($"Duplicated the instance \"{name}\" as \"{copyName}\" in {target} ({SystemSummary.FormatBytes(size)}).");
+            window.Finish(); // before anything is asked
+            window = null;
             await SetUpNetworkAsync(copy);
             ShowInstanceList();
             return target;
@@ -965,7 +967,7 @@ public sealed partial class MainForm
             BackupTransfer.CheckSpace(target, size);
             var copyName = name;
             window = new BackupProgressForm(T($"Importing \"{name}\""), T("Preparing the copy…"), T($"The copy is called \"{copyName}\"."), _appIcon, cancel.Cancel);
-            window.Show(this);
+            window.ShowOver(this);
             await Task.Run(() => InstanceCopy.Copy(InstanceCopy.PlanFor(from, parts, cancel.Token), target, window, cancel.Token));
             Log($"Imported the server in {from} as the instance \"{name}\" in {target} ({SystemSummary.FormatBytes(size)}).");
             copied = true;
