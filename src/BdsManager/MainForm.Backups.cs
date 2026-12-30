@@ -534,7 +534,13 @@ public sealed partial class MainForm
     /// <summary>The instance chosen above the list; null for all of them.</summary>
     private Instance? ShownInstance => _backupInstanceFilter.SelectedIndex is > 0 and var index && index <= _filterInstances.Count ? _filterInstances[index - 1] : null;
 
-    private void RefreshBackupList() => For(null, ReadBackupList);
+    private void RefreshBackupList()
+    {
+        if (_readingBackupsAtStart) return; // filled once they are read; reading them here too would hold the window for seconds
+        For(null, ReadBackupList);
+    }
+
+    private bool _readingBackupsAtStart;
 
     /// <summary>
     /// The backups, read after the window is on screen instead of before: each one is opened for its note, and a full backup
@@ -544,14 +550,19 @@ public sealed partial class MainForm
     private async Task ReadBackupsAfterStartAsync()
     {
         var roots = AllInstances.Select(i => For(RunOf(i), () => BackupRoot)).OfType<string>().ToList();
-        await Task.Run(() =>
+        _readingBackupsAtStart = true;
+        try
         {
-            foreach (var root in roots)
+            await Task.Run(() =>
             {
-                try { WorldBackup.ListAllBackups(root); }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { } // said when the list is filled
-            }
-        });
+                foreach (var root in roots)
+                {
+                    try { WorldBackup.ListAllBackups(root); }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { } // said when the list is filled
+                }
+            });
+        }
+        finally { _readingBackupsAtStart = false; }
         if (!_exiting && !IsDisposed) HeldAtStartup("filling in the backups", RefreshBackupList);
     }
 
