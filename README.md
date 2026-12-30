@@ -9,6 +9,7 @@
 ## Features
 
 - **Several servers at once.** Each has its own worlds, settings, players, ports and backups. There is a simpler mode for a single server.
+- **Runs as a Windows service**, if you want it. Your servers start with Windows and keep running with BDS Manager closed and nobody signed in. [More below](#running-as-a-windows-service).
 - **Web Management UI.** Start, stop and watch your servers from a phone or another PC.
 - **Automatic updates** for the Bedrock server and for BDS Manager. Your worlds and settings are kept.
 - **Worlds.** Create, copy, import and export them, and switch between them.
@@ -17,7 +18,6 @@
 - **Add-ons.** Import resource and behavior packs and set their order.
 - **Live console** with suggestions, coloured messages and announcements.
 - **Restarts** after a crash and every day at a set time, with a warning in the chat.
-- **Windows service**, if you want it: the servers run from the moment Windows starts, with BDS Manager closed and nobody signed in.
 - **Network help.** Ports, Windows Firewall rules, and what to forward on your router.
 - **Email notifications** through your own mail server. You choose the events and who gets them, including Web UI users.
 - **Discord messages** when servers start, stop or crash, a backup fails or an update is out.
@@ -34,6 +34,19 @@ You need 64-bit Windows and the free [.NET 10 Desktop Runtime](https://aka.ms/do
 3. Click **CREATE INSTANCE**. BDS Manager downloads the server and sets it up with you.
 
 The Web Management UI also needs Microsoft's [ASP.NET Core Runtime 10](https://dotnet.microsoft.com/download/dotnet/10.0). You can skip it if you don't use the web pages.
+
+## Running as a Windows service
+
+Normally the servers run for as long as BDS Manager is open. As a service, they run whenever the PC is on, which suits a PC that is used as a server.
+
+- **It does everything without the window:** backups, updates, daily restarts, Discord messages, emails and the Web Management UI. Open BDS Manager only when you want to look or change something.
+- **Closing or updating BDS Manager leaves the servers running.**
+- **When Windows shuts down or restarts**, the worlds are saved and the servers stopped safely. Those that were running start again with Windows if you turn on Auto start.
+- **It doesn't run as an administrator.** The service has a Windows account of its own, which can use BDS Manager's folders and little else.
+
+It is off by default. To turn it on, open the **Server** page, go to **Restart and Recovery Settings** and turn on **Run as a Windows service**. Windows asks for permission once, and servers that are running are restarted. You can turn it off again at any time; your worlds, settings and backups stay where they are.
+
+[The guide](docs/guide.md#running-as-a-windows-service) has the details, including how to repair the service and how to move BDS Manager to another folder.
 
 ## Screenshots
 
